@@ -82,7 +82,7 @@
                             <?php foreach ($notifications as $notification): ?>
                                 <tr class="notification-row" style="<?= !$notification['is_read'] ? 'background: rgba(var(--accent-rgb), 0.02);' : '' ?>">
                                     <td style="white-space: nowrap; font-size: 13px; color: var(--text-3);">
-                                        <?= date('M j, H:i', strtotime($notification['created_at'])) ?>
+                                        <?= local_date($notification['created_at'], 'M j, H:i') ?>
                                     </td>
                                     <td style="font-weight: 600; color: var(--text);">
                                         <div style="display: flex; align-items: center; gap: 8px;">
@@ -102,7 +102,7 @@
                                                     data-title="<?= htmlspecialchars($notification['title']) ?>"
                                                     data-body="<?= htmlspecialchars($notification['body']) ?>"
                                                     data-url="<?= htmlspecialchars($notification['url'] ?? '') ?>"
-                                                    data-date="<?= date('M j, Y • g:i A', strtotime($notification['created_at'])) ?>">
+                                                    data-date="<?= local_date($notification['created_at'], 'M j, Y • g:i A') ?>">
                                                 Read more
                                             </span>
                                         </div>

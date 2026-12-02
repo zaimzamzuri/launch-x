@@ -128,8 +128,8 @@
                                 <?php foreach ($notifications as $n): ?>
                                     <tr style="border-bottom: 1px solid var(--border);">
                                         <td style="padding: 16px 20px; font-size: 12px; color: var(--text-2); white-space: nowrap;">
-                                            <?= date('M j, Y', strtotime($n['created_at'])) ?><br>
-                                            <small style="color: var(--text-2);"><?= date('g:i A', strtotime($n['created_at'])) ?></small>
+                                            <?= local_date($n['created_at'], 'M j, Y') ?><br>
+                                            <small style="color: var(--text-2);"><?= local_date($n['created_at'], 'g:i A') ?></small>
                                         </td>
                                         <td style="padding: 16px 20px;">
                                             <div style="font-weight: 600; font-size: 14px;"><?= htmlspecialchars($n['title']) ?></div>
@@ -156,12 +156,13 @@
                                             <?php endif; ?>
                                         </td>
                                         <td style="padding: 16px 20px; text-align: right;">
-                                            <a href="<?= url('admin/notifications?delete=' . $n['id']) ?>" 
-                                               class="btn btn-ghost" style="width: 32px; height: 32px; padding: 0; color: var(--error); border-color: color-mix(in srgb, var(--error) 35%, var(--border));"
-                                               aria-label="Delete the message <?= htmlspecialchars($n['title']) ?>"
-                                               onclick="return confirm('Delete this message?')">
-                                                <i class="fa-solid fa-trash-can" aria-hidden="true"></i>
-                                            </a>
+                                            <form method="POST" action="<?= url('admin/notifications/delete/' . (int) $n['id']) ?>" style="display: inline;" onsubmit="return confirm('Delete this message?')">
+                                                <?= csrf_field() ?>
+                                                <button type="submit" class="btn btn-ghost" style="width: 32px; height: 32px; padding: 0; color: var(--error); border-color: color-mix(in srgb, var(--error) 35%, var(--border));"
+                                                   aria-label="Delete the message <?= htmlspecialchars($n['title']) ?>">
+                                                    <i class="fa-solid fa-trash-can" aria-hidden="true"></i>
+                                                </button>
+                                            </form>
                                         </td>
                                     </tr>
                                 <?php endforeach; ?>

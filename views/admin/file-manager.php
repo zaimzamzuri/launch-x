@@ -290,7 +290,7 @@
                                         <?php endif; ?>
                                     </td>
                                     <td style="padding: 14px 20px; font-size: 13px; color: var(--text-2);">
-                                        <?= ($path === '.trash' || str_starts_with($path, '.trash/')) ? htmlspecialchars($item['deleted_at'] ?? date('Y-m-d H:i', $item['modified'])) : date('Y-m-d H:i', $item['modified']) ?>
+                                        <?= ($path === '.trash' || str_starts_with($path, '.trash/')) ? htmlspecialchars($item['deleted_at'] ?? local_date($item['modified'], 'Y-m-d H:i')) : local_date($item['modified'], 'Y-m-d H:i') ?>
                                     </td>
                                     <td style="padding: 14px 20px; text-align: right;">
                                         <div style="display: flex; gap: 4px; justify-content: flex-end;">

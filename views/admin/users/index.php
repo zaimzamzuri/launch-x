@@ -237,7 +237,7 @@
                                                 </div>
                                             </div>
                                             <div style="font-size: 11px; color: var(--text-2); border-top: 1px solid var(--border); padding-top: 8px;">
-                                                <i class="far fa-clock" style="margin-right: 4px;" aria-hidden="true"></i> Joined <?= date('M j, Y', strtotime($user['created_at'])) ?>
+                                                <i class="far fa-clock" style="margin-right: 4px;" aria-hidden="true"></i> Joined <?= local_date($user['created_at'], 'M j, Y') ?>
                                             </div>
                                         </div>
 
@@ -282,7 +282,7 @@
                                             <?= (int) $daysLeft ?> <?= (int) $daysLeft === 1 ? 'day' : 'days' ?> left
                                         </div>
                                         <div style="font-size: 11px; color: var(--text-2);">
-                                            Until <?= date('M j, Y', strtotime($user['expires_at'])) ?>
+                                            Until <?= local_date($user['expires_at'], 'M j, Y') ?>
                                         </div>
                                     <?php else: ?>
                                         <span class="badge badge-gray">Free</span>
@@ -292,11 +292,11 @@
                                 <td style="padding: 16px;" class="hide-mobile">
                                     <div style="font-size: 11px; color: var(--text-3); text-transform: uppercase;">Joined</div>
                                     <div style="font-size: 13px; color: var(--text); font-weight: 500;">
-                                        <?= date('M j, Y', strtotime($user['created_at'])) ?>
+                                        <?= local_date($user['created_at'], 'M j, Y') ?>
                                     </div>
                                     <div style="font-size: 11px; color: var(--text-3); text-transform: uppercase; margin-top: 4px;">Last sign-in</div>
                                     <div style="font-size: 13px; color: var(--text); font-weight: 500;">
-                                        <?= $user['last_login_at'] ? date('M j, Y g:i A', strtotime($user['last_login_at'])) : '<span style="color: var(--text-2);">Never</span>' ?>
+                                        <?= $user['last_login_at'] ? local_date($user['last_login_at'], 'M j, Y g:i A') : '<span style="color: var(--text-2);">Never</span>' ?>
                                     </div>
                                 </td>
                                 <td style="padding: 16px; text-align: right;">

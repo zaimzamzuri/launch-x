@@ -333,7 +333,7 @@
                             <?php foreach ($logs as $l): ?>
                                 <tr>
                                     <td style="white-space: nowrap;">
-                                        <?= date('M j, Y, g:i:s A', strtotime($l['created_at'])) ?>
+                                        <?= local_date($l['created_at'], 'M j, Y, g:i:s A') ?>
                                     </td>
                                     <td>
                                         <div style="font-weight: 600; font-size: 13px;">

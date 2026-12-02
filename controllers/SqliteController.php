@@ -216,6 +216,7 @@ class SqliteController
                 $sql = "INSERT INTO $qTable (" . implode(', ', $set) . ") VALUES (" . implode(', ', $ph) . ")";
                 $stmt = $pdo->prepare($sql);
                 $stmt->execute(array_values($values));
+                $this->logChange('sqlite.row_added', $table);
                 $this->json(['ok' => true, 'affected' => $stmt->rowCount(), 'insertId' => $pdo->lastInsertId()]);
             }
 
@@ -235,6 +236,7 @@ class SqliteController
                 $sql = "UPDATE $qTable SET " . implode(', ', $sets) . " WHERE $whereSql";
                 $stmt = $pdo->prepare($sql);
                 $stmt->execute($params);
+                $this->logChange('sqlite.row_updated', $table, ['columns' => array_keys($values)]);
                 $this->json(['ok' => true, 'affected' => $stmt->rowCount()]);
             }
 
@@ -242,6 +244,7 @@ class SqliteController
                 [$whereSql, $whereVals] = $this->buildWhere($key, $_POST['key'] ?? []);
                 $stmt = $pdo->prepare("DELETE FROM $qTable WHERE $whereSql");
                 $stmt->execute($whereVals);
+                $this->logChange('sqlite.row_deleted', $table);
                 $this->json(['ok' => true, 'affected' => $stmt->rowCount()]);
             }
         } catch (Throwable $e) {
@@ -279,10 +282,18 @@ class SqliteController
                 }
                 $this->json(['type' => 'select', 'columns' => $columns, 'rows' => $rows, 'count' => count($rows), 'truncated' => $truncated, 'cap' => self::MAX_EXEC_ROWS]);
             }
+            $this->logChange('sqlite.query', null, ['sql' => mb_substr($sql, 0, 500), 'affected' => $stmt->rowCount()]);
             $this->json(['type' => 'exec', 'affected' => $stmt->rowCount()]);
         } catch (Throwable $e) {
             $this->json(['error' => $e->getMessage()], 400);
         }
+    }
+
+    // A change to a database file, for the activity log (reads aren't logged)
+    private function logChange(string $action, ?string $table, array $detail = []): void
+    {
+        $file = ltrim(str_replace('\\', '/', substr((string) $this->dbFull, strlen(realpath(ROOT_PATH)))), '/');
+        admin_log($action, ['sqlite', $file, $file . ($table !== null ? ' · ' . $table : '')], $detail);
     }
 
     // ─── Security / DB helpers ─────────────────────────────────────────────────

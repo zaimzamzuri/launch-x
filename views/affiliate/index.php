@@ -374,7 +374,7 @@ ob_start(); ?>
                                         </div>
                                     </td>
                                     <td style="padding: 16px; text-align: right; color: var(--text-2); font-size: 13px;">
-                                        <?= date('M d, Y', strtotime($rUser['created_at'])) ?>
+                                        <?= local_date($rUser['created_at'], 'M d, Y') ?>
                                     </td>
                                 </tr>
                             <?php endforeach; ?>
@@ -430,7 +430,7 @@ ob_start(); ?>
                             <?php foreach ($earnings as $earning): ?>
                                 <tr style="border-bottom: 1px solid var(--border);">
                                     <td style="padding: 16px; color: var(--text-2); font-size: 13px;">
-                                        <?= date('M d, Y h:i A', strtotime($earning['created_at'])) ?>
+                                        <?= local_date($earning['created_at'], 'M d, Y h:i A') ?>
                                     </td>
                                     <td style="padding: 16px;">
                                         <div style="font-weight: 600; color: var(--text);">
@@ -496,7 +496,7 @@ ob_start(); ?>
                             <?php foreach ($payoutRequests as $pr): ?>
                                 <tr style="border-bottom: 1px solid var(--border);">
                                     <td style="padding: 12px 16px; font-size: 13px; color: var(--text);">
-                                        <?= date('M j, Y', strtotime($pr['created_at'])) ?>
+                                        <?= local_date($pr['created_at'], 'M j, Y') ?>
                                     </td>
                                     <td style="padding: 12px 16px; font-size: 13px; font-weight: 700;">
                                         <?= format_currency($pr['amount']) ?>

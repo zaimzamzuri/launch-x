@@ -162,6 +162,7 @@ final class Webhooks
             'access_until' => !empty($u['expires_at']) ? gmdate('c', strtotime($u['expires_at'])) : null,
             'active' => !empty($u['expires_at']) && strtotime($u['expires_at']) > time(),
             'currency' => $u['currency_code'] ?? null,
+            'timezone' => user_timezone($u),
             'created_at' => !empty($u['created_at']) ? gmdate('c', strtotime($u['created_at'])) : null,
         ];
     }

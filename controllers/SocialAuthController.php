@@ -233,7 +233,7 @@ class SocialAuthController
         }
         // A sign-in provider stands in for the password, not for the second step
         twofa_begin($user);
-        loginUser($user);
+        loginUser($user, 'sso');
         redirect(url('dashboard'));
     }
 

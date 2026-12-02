@@ -47,7 +47,7 @@ ob_start(); ?>
                             <?php foreach ($earnings as $earning): ?>
                                 <tr style="border-bottom: 1px solid var(--border);">
                                     <td style="padding: 16px; color: var(--text-2); font-size: 13px;">
-                                        <?= date('M d, Y h:i A', strtotime($earning['created_at'])) ?>
+                                        <?= local_date($earning['created_at'], 'M d, Y h:i A') ?>
                                     </td>
                                     <td style="padding: 16px;">
                                         <div style="font-weight: 600; color: var(--text);"><?= htmlspecialchars(global_currency()['symbol']) ?>

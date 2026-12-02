@@ -622,7 +622,9 @@ function password_recently_confirmed(): bool
     return (int) ($_SESSION['password_confirmed_at'] ?? 0) > time() - 900;
 }
 
-function loginUser($user)
+// $method says how they proved who they are, for the activity log: password, two-step, sso,
+// remembered (a "Remember me" cookie) or email (a verification code or link).
+function loginUser($user, $method = 'password')
 {
     $now = date('Y-m-d H:i:s');
     $stmt = db()->prepare("UPDATE users SET last_login_at = ? WHERE id = ?");
@@ -637,6 +639,9 @@ function loginUser($user)
     unset($_SESSION['password_confirmed_at']);
     $_SESSION['user'] = session_user($user);
     auth_restamp();
+    if (($user['role'] ?? '') === 'Admin') {
+        admin_log('admin.signed_in', null, ['method' => $method], 'web', $user);
+    }
 }
 
 // "Manage billing": a member who paid with Stripe gets Stripe's own billing page for their account
@@ -916,6 +921,305 @@ function isImpersonating()
     return isset($_SESSION['original_admin_id']);
 }
 
+// === Admin activity log ===================================================
+// One entry per change an admin makes, kept for admin_log_days (365 by default). $target is
+// [type, id, label]: the label (an email, a plan's name) is copied in so the entry still reads
+// after the item is gone. $detail is a small array kept as JSON. While an admin is signed in as
+// someone else, the entry names the admin. $actor is a user row, for the API; leave it out on pages.
+// $via: 'web', 'api', or 'system' for things the app did on its own (a refund reported by Stripe).
+function admin_log($action, $target = null, array $detail = [], $via = 'web', $actor = null)
+{
+    try {
+        $actorId = null;
+        $actorEmail = '';
+        if ($via !== 'system') {
+            if ($actor === null) {
+                $id = $_SESSION['original_admin_id'] ?? (auth()['id'] ?? null);
+                if ($id) {
+                    $stmt = db()->prepare("SELECT id, email FROM users WHERE id = ?");
+                    $stmt->execute([$id]);
+                    $actor = $stmt->fetch(PDO::FETCH_ASSOC) ?: null;
+                }
+            }
+            if ($actor) {
+                $actorId = (int) $actor['id'];
+                $actorEmail = (string) ($actor['email'] ?? '');
+            }
+        }
+        $target = array_values((array) $target);
+        db()->prepare("INSERT INTO admin_log (actor_id, actor_email, via, action, target_type, target_id, target_label, detail, ip)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)")->execute([
+            $actorId,
+            mb_substr($actorEmail, 0, 190),
+            $via,
+            $action,
+            isset($target[0]) ? (string) $target[0] : null,
+            isset($target[1]) ? (string) $target[1] : null,
+            isset($target[2]) ? mb_substr((string) $target[2], 0, 190) : null,
+            $detail ? json_encode($detail, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_PARTIAL_OUTPUT_ON_ERROR) : null,
+            $via === 'system' ? null : client_ip(),
+        ]);
+    } catch (Throwable $e) {
+        // The log must never stop the change itself.
+        logSystemError('warning', 'Activity log: ' . $e->getMessage(), $e->getFile(), $e->getLine(), '');
+    }
+}
+
+// What changed between two sets of values, for admin_log(): [key => [old, new]]. Keys that look
+// secret (passwords, keys, tokens), the keys in $hide and long texts are listed as changed
+// without their values: [key => null].
+function admin_log_changes(array $before, array $after, array $hide = [])
+{
+    $changes = [];
+    foreach ($after as $key => $new) {
+        if (is_array($new) || (!array_key_exists($key, $before) && ($new === '' || $new === null))) {
+            continue;
+        }
+        $old = $before[$key] ?? null;
+        if ((string) $old === (string) $new || (is_numeric($old) && is_numeric($new) && (float) $old == (float) $new)) {
+            continue;
+        }
+        $secret = in_array($key, $hide, true) || preg_match('/password|secret|token|_key|key_|_sk_|private/i', (string) $key);
+        $long = mb_strlen((string) $old) > 120 || mb_strlen((string) $new) > 120;
+        $changes[$key] = ($secret || $long) ? null : [$old === null ? null : (string) $old, $new === null ? null : (string) $new];
+    }
+    return $changes;
+}
+
+// What an entry says, after the name of who did it: "changed settings", "deleted the account".
+function admin_log_label($action)
+{
+    static $labels = [
+        'settings.saved' => 'changed settings in',
+        'admin.signed_in' => 'signed in',
+        'user.created' => 'created the account',
+        'user.updated' => 'edited the account',
+        'user.deleted' => 'deleted the account',
+        'user.verified' => 'verified the account',
+        'user.impersonated' => 'signed in as',
+        'user.impersonation_ended' => 'stopped acting as',
+        'user.access_given' => 'gave access to',
+        'user.access_removed' => 'took away the plan and access of',
+        'user.two_step_reset' => 'turned off two-step sign-in for',
+        'users.exported' => 'downloaded the list of users',
+        'payments.exported' => 'downloaded the list of payments',
+        'orders.exported' => 'downloaded the list of store orders',
+        'payouts.exported' => 'downloaded the list of payouts',
+        'payout.updated' => 'changed the payout',
+        'payout.created' => 'created a payout for',
+        'plan.created' => 'created the plan',
+        'plan.updated' => 'edited the plan',
+        'plan.deleted' => 'deleted the plan',
+        'notification.sent' => 'sent the notification',
+        'notification.deleted' => 'deleted the notification',
+        'errors.cleared' => 'cleared the error log',
+        'debug.on' => 'turned debug mode on',
+        'debug.off' => 'turned debug mode off',
+        'cron_logs.cleared' => 'cleared the cron logs',
+        'file.saved' => 'edited the file',
+        'file.created' => 'created the file',
+        'folder.created' => 'created the folder',
+        'file.deleted' => 'deleted',
+        'file.renamed' => 'renamed',
+        'file.uploaded' => 'uploaded',
+        'file.downloaded' => 'downloaded',
+        'file.unzipped' => 'unzipped',
+        'files.deleted' => 'deleted files in',
+        'files.zipped' => 'zipped files into',
+        'files.moved' => 'moved files to',
+        'files.copied' => 'copied files to',
+        'trash.emptied' => 'emptied the trash',
+        'backup.run' => 'ran a backup of the',
+        'backup.downloaded' => 'downloaded the backup',
+        'backup.deleted' => 'deleted the backup',
+        'email_template.updated' => 'edited the email',
+        'explore.created' => 'added the Explore card',
+        'explore.updated' => 'edited the Explore card',
+        'explore.deleted' => 'removed the Explore card',
+        'sqlite.row_added' => 'added a row to',
+        'sqlite.row_updated' => 'edited a row in',
+        'sqlite.row_deleted' => 'deleted a row from',
+        'sqlite.query' => 'ran SQL on',
+        'api_key.revoked' => 'revoked the API key',
+        'product.created' => 'created the product',
+        'product.updated' => 'edited the product',
+        'product.deleted' => 'deleted the product',
+        'product.keys_added' => 'added keys to the product',
+        'page.created' => 'created the page',
+        'page.updated' => 'edited the page',
+        'page.deleted' => 'deleted the page',
+        'payment.refunded' => 'refunded a payment from',
+        'payment.disputed' => 'reported a dispute over a payment from',
+    ];
+    return $labels[$action] ?? str_replace(['.', '_'], ' ', (string) $action);
+}
+
+// Who an entry names: the admin's email, or what acted on its own (Stripe, the app).
+function admin_log_actor(array $e)
+{
+    if (($e['via'] ?? '') === 'system') {
+        $d = json_decode((string) ($e['detail'] ?? ''), true);
+        return (string) ($d['by'] ?? 'The app');
+    }
+    return (string) ($e['actor_email'] ?: 'Someone');
+}
+
+// One value of an entry's details, as text.
+function admin_log_value($v)
+{
+    if (is_array($v)) {
+        $more = count($v) > 10 ? ' and ' . (count($v) - 10) . ' more' : '';
+        return implode(', ', array_map('admin_log_value', array_slice($v, 0, 10))) . $more;
+    }
+    if ($v === null || $v === '') {
+        return '(empty)';
+    }
+    if (is_bool($v)) {
+        return $v ? 'yes' : 'no';
+    }
+    return (string) $v;
+}
+
+// An entry's details as plain text, for the CSV file: "role: User → Admin; password changed".
+function admin_log_detail_text($json)
+{
+    $d = json_decode((string) $json, true);
+    if (!is_array($d)) {
+        return '';
+    }
+    $parts = [];
+    foreach ($d as $k => $v) {
+        if ($k === 'changes' && is_array($v)) {
+            foreach ($v as $field => $pair) {
+                $parts[] = is_array($pair) ? "$field: " . admin_log_value($pair[0]) . ' → ' . admin_log_value($pair[1]) : "$field changed";
+            }
+        } elseif ($k !== 'by') {
+            $parts[] = "$k: " . admin_log_value($v);
+        }
+    }
+    return implode('; ', $parts);
+}
+
+// Drop entries older than admin_log_days. Run by the cron.
+function admin_log_prune()
+{
+    $days = max(30, (int) setting('admin_log_days', '365'));
+    try {
+        db()->prepare("DELETE FROM admin_log WHERE created_at < ?")->execute([date('Y-m-d H:i:s', time() - $days * 86400)]);
+    } catch (Throwable $e) {
+    }
+}
+
+// === CSV downloads ========================================================
+// Send $rows (arrays of cells) as a CSV file and stop. A cell that a spreadsheet would run as a
+// formula (starting with =, +, -, @) gets a ' in front, so a name like "=HYPERLINK(...)" typed
+// by a visitor stays plain text. Starts with a byte-order mark so Excel reads UTF-8.
+function csv_download($filename, array $header, iterable $rows)
+{
+    while (ob_get_level() > 0) {
+        ob_end_clean();
+    }
+    header('Content-Type: text/csv; charset=utf-8');
+    header('Content-Disposition: attachment; filename="' . preg_replace('/[^A-Za-z0-9._-]/', '_', (string) $filename) . '"');
+    header('Cache-Control: no-store');
+    header('X-Content-Type-Options: nosniff');
+    $out = fopen('php://output', 'w');
+    fwrite($out, "\xEF\xBB\xBF");
+    fputcsv($out, $header, ',', '"', '');
+    foreach ($rows as $row) {
+        fputcsv($out, array_map('csv_cell', array_values((array) $row)), ',', '"', '');
+    }
+    fclose($out);
+    exit;
+}
+
+function csv_cell($v)
+{
+    if ($v === null) {
+        return '';
+    }
+    $v = (string) $v;
+    if ($v !== '' && strpbrk($v[0], "=+-@\t\r") !== false && !is_numeric($v)) {
+        return "'" . $v;
+    }
+    return $v;
+}
+
+// === Time zones ===========================================================
+// Times are stored in the site's time zone (Settings > Identity). Members see them in their own:
+// users.timezone is either a zone they chose on their profile ("Europe/Paris") or, while it is
+// set to automatic, "auto:" and the zone their browser last reported (layout.php sends it).
+
+function valid_timezone($tz)
+{
+    static $all = null;
+    $all ??= array_flip(timezone_identifiers_list());
+    return is_string($tz) && $tz !== '' && isset($all[$tz]);
+}
+
+// The time zone to show times in, for $user (default: whoever is signed in).
+function user_timezone($user = null)
+{
+    $user ??= auth();
+    $tz = (string) ($user['timezone'] ?? '');
+    if (str_starts_with($tz, 'auto:')) {
+        $tz = substr($tz, 5);
+    }
+    return valid_timezone($tz) ? $tz : date_default_timezone_get();
+}
+
+// A stored date and time ("2026-12-03 14:05:00", or a Unix time) in the member's time zone,
+// formatted with date() letters. Empty for an empty value. A plain date ("2026-12-03") is left
+// as it is: it has no time to move.
+function local_date($value, $format = 'j M Y', $user = null)
+{
+    if ($value === null || $value === '' || $value === false) {
+        return '';
+    }
+    try {
+        if (is_int($value) || (is_string($value) && ctype_digit($value))) {
+            $d = new DateTime('@' . (int) $value);
+        } elseif (preg_match('/^\d{4}-\d{2}-\d{2}$/', (string) $value)) {
+            return (new DateTime((string) $value))->format($format);
+        } else {
+            $d = new DateTime((string) $value, new DateTimeZone(date_default_timezone_get()));
+        }
+        $d->setTimezone(new DateTimeZone(user_timezone($user)));
+        return $d->format($format);
+    } catch (Exception $e) {
+        return (string) $value;
+    }
+}
+
+// The same moment for a <time datetime="..."> attribute (ISO 8601 with its offset).
+function iso_date($value)
+{
+    if ($value === null || $value === '' || $value === false) {
+        return '';
+    }
+    try {
+        $d = is_int($value) ? new DateTime('@' . $value) : new DateTime((string) $value, new DateTimeZone(date_default_timezone_get()));
+        return $d->format(DATE_ATOM);
+    } catch (Exception $e) {
+        return '';
+    }
+}
+
+// The time zones in a <select>, grouped by region, with their offset from UTC now.
+function timezone_options()
+{
+    $groups = [];
+    $now = new DateTime('now', new DateTimeZone('UTC'));
+    foreach (timezone_identifiers_list() as $tz) {
+        $region = strstr($tz, '/', true) ?: 'Other';
+        $offset = (new DateTimeZone($tz))->getOffset($now);
+        $sign = $offset < 0 ? '-' : '+';
+        $label = str_replace(['_', '/'], [' ', ' / '], substr($tz, strlen($region) + 1) ?: $tz);
+        $groups[$region][$tz] = $label . ' (UTC' . $sign . sprintf('%02d:%02d', intdiv(abs($offset), 3600), intdiv(abs($offset) % 3600, 60)) . ')';
+    }
+    return $groups;
+}
+
 function hasRole($roles)
 {
     if (!auth())
@@ -1161,7 +1465,7 @@ function checkRememberLogin()
         remember_forget();
         return;
     }
-    loginUser($user);
+    loginUser($user, 'remembered');
 }
 
 function checkMaintenance()

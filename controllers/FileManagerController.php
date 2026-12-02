@@ -95,6 +95,7 @@ class FileManagerController
             redirect(url('admin/file-manager?path=' . urlencode($currentPath)));
         }
 
+        admin_log($type === 'folder' ? 'folder.created' : 'file.created', ['file', trim($currentPath . '/' . $name, '/'), trim($currentPath . '/' . $name, '/')]);
         if ($type === 'folder') {
             $ok = @mkdir($target, 0755);
             $_SESSION[$ok ? 'flash_success' : 'flash_error'] = $ok ? "Folder created: $name" : "Failed to create folder.";
@@ -209,6 +210,7 @@ class FileManagerController
         }
 
         if (file_put_contents($fullPath, $content) !== false) {
+            admin_log('file.saved', ['file', $path, $path], ['bytes' => strlen($content)]);
             $_SESSION['flash_success'] = "File saved successfully.";
         } else {
             $_SESSION['flash_error'] = "Failed to save file.";
@@ -249,6 +251,7 @@ class FileManagerController
                 }
             }
 
+            admin_log('file.deleted', ['file', $path, $path], ['permanent' => true]);
             $_SESSION['flash_success'] = "Item permanently deleted.";
             redirect(url('admin/file-manager?path=' . urlencode(dirname($path) === '.' ? '' : dirname($path))));
         }
@@ -289,7 +292,7 @@ class FileManagerController
             ];
             
             file_put_contents($manifestPath, json_encode($manifest, JSON_PRETTY_PRINT));
-            
+            admin_log('file.deleted', ['file', $path, $path], ['to_trash' => true]);
             $_SESSION['flash_success'] = "Item moved to trash.";
         } else {
             $_SESSION['flash_error'] = "Failed to move item to trash.";
@@ -305,14 +308,24 @@ class FileManagerController
         $newName = $_POST['new_name'] ?? '';
         $fullPath = realpath(ROOT_PATH . '/' . $path);
 
-        if (!$fullPath || !self::inside($fullPath) || empty($newName)) {
+        if (!$fullPath || !self::inside($fullPath) || $fullPath === realpath(ROOT_PATH) || empty($newName)) {
             $_SESSION['flash_error'] = "Invalid request.";
             redirect(url('admin/file-manager'));
         }
+        $newName = trim($newName);
+        if ($newName === '' || $newName === '.' || $newName === '..' || preg_match('#[\\\\/\x00]#', $newName)) {
+            $_SESSION['flash_error'] = "A name can't contain / or \\.";
+            redirect(url('admin/file-manager?path=' . urlencode(dirname($path) === '.' ? '' : dirname($path))));
+        }
 
         $newFullPath = dirname($fullPath) . DIRECTORY_SEPARATOR . $newName;
+        if (file_exists($newFullPath)) {
+            $_SESSION['flash_error'] = "An item named \"$newName\" already exists.";
+            redirect(url('admin/file-manager?path=' . urlencode(dirname($path) === '.' ? '' : dirname($path))));
+        }
 
         if (rename($fullPath, $newFullPath)) {
+            admin_log('file.renamed', ['file', $path, $path], ['to' => $newName]);
             $_SESSION['flash_success'] = "Renamed successfully.";
         } else {
             $_SESSION['flash_error'] = "Failed to rename.";
@@ -329,6 +342,7 @@ class FileManagerController
         if ($trashDir && is_dir($trashDir)) {
             // Delete all contents recursively
             $this->recursiveDelete($trashDir, false); // false = keep the .trash folder itself
+            admin_log('trash.emptied');
 
             $_SESSION['flash_success'] = "Trash emptied successfully.";
         } else {
@@ -396,6 +410,9 @@ class FileManagerController
             $successCount++;
         }
 
+        if ($successCount) {
+            admin_log('files.deleted', ['folder', $currentPath, $currentPath ?: '/'], ['items' => array_slice(array_map('strval', (array) $paths), 0, 50), 'permanent' => $permanent]);
+        }
         $_SESSION['flash_success'] = "$successCount items processed.";
         redirect(url('admin/file-manager?path=' . urlencode($currentPath)));
     }
@@ -412,8 +429,15 @@ class FileManagerController
             redirect(url('admin/file-manager?path=' . urlencode($currentPath)));
         }
 
-        if (!str_ends_with($zipName, '.zip')) $zipName .= '.zip';
-        $targetZip = (realpath(ROOT_PATH . '/' . $currentPath) ?: ROOT_PATH) . DIRECTORY_SEPARATOR . $zipName;
+        $zipName = basename(str_replace('\\', '/', trim((string) $zipName)));
+        if ($zipName === '' || $zipName === '.' || $zipName === '..') $zipName = 'archive.zip';
+        if (!str_ends_with(strtolower($zipName), '.zip')) $zipName .= '.zip';
+        $zipDir = realpath(ROOT_PATH . '/' . $currentPath);
+        if (!$zipDir || !is_dir($zipDir) || !self::inside($zipDir)) {
+            $_SESSION['flash_error'] = "Invalid directory.";
+            redirect(url('admin/file-manager'));
+        }
+        $targetZip = $zipDir . DIRECTORY_SEPARATOR . $zipName;
 
         $zip = new ZipArchive();
         if ($zip->open($targetZip, ZipArchive::CREATE | ZipArchive::OVERWRITE) === TRUE) {
@@ -430,6 +454,7 @@ class FileManagerController
                 }
             }
             $zip->close();
+            admin_log('files.zipped', ['file', trim($currentPath . '/' . $zipName, '/'), trim($currentPath . '/' . $zipName, '/')], ['items' => array_slice(array_map('strval', (array) $paths), 0, 50)]);
             $_SESSION['flash_success'] = "Items compressed to $zipName";
         } else {
             $_SESSION['flash_error'] = "Failed to create ZIP archive.";
@@ -472,10 +497,13 @@ class FileManagerController
         $success = 0;
         foreach ($paths as $path) {
             $fullSource = realpath(ROOT_PATH . '/' . $path);
-            if (!$fullSource || !self::inside($fullSource)) continue;
-            
+            if (!$fullSource || !self::inside($fullSource) || $fullSource === realpath(ROOT_PATH)) continue;
+
             $dest = $fullTarget . DIRECTORY_SEPARATOR . basename($fullSource);
             if (rename($fullSource, $dest)) $success++;
+        }
+        if ($success) {
+            admin_log('files.moved', ['folder', $targetDir, $targetDir ?: '/'], ['items' => array_slice(array_map('strval', (array) $paths), 0, 50)]);
         }
 
         $_SESSION['flash_success'] = "$success items moved.";
@@ -503,6 +531,9 @@ class FileManagerController
             $dest = $fullTarget . DIRECTORY_SEPARATOR . basename($fullSource);
             if ($this->recursiveCopy($fullSource, $dest)) $success++;
         }
+        if ($success) {
+            admin_log('files.copied', ['folder', $targetDir, $targetDir ?: '/'], ['items' => array_slice(array_map('strval', (array) $paths), 0, 50)]);
+        }
 
         $_SESSION['flash_success'] = "$success items copied.";
         redirect(url('admin/file-manager?path=' . urlencode($currentPath)));
@@ -520,6 +551,7 @@ class FileManagerController
         }
 
         $filename = basename($fullPath);
+        admin_log('file.downloaded', ['file', $path, $path]);
         $mime = 'application/octet-stream';
         if (function_exists('mime_content_type')) {
             $mime = mime_content_type($fullPath);
@@ -543,21 +575,32 @@ class FileManagerController
         $targetDir = $_POST['target_dir'] ?? '';
         $fullPath = realpath(ROOT_PATH . '/' . $path);
 
-        if (!$fullPath || !is_file($fullPath) || !str_ends_with($fullPath, '.zip')) {
+        if (!$fullPath || !is_file($fullPath) || !self::inside($fullPath) || !str_ends_with(strtolower($fullPath), '.zip')) {
             $_SESSION['flash_error'] = "Invalid ZIP file.";
             redirect(url('admin/file-manager'));
         }
 
         $extractTo = dirname($fullPath);
         if (!empty($targetDir)) {
+            $targetDir = str_replace('\\', '/', (string) $targetDir);
+            if (in_array('..', explode('/', $targetDir), true)) {
+                $_SESSION['flash_error'] = "Choose a folder inside the app's folder.";
+                redirect(url('admin/file-manager'));
+            }
             $extractTo = realpath(ROOT_PATH . '/' . $targetDir) ?: ($extractTo . DIRECTORY_SEPARATOR . $targetDir);
             if (!is_dir($extractTo)) mkdir($extractTo, 0755, true);
+            $extractTo = realpath($extractTo);
+            if (!$extractTo || !self::inside($extractTo)) {
+                $_SESSION['flash_error'] = "Choose a folder inside the app's folder.";
+                redirect(url('admin/file-manager'));
+            }
         }
 
         $zip = new ZipArchive();
         if ($zip->open($fullPath) === TRUE) {
             $zip->extractTo($extractTo);
             $zip->close();
+            admin_log('file.unzipped', ['file', $path, $path], array_filter(['into' => $targetDir]));
             $_SESSION['flash_success'] = "File extracted successfully.";
         } else {
             $_SESSION['flash_error'] = "Failed to extract ZIP file.";
@@ -587,6 +630,7 @@ class FileManagerController
         $targetPath = $fullPath . DIRECTORY_SEPARATOR . $filename;
 
         if (move_uploaded_file($_FILES['file']['tmp_name'], $targetPath)) {
+            admin_log('file.uploaded', ['file', trim($currentPath . '/' . $filename, '/'), trim($currentPath . '/' . $filename, '/')], ['bytes' => (int) @filesize($targetPath)]);
             $_SESSION['flash_success'] = "File uploaded successfully: $filename";
         } else {
             $_SESSION['flash_error'] = "Failed to move uploaded file.";

@@ -106,7 +106,7 @@
                             <?php foreach ($logs as $log): ?>
                                 <tr style="border-bottom: 1px solid var(--border);">
                                     <td style="padding: 12px 20px; color: var(--text-2); white-space: nowrap;">
-                                        <?= date('M j, Y, g:i A', strtotime($log['created_at'])) ?>
+                                        <?= local_date($log['created_at'], 'M j, Y, g:i A') ?>
                                     </td>
                                     <td style="padding: 12px 20px; font-weight: 500; color: var(--text);">
                                         <?= htmlspecialchars($log['recipient']) ?>

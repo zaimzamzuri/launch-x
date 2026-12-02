@@ -99,6 +99,8 @@ class HomeController
             SubscriptionController::checkExpirations();
             // 4. Send again webhooks that failed and are due
             Webhooks::retryDue();
+            // 5. Forget activity log entries older than the admin chose to keep
+            admin_log_prune();
             
             $status = 'success';
             $message = 'Cron tasks triggered successfully';

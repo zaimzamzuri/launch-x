@@ -34,7 +34,7 @@
                     <p style="margin: 0 0 16px 0; font-size: 13px; color: var(--text-2);">
                         <?php if (!empty($expiresAt)): ?>
                             <strong><?= (int) $daysLeft ?> day<?= (int) $daysLeft === 1 ? '' : 's' ?> left</strong>
-                            until <?= htmlspecialchars(date('d M Y', strtotime($expiresAt))) ?>.
+                            until <?= htmlspecialchars(local_date($expiresAt, 'd M Y')) ?>.
                         <?php else: ?>
                             <strong>Full access.</strong>
                         <?php endif; ?>

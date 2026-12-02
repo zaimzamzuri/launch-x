@@ -675,6 +675,53 @@ if (in_array('auth', $GROUPS, true)) {
     check('it is not asked for a password', body_has($page, 'Delete your account') && str_contains($page['body'], 'id="del-email"') && !str_contains($page['body'], 'id="del-password"'));
     $pb->post("$APP/user/delete", ['_csrf' => Browser::csrf($page['body']), 'confirm_email' => 'nopass@example.test']);
     check('and is deleted with the email address typed out', !row("SELECT id FROM users WHERE id = ?", [$nop]));
+
+    section('auth: each member sees times in their own time zone');
+    fresh_limits();
+    $tzu = make_user('tz@example.test', ['name' => 'Tz Member']);
+    $tb = new Browser();
+    login($tb, 'tz@example.test', 'correct horse battery');
+    $tzOf = fn() => row("SELECT timezone FROM users WHERE id = ?", [$tzu])['timezone'];
+    $page = $tb->get("$APP/dashboard");
+    check('a page tells the server the browser\'s time zone while it is automatic', str_contains($page['body'], "Intl.DateTimeFormat().resolvedOptions().timeZone") && str_contains($page['body'], 'user/timezone'));
+    $report = fn($zone) => $tb->request('POST', "$APP/user/timezone", ['_csrf' => Browser::csrf($tb->get("$APP/dashboard")['body']), 'timezone' => $zone]);
+    $r = $report('America/New_York');
+    check('the first report is kept, marked as automatic', $r['status'] === 204 && $tzOf() === 'auto:America/New_York', (string) $tzOf());
+    $report('Europe/Paris');
+    check('and follows the member to another zone', $tzOf() === 'auto:Europe/Paris');
+    $report('Mars/Olympus_Mons');
+    check('a zone that does not exist is ignored', $tzOf() === 'auto:Europe/Paris');
+    $page = $tb->get("$APP/user/" . hash_id($tzu));
+    check('the profile shows Automatic, with the zone found', str_contains($page['body'], 'id="f-timezone"') && body_has($page, 'Automatic (Europe/Paris)'));
+    $tb->post("$APP/user/" . hash_id($tzu), ['_csrf' => Browser::csrf($page['body']), 'name' => 'Tz Member', 'timezone' => 'Asia/Tokyo']);
+    check('a zone chosen on the profile is kept', $tzOf() === 'Asia/Tokyo');
+    $report('Europe/Berlin');
+    check('and the browser no longer changes it', $tzOf() === 'Asia/Tokyo');
+    check('nor does the page ask the browser', !str_contains($tb->get("$APP/dashboard")['body'], 'user/timezone'));
+
+    $appTz = setting_fresh('app_timezone') ?: 'UTC';
+    q("DELETE FROM subscriptions WHERE order_number = 'LXTZ-1'");
+    q("INSERT INTO subscriptions (user_id, plan_name, amount, currency_code, duration_days, status, order_number, created_at) VALUES (?, 'Tz plan', 10, 'USD', 30, 'paid', 'LXTZ-1', '2026-01-15 23:30:00')", [$tzu]);
+    $expect = (new DateTime('2026-01-15 23:30:00', new DateTimeZone($appTz)))->setTimezone(new DateTimeZone('Asia/Tokyo'))->format('M j, Y');
+    $billWas = setting_fresh('billing_enabled');
+    set_setting('billing_enabled', '1');
+    $page = $tb->get("$APP/dashboard");
+    check("a payment's date is shown in the member's zone", body_has($page, $expect), "$appTz -> $expect");
+    set_setting('billing_enabled', $billWas ?? '1');
+    q("DELETE FROM subscriptions WHERE order_number = 'LXTZ-1'");
+
+    $page = $tb->get("$APP/user/" . hash_id($tzu));
+    $tb->post("$APP/user/" . hash_id($tzu), ['_csrf' => Browser::csrf($page['body']), 'name' => 'Tz Member', 'timezone' => '']);
+    check('choosing Automatic again hands it back to the browser', $tzOf() === null);
+
+    $tza = make_user('tzadmin@example.test', ['name' => 'Tz Admin', 'role' => 'Admin']);
+    $tab = new Browser();
+    login($tab, 'tzadmin@example.test', 'correct horse battery');
+    $page = $tab->get("$APP/admin/users");
+    $r = $tab->post("$APP/admin/impersonate/$tzu", ['_csrf' => Browser::csrf($page['body'])]);
+    $tab->request('POST', "$APP/user/timezone", ['_csrf' => Browser::csrf($r['body']), 'timezone' => 'Pacific/Auckland']);
+    check("an admin signed in as the member doesn't give them the admin's zone", $tzOf() === null && !str_contains($r['body'], 'user/timezone'));
+    q("DELETE FROM users WHERE id IN (?, ?)", [$tzu, $tza]);
 }
 
 // ---- Social & SSO sign-in ---------------------------------------------------------------------
@@ -1647,6 +1694,22 @@ if (in_array('admin', $GROUPS, true)) {
         check("and can't be saved over from the editor", file_get_contents("$dir/pic.png") === $png);
         $r = $b->get("$APP/admin/file-manager/edit?path=lx-edit-test/big.txt");
         check('nor does a file over 2 MB', !str_contains($r['body'], 'id="contentInput"') && body_has($r, 'too big to edit here'));
+        check('saving a file is in the activity log', (bool) row("SELECT id FROM admin_log WHERE action = 'file.saved' AND target_id = 'lx-edit-test/note.txt'"));
+        $page = $b->get("$APP/admin/file-manager?path=lx-edit-test");
+        $b->post("$APP/admin/file-manager/rename", ['_csrf' => Browser::csrf($page['body']), 'path' => 'lx-edit-test/note.txt', 'new_name' => '../../lx-escaped.txt']);
+        check("a new name can't move a file out of its folder", is_file("$dir/note.txt") && !is_file(dirname(ROOT_PATH) . '/lx-escaped.txt') && !is_file(ROOT_PATH . '/lx-escaped.txt'));
+        $zip = new ZipArchive();
+        $zip->open("$dir/t.zip", ZipArchive::CREATE);
+        $zip->addFromString('inside.txt', 'x');
+        $zip->close();
+        $page = $b->get("$APP/admin/file-manager?path=lx-edit-test");
+        $b->post("$APP/admin/file-manager/unzip", ['_csrf' => Browser::csrf($page['body']), 'path' => 'lx-edit-test/t.zip', 'target_dir' => '../lx-unzip-escape']);
+        check("a zip can't be opened into a folder outside the app", !is_dir(dirname(ROOT_PATH) . '/lx-unzip-escape'));
+        @unlink(dirname(ROOT_PATH) . '/lx-unzip-escape/inside.txt');
+        @rmdir(dirname(ROOT_PATH) . '/lx-unzip-escape');
+        $page = $b->get("$APP/admin/file-manager?path=lx-edit-test");
+        $b->post("$APP/admin/file-manager/bulk-zip", ['_csrf' => Browser::csrf($page['body']), 'paths' => ['lx-edit-test/cut.txt'], 'current_path' => 'lx-edit-test', 'zip_name' => '../../lx-zip-escape.zip']);
+        check("nor can a new zip be written outside it", !is_file(dirname(ROOT_PATH) . '/lx-zip-escape.zip') && is_file("$dir/lx-zip-escape.zip"));
         foreach (glob("$dir/*") as $f) {
             unlink($f);
         }
@@ -1656,6 +1719,125 @@ if (in_array('admin', $GROUPS, true)) {
         login($b2, 'admin@example.test', 'correct horse battery');
         check('a new sign-in asks again', path_of($b2->get("$APP/admin/sqlite-explorer")) === '/admin/confirm-password');
     }
+
+    section('admin: activity log');
+    q("DELETE FROM admin_log");
+    fresh_limits();
+    $ab = new Browser();
+    login($ab, 'admin@example.test', 'correct horse battery');
+    $e = row("SELECT * FROM admin_log WHERE action = 'admin.signed_in' ORDER BY id DESC LIMIT 1");
+    check('an admin signing in is logged, with how and from where',
+        $e && $e['actor_email'] === 'admin@example.test' && (json_decode((string) $e['detail'], true)['method'] ?? '') === 'password' && $e['ip'] !== '');
+
+    $appWas = setting_fresh('app_name');
+    $tsWas = setting_fresh('turnstile_secret_key');
+    $form = ['form_section' => 'identity', 'app_name' => 'Log Test App', 'turnstile_secret_key' => 'shh-not-for-the-log'];
+    $page = $ab->get("$APP/admin/settings");
+    $ab->post("$APP/admin/settings", ['_csrf' => Browser::csrf($page['body'])] + $form);
+    $e = row("SELECT * FROM admin_log WHERE action = 'settings.saved' ORDER BY id DESC LIMIT 1");
+    $d = json_decode((string) ($e['detail'] ?? ''), true);
+    check('a settings change is logged with the old and the new value', ($d['changes']['app_name'] ?? null) === [$appWas, 'Log Test App'], (string) ($e['detail'] ?? ''));
+    check('a secret is logged as changed, never with its value',
+        is_array($d['changes'] ?? null) && array_key_exists('turnstile_secret_key', $d['changes']) && $d['changes']['turnstile_secret_key'] === null
+        && !str_contains((string) $e['detail'], 'shh-not-for-the-log'));
+    $count = fn($a) => (int) row("SELECT COUNT(*) AS c FROM admin_log WHERE action = ?", [$a])['c'];
+    $n = $count('settings.saved');
+    $page = $ab->get("$APP/admin/settings");
+    $ab->post("$APP/admin/settings", ['_csrf' => Browser::csrf($page['body'])] + $form);
+    check('saving without a change adds nothing', $count('settings.saved') === $n);
+    set_setting('app_name', $appWas ?? 'LaunchX');
+    set_setting('turnstile_secret_key', $tsWas ?? '');
+
+    $vid = make_user('logvictim@example.test', ['name' => 'Log Victim']);
+    $page = $ab->get("$APP/admin/users/edit/$vid");
+    $ab->post("$APP/admin/users/edit/$vid", ['_csrf' => Browser::csrf($page['body']), 'name' => 'Log Victim Renamed',
+        'email' => 'logvictim@example.test', 'role' => 'User', 'password' => 'a brand new password']);
+    $e = row("SELECT * FROM admin_log WHERE action = 'user.updated' AND target_id = ?", [$vid]);
+    $d = json_decode((string) ($e['detail'] ?? ''), true);
+    check('editing an account logs what changed, and that the password did (without it)',
+        ($d['changes']['name'] ?? null) === ['Log Victim', 'Log Victim Renamed'] && array_key_exists('password', $d['changes'] ?? [])
+        && $d['changes']['password'] === null && !str_contains((string) $e['detail'], 'brand new'), (string) ($e['detail'] ?? ''));
+
+    $page = $ab->get("$APP/admin/users");
+    $r = $ab->post("$APP/admin/impersonate/$vid", ['_csrf' => Browser::csrf($page['body'])]);
+    $ab->post("$APP/admin/stop-impersonating", ['_csrf' => Browser::csrf($r['body'])]);
+    $imp = row("SELECT * FROM admin_log WHERE action = 'user.impersonated' AND target_id = ?", [$vid]);
+    $end = row("SELECT * FROM admin_log WHERE action = 'user.impersonation_ended' AND target_id = ?", [$vid]);
+    check('signing in as a member is logged under the admin, and so is stopping', $imp && $end && (int) $imp['actor_id'] === $aid && (int) $end['actor_id'] === $aid);
+
+    $page = $ab->get("$APP/admin/users");
+    $ab->post("$APP/admin/users/delete/$vid", ['_csrf' => Browser::csrf($page['body'])]);
+    $e = row("SELECT * FROM admin_log WHERE action = 'user.deleted' AND target_id = ?", [$vid]);
+    check('deleting an account is logged with its email, which stays after the account is gone',
+        $e && $e['target_label'] === 'logvictim@example.test' && !row("SELECT id FROM users WHERE id = ?", [$vid]));
+
+    $r = $ab->get("$APP/admin/activity");
+    $pDel = strpos($r['body'], 'deleted the account');
+    $pImp = strpos($r['body'], 'signed in as');
+    check('Admin > Activity log lists them, newest first', $r['status'] === 200 && $pDel !== false && $pImp !== false && $pDel < $pImp);
+    check('with the old and new values', body_has($r, 'Log Victim Renamed') && body_has($r, 'Log Test App'));
+    $r = $ab->get("$APP/admin/activity?group=signins");
+    check('it filters by kind', body_has($r, 'signed in as') && !body_has($r, 'deleted the account'));
+    $r = $ab->get("$APP/admin/activity?q=" . urlencode('logvictim@'));
+    check('and finds an email', body_has($r, 'deleted the account') && !body_has($r, 'changed settings in'));
+    $r = $ab->get("$APP/admin/activity?actor=$aid&group=settings");
+    check('and by who did it', body_has($r, 'changed settings in') && !body_has($r, 'deleted the account'));
+
+    $r = $ab->request('GET', "$APP/admin/activity/export?group=users");
+    check('the log downloads as CSV, with the same filters',
+        $r['status'] === 200 && str_contains($r['headers']['content-type'][0] ?? '', 'text/csv') && str_starts_with($r['body'], "\xEF\xBB\xBF")
+        && str_contains($r['body'], 'user.deleted') && !str_contains($r['body'], 'settings.saved'));
+
+    make_user('formula@example.test', ['name' => '=HYPERLINK("http://evil.example","x")']);
+    $r = $ab->request('GET', "$APP/admin/users/export?type=all");
+    check('in a CSV, a name that looks like a formula stays text', str_contains($r['body'], "'=HYPERLINK") && !preg_match('/(^|,)"?=HYPERLINK/m', $r['body']));
+    check('downloading the users list is logged', $count('users.exported') === 1);
+    q("DELETE FROM users WHERE email = 'formula@example.test'");
+
+    $billWas = [setting_fresh('billing_enabled'), setting_fresh('affiliate_enabled')];
+    set_setting('billing_enabled', '1');
+    set_setting('affiliate_enabled', '1');
+    pending_sub($aid, 'LXCSV-1', 12.5);
+    pending_sub($aid, 'LXCSV-2', 99);
+    $r = $ab->request('GET', "$APP/admin/transactions/export?search=LXCSV-1");
+    check('payments download as CSV, with the filters on the page', $r['status'] === 200 && str_contains($r['body'], 'LXCSV-1') && str_contains($r['body'], '12.50') && !str_contains($r['body'], 'LXCSV-2'), substr($r['body'], 0, 300));
+    q("DELETE FROM subscriptions WHERE order_number LIKE 'LXCSV-%'");
+    pending_order('LXCSV-3', 20);
+    $r = $ab->request('GET', "$APP/admin/store/orders/export?q=LXCSV-3");
+    check('so do store orders', $r['status'] === 200 && str_contains($r['body'], 'LXCSV-3') && str_contains($r['body'], 'Shipping address'), substr($r['body'], 0, 300));
+    q("DELETE FROM orders WHERE order_number = 'LXCSV-3'");
+    $r = $ab->request('GET', "$APP/admin/payouts/export");
+    check('and payouts', $r['status'] === 200 && str_starts_with($r['body'], "\xEF\xBB\xBFDate,Payout,Status"));
+    check('each download is in the activity log', $count('payments.exported') === 1 && $count('orders.exported') === 1 && $count('payouts.exported') === 1);
+    set_setting('billing_enabled', $billWas[0] ?? '1');
+    set_setting('affiliate_enabled', $billWas[1] ?? '1');
+
+    $fcmWas = setting_fresh('fcm_enabled');
+    set_setting('fcm_enabled', '1');
+    q("INSERT INTO notifications (title, body, target_type) VALUES ('Log test note', 'x', 'all')");
+    $nid = (int) db()->lastInsertId();
+    $ab->get("$APP/admin/notifications?delete=$nid");
+    check('a link can no longer delete a notification', (bool) row("SELECT id FROM notifications WHERE id = ?", [$nid]));
+    $page = $ab->get("$APP/admin/notifications");
+    $ab->post("$APP/admin/notifications/delete/$nid", ['_csrf' => Browser::csrf($page['body'])]);
+    check('its delete button does, and that is logged',
+        !row("SELECT id FROM notifications WHERE id = ?", [$nid]) && (bool) row("SELECT id FROM admin_log WHERE action = 'notification.deleted' AND target_id = ?", [$nid]));
+    set_setting('fcm_enabled', $fcmWas ?? '0');
+
+    make_user('lognosy@example.test', ['name' => 'Nosy Member']);
+    $mb = new Browser();
+    login($mb, 'lognosy@example.test', 'correct horse battery');
+    check("members can't open the log or its download",
+        $mb->request('GET', "$APP/admin/activity")['status'] === 403 && $mb->request('GET', "$APP/admin/activity/export")['status'] === 403);
+    check('a member signing in is not logged', !row("SELECT id FROM admin_log WHERE actor_email = 'lognosy@example.test'"));
+
+    $page = $ab->get("$APP/admin/activity");
+    $ab->post("$APP/admin/activity/retention", ['_csrf' => Browser::csrf($page['body']), 'admin_log_days' => '90']);
+    q("INSERT INTO admin_log (action, created_at) VALUES ('test.old', NOW() - INTERVAL 100 DAY)");
+    (new Browser())->get("$APP/run-cron");
+    check('the cron deletes entries older than the time chosen',
+        setting_fresh('admin_log_days') === '90' && !row("SELECT id FROM admin_log WHERE action = 'test.old'") && (bool) row("SELECT id FROM admin_log WHERE action = 'user.deleted'"));
+    set_setting('admin_log_days', '365');
 }
 
 // ---- The developer API and webhooks --------------------------------------------------------------
@@ -1746,6 +1928,9 @@ if (in_array('api', $GROUPS, true)) {
         && row("SELECT phone FROM users WHERE id = ?", [$uid])['phone'] === '+442079460958', $r['body']);
     $r = api('PATCH', 'me', $write, ['phone' => 'call me']);
     check('a bad field answers 422 naming it', $r['status'] === 422 && isset($r['json']['error']['fields']['phone']), $r['body']);
+    $r = api('PATCH', 'me', $write, ['timezone' => 'Asia/Kuala_Lumpur']);
+    check('it sets the time zone dates are shown in', $r['status'] === 200 && ($r['json']['data']['timezone'] ?? '') === 'Asia/Kuala_Lumpur', $r['body']);
+    check('a zone that does not exist answers 422', isset(api('PATCH', 'me', $write, ['timezone' => 'Nowhere/Here'])['json']['error']['fields']['timezone']));
     $r = (new Browser())->request('PATCH', "$APP/api/v1/me", '{not json', ["Authorization: Bearer $write", 'Content-Type: application/json'], false);
     check('a body that isn\'t JSON answers 400', $r['status'] === 400);
     $r = api('DELETE', 'me', $write);
@@ -1848,6 +2033,10 @@ if (in_array('api', $GROUPS, true)) {
     check('nor delete its owner', api('DELETE', "admin/users/$adminId", $adm)['status'] === 409);
     $r = api('DELETE', "admin/users/$new", $adm);
     check('it deletes a user', $r['status'] === 200 && !row("SELECT id FROM users WHERE id = ?", [$new]));
+    $logged = row("SELECT * FROM admin_log WHERE action = 'user.deleted' AND target_id = ? AND via = 'api'", [$new]);
+    check("changes made through the API are in the activity log, under the key's owner",
+        $logged && (int) $logged['actor_id'] === $adminId && $logged['target_label'] === 'madebyapi@example.test'
+        && (bool) row("SELECT id FROM admin_log WHERE action = 'user.updated' AND target_id = ? AND via = 'api'", [$new]));
     $r = api('POST', 'admin/notifications', $adm, ['title' => 'API test to one', 'body' => 'Hello', 'audience' => 'user', 'user_id' => $uid]);
     check('it sends a notification to one user', $r['status'] === 201 && in_array('API test to one', array_column(api('GET', 'me/notifications', $write)['json']['data'], 'title'), true));
     $r = api('GET', 'admin/stats', $adm);

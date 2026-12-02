@@ -299,7 +299,7 @@
             <?php if (twofa_enabled($user)): ?>
                 <div style="font-size: 13px; color: var(--text-2); flex: 1 1 280px;">
                     <span class="badge badge-green" style="margin-right: 6px;">On</span>
-                    Since <?= date('M j, Y', strtotime($user['totp_enabled_at'])) ?>. If they lost their phone and their
+                    Since <?= local_date($user['totp_enabled_at'], 'M j, Y') ?>. If they lost their phone and their
                     recovery codes, turn it off so they can sign in with their password, then they can set it up again.
                 </div>
                 <form method="POST" action="<?= url('admin/users/two-step-reset/' . (int) $user['id']) ?>" style="margin: 0;"

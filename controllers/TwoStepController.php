@@ -40,7 +40,7 @@ class TwoStepController
             if ($code !== '' && twofa_check($user, $code)) {
                 rate_limit_clear($key);
                 unset($_SESSION['twofa_pending']);
-                loginUser(User::find($user['id']));
+                loginUser(User::find($user['id']), 'two-step');
                 if (!empty($p['remember'])) {
                     remember_issue($user['id']);
                 }
@@ -168,6 +168,7 @@ class TwoStepController
         }
         twofa_clear((int) $user['id']);
         remember_forget_all((int) $user['id']);
+        admin_log('user.two_step_reset', ['user', $user['id'], $user['email']]);
         redirect_with(url('admin/users/edit/' . (int) $user['id']), 'success',
             'Two-step sign-in is off for ' . $user['name'] . '. They sign in with their password alone until they turn it on again.');
     }

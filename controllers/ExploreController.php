@@ -67,11 +67,13 @@ class ExploreController
         if ($existing) {
             $stmt = db()->prepare("UPDATE explore_items SET name = ?, description = ?, url = ?, icon = ?, icon_image = ?, og_image = ?, sort = ?, is_active = ? WHERE id = ?");
             $stmt->execute([$name, $description, $url, $icon, $iconImage, $ogImage, $sort, $isActive, $id]);
+            admin_log('explore.updated', ['explore', $id, $name]);
             redirect_with(url('explore'), 'success', 'Updated "' . $name . '".');
         }
 
         $stmt = db()->prepare("INSERT INTO explore_items (name, description, url, icon, icon_image, og_image, sort, is_active) VALUES (?, ?, ?, ?, ?, ?, ?, ?)");
         $stmt->execute([$name, $description, $url, $icon, $iconImage, $ogImage, $sort, $isActive]);
+        admin_log('explore.created', ['explore', db()->lastInsertId(), $name]);
         redirect_with(url('explore'), 'success', 'Added "' . $name . '".');
     }
 
@@ -80,13 +82,14 @@ class ExploreController
     {
         if (!hasRole('Admin')) abort(403);
         $id = (int) $id;
-        $stmt = db()->prepare("SELECT og_image, icon_image FROM explore_items WHERE id = ?");
+        $stmt = db()->prepare("SELECT name, og_image, icon_image FROM explore_items WHERE id = ?");
         $stmt->execute([$id]);
         $row = $stmt->fetch(PDO::FETCH_ASSOC);
         if ($row) {
             if (!empty($row['og_image'])) $this->deleteImage($row['og_image']);
             if (!empty($row['icon_image'])) $this->deleteImage($row['icon_image']);
             db()->prepare("DELETE FROM explore_items WHERE id = ?")->execute([$id]);
+            admin_log('explore.deleted', ['explore', $id, $row['name']]);
         }
         redirect_with(url('explore'), 'success', 'Removed.');
     }

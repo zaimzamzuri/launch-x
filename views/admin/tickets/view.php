@@ -45,7 +45,7 @@
                 <div style="display: flex; flex-direction: column; align-items: flex-start;">
                     <div style="max-width: 85%; background: var(--surface-2); color: var(--text); padding: 16px 22px; border-radius: 20px 20px 20px 4px; border: 1px solid var(--border); font-size: 14px; line-height: 1.6; white-space: pre-wrap;"><?= htmlspecialchars($ticket['message']) ?></div>
                     <div style="font-size: 11px; color: var(--text-3); margin-top: 8px; font-weight: 600; padding-left: 4px;">
-                        <?= htmlspecialchars($ticket['name']) ?> (Customer) <span style="margin: 0 4px;" aria-hidden="true">•</span> <?= date('M j, Y, g:i A', strtotime($ticket['created_at'])) ?>
+                        <?= htmlspecialchars($ticket['name']) ?> (Customer) <span style="margin: 0 4px;" aria-hidden="true">•</span> <?= local_date($ticket['created_at'], 'M j, Y, g:i A') ?>
                     </div>
                 </div>
 
@@ -65,7 +65,7 @@
                         <div style="font-size: 11px; color: var(--text-3); margin-top: 8px; font-weight: 600; padding: 0 4px;">
                             <?= $reply['is_admin'] ? 'You (Support)' : htmlspecialchars($ticket['name']) ?> 
                             <span style="margin: 0 4px;" aria-hidden="true">•</span> 
-                            <?= date('M j, Y, g:i A', strtotime($reply['created_at'])) ?>
+                            <?= local_date($reply['created_at'], 'M j, Y, g:i A') ?>
                         </div>
                     </div>
                 <?php endforeach; ?>
@@ -134,7 +134,7 @@
                 </div>
                 
                 <div style="margin-top: 20px; padding-top: 16px; border-top: 1px solid var(--border); font-size: 11px; color: var(--text-3); font-weight: 600; line-height: 1.5;">
-                    <i class="fas fa-clock" style="margin-right: 6px;"></i> Opened on <?= date('M j, Y \a\t h:i A', strtotime($ticket['created_at'])) ?>
+                    <i class="fas fa-clock" style="margin-right: 6px;"></i> Opened on <?= local_date($ticket['created_at'], 'M j, Y \a\t h:i A') ?>
                 </div>
             </div>
         </div>

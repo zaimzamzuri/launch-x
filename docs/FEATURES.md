@@ -19,7 +19,7 @@
 - **Browser extension**: a starter Chrome side-panel extension (Manifest V3) that signs in with the site's accounts (bearer tokens), checks for an active plan and a minimum version, then shows an empty screen to build on; each download carries the site's branding.
 - **Email, notifications and PWA**: an SMTP sender with no dependencies, email templates in the database, Firebase web push, an in-app inbox, and an installable PWA with an offline page.
 - **Support tickets**: threaded tickets for members and one queue for admins.
-- **Admin tools**: scheduled database and file backups, statistics and traffic, error and cron logs, and, when switched on in `config.php`, a file manager with trash and a SQLite explorer.
+- **Admin tools**: an activity log of who changed what, CSV downloads, scheduled database and file backups, statistics and traffic, error and cron logs, and, when switched on in `config.php`, a file manager with trash and a SQLite explorer.
 - **Marketing**: SEO and sharing tags, Meta and TikTok pixels for three audiences plus server-side purchase events, cookie consent, announcement and promo banners, sales campaigns.
 - **Explore**: a page of cards that point members to your other products.
 - **Core**: router, middleware, settings that create themselves, CSRF protection, error watcher, migrations and seeder, and the built-in docs page.
@@ -197,6 +197,7 @@
 - **Your data: download it** — The "Your data" card on your own profile has **Download your data** (`POST /user/data/download`): one JSON file with the account, payout details, connected sign-ins, payments, store orders, support tickets, messages sent to you, API keys and affiliate commissions and payouts. Secrets are left out (password and token hashes, the two-step key, recovery codes), and so are other people: members you referred are only counted. Up to 10 downloads an hour.
 - **Your data: delete the account** — In the same card, **Delete your account** (`POST /user/delete`) asks for the email address typed out, the password (when the account has one; members who only use a sign-in provider have none) and a code from the authenticator app when two-step sign-in is on. It deletes as Admin › Users does, signs out every device and sends the `user.deleted` webhook. The only admin can't delete their own account, and an admin viewing the site as a member can't delete that member here. 5 tries per 15 minutes.
 - **Account currency on the user record** — Each account carries its own currency (set at registration by region), which `current_currency()` uses to render prices in the logged-in user's currency.
+- **Time zone** — Dates and times are shown in each member's time zone (`local_date()`). While the profile's **Time zone** is *Automatic*, the browser reports its zone (`POST /user/timezone`, kept as `auto:Zone` in `users.timezone`) and it follows the member to another country; a zone chosen on the profile stays. An admin signed in as a member never passes on their own zone. Members with none yet see the site's time zone.
 
 ### Push notification tokens
 - **Save FCM push token** — `POST /fcm/save-token` upserts the device's FCM token into `push_tokens` (the page sends its form token in the JSON body), reassigning ownership if a different user logs in on the same device. Returns JSON.
@@ -512,6 +513,7 @@ Store admin pages are for admins only. They live in `StoreAdminController` with 
 ### Orders
 - **Orders list with revenue** — `GET /admin/store/orders` paginates (20/page) with order number, buyer, product, formatted total, status badge, and date; the header shows the order count and the total of paid orders (amounts in different currencies are added together as they are).
 - **Search & status filter** — Free-text across order number/email/name/product, plus Paid/Pending/Failed/Cancelled filter; the total follows the filters; filters persist across pages.
+- **Download orders** — `GET /admin/store/orders/export` with the same filters: date, order number, status, product, buyer, currency, subtotal, tax, shipping, fee, total, payment method and id, shipping address and the extra checkout fields.
 - **Order detail view** — `GET /admin/store/orders/{id}` shows a Summary card (status, product, subtotal, conditional tax/shipping/fee, total, gateway, payment ID, date), a Buyer card (name, email, optional phone, each custom field), a conditional Shipping card, and a conditional "Delivered" card showing the exact license/text/link.
 
 ### Store settings
@@ -691,18 +693,28 @@ All routes are guarded by `authMiddleware` + `roleMiddleware('Admin')` (except `
 - **Impersonate user** — `POST /admin/impersonate/{id}` takes over another user's session (not yourself, not another admin, and not while already impersonating).
 - **Stop impersonating** — `POST /admin/stop-impersonating` exits and returns to the user list.
 - **Export users to CSV** — `GET /admin/users/export?type={all|free|paid}` streams a dated CSV with 23 columns including contact, role, verification date, affiliate tag, plan, inviter email, customer value, and every payout/bank detail.
+- **Every CSV is safe to open** — All downloads go through `csv_download()`: UTF-8 with a byte-order mark (so Excel keeps accents), dates in ISO 8601 with their offset, and a `'` before any cell that starts like a formula (`=`, `+`, `-`, `@`). Each download is written to the activity log.
 
 ### Affiliate payouts
 - **Payout management dashboard** — `GET /admin/payouts` shows affiliates with unpaid balances (sorted high-to-low, flagged "ELIGIBLE FOR PAYOUT" at or above `affiliate_minimum_payout`, in the site currency) and the payout history, 25 a page (processing first). Gated behind `billing_enabled` + `affiliate_enabled`.
 - **Per-affiliate payout detail rendering** — Renders the correct destination per chosen method (local bank, international/SWIFT, or e-wallet/PayPal/Wise/crypto), or flags "No payment details provided."
 - **Process manual payout** — `POST /admin/payouts/manual/{id}` creates a "processing" record snapshotting current details, sums all unpaid earnings, and links them (blocks when balance is zero).
 - **Update payout status + notes** — `POST /admin/payouts/{id}` marks processing/completed/failed with quick-note presets; marking one "failed" unlinks its earnings so the balance comes back, unless it was already marked completed.
+- **Download payouts** — `GET /admin/payouts/export`: every payout with its status, amount, payee and the details it was paid to.
 
 ### Transactions
 - **Transaction ledger with filters** — `GET /admin/transactions` lists all subscription payments (20/page) joined to user name/email, filterable by free-text, status, and date range. Gated behind `billing_enabled`.
 - **KPI cards** — Total paid revenue, paid count, pending count, and failed/cancelled count — all respecting active filters.
 - **Per-transaction detail modal** — Order number, payment ID, status, created date, and pretty-printed raw JSON metadata.
 - **Color-coded status badges** — Paid/pending/failed/cancelled (green/yellow/red/gray).
+- **Download payments** — `GET /admin/transactions/export` with the page's filters: date, order number, status, plan, days, amount and currency, payment method and id, the member, and their access date.
+
+### Activity log
+- **Who changed what** — `GET /admin/activity` lists, newest first, 50 a page, what admins changed: settings (each key with its old and new value; keys, passwords, tokens and long texts only as "changed"), accounts, plans, payouts, notifications, store products and pages, email templates, Explore cards, files, backups, SQLite changes, API keys, CSV downloads, admins signing in (and how) and signing in as a member. Changes made through the API are listed under the key's owner, marked API; refunds and disputes Stripe reports are marked Automatic.
+- **Filters** — By kind (settings, accounts, sign-ins, money, store, files, databases, done by the app), by admin, and by a word (an email, a file, a plan).
+- **Download** — `GET /admin/activity/export` with the same filters.
+- **How long** — `POST /admin/activity/retention`: 3 months to 5 years (1 year by default); the cron job deletes older entries.
+- **For developers** — `admin_log($action, [type, id, label], $detail)` adds an entry, and `admin_log_changes($before, $after)` makes the "old → new" list, leaving out secrets. The admin's email and the target's label are copied in, so entries still read after the account or item is gone. A failure to write the log never stops the change itself.
 
 ### Statistics
 - **System overview** — `GET /admin/statistics` headline cards: logins today, active paid users, total users, today's revenue, this-month revenue, lifetime gross (revenue cards hidden when `billing_enabled` is off).
@@ -846,11 +858,11 @@ Off unless `ADMIN_FILE_TOOLS` is `true` in `config.php` (default `false`). When 
 - **File upload (drag-and-drop)** — `POST /admin/file-manager/upload` with a modal dropzone.
 - **File download** — `GET /admin/file-manager/download` streams as an attachment with detected MIME (traversal-guarded).
 - **Inline media preview** — Image/audio/video/PDF get an "eye" view button opening in a new tab (rewriting `public/` paths to URLs).
-- **Rename** — `POST /admin/file-manager/rename` via a modal.
+- **Rename** — `POST /admin/file-manager/rename` via a modal. A name, never a path: it can't contain `/` or `\`, nor replace an item that's already there.
 - **Trash** — `POST /admin/file-manager/delete` moves items to `.trash`, recording where each came from and when in `.trash/.trash_manifest.json` (shown in the trash list); move an item back by hand. Name clashes get a numbered name.
 - **Permanent delete option** — A "skip trash" checkbox (and items already in trash) trigger recursive hard deletion with `chmod` fallbacks.
 - **Empty trash** — `POST /admin/file-manager/empty-trash`.
-- **Bulk operations** — Select mode with Select-All and a live count; bulk delete, compress (zip), unzip/extract, move, and copy (all root-validated).
+- **Bulk operations** — Select mode with Select-All and a live count; bulk delete, compress (zip), unzip/extract, move, and copy (all root-validated: a zip's name and the folder a zip opens into stay inside the app's folder too). Every change is in the activity log.
 - **Conflict pre-check (AJAX)** — `POST /admin/file-manager/check-conflicts` returns JSON listing destination filenames that already exist (inspecting ZIP entries for unzip), capped at 50, so the UI can show an "Overwrite All?" modal.
 - **SQLite shortcut & refresh** — `.sqlite`/`.db`/`.sqlite3` files link into the SQLite Explorer; a refresh button reloads the list.
 

@@ -127,7 +127,7 @@ $isActive = function($path) use ($relativePath) {
     </div>
 
     <!-- System & Logs -->
-    <?php $groupActive = ($isActive('admin/file-manager') || $isActive('admin/settings') || $isActive('admin/developer') || $isActive('admin/backups') || $isActive('admin/cron-logs') || $isActive('admin/errors')); ?>
+    <?php $groupActive = ($isActive('admin/file-manager') || $isActive('admin/settings') || $isActive('admin/developer') || $isActive('admin/backups') || $isActive('admin/activity') || $isActive('admin/cron-logs') || $isActive('admin/errors')); ?>
     <div class="sidebar-group <?= $groupActive ? 'expanded' : '' ?>" id="group-system">
         <button type="button" class="sidebar-section collapsible" onclick="toggleSidebarGroup('system')" aria-controls="links-system" aria-expanded="<?= $groupActive ? 'true' : 'false' ?>">
             <span><i class="fas fa-server" style="margin-right: 4px; width: 16px;" aria-hidden="true"></i> System</span>
@@ -147,6 +147,9 @@ $isActive = function($path) use ($relativePath) {
             </a>
             <a href="<?= url('admin/backups') ?>" class="sidebar-link <?= $isActive('admin/backups') ? 'active' : '' ?>">
                 <i class="fas fa-database"></i> <span>Backups</span>
+            </a>
+            <a href="<?= url('admin/activity') ?>" class="sidebar-link <?= $isActive('admin/activity') ? 'active' : '' ?>">
+                <i class="fas fa-clipboard-list"></i> <span>Activity log</span>
             </a>
             <a href="<?= url('admin/cron-logs') ?>" class="sidebar-link <?= $isActive('admin/cron-logs') ? 'active' : '' ?>">
                 <i class="fas fa-clock"></i> <span>Cron logs</span>

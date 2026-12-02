@@ -178,7 +178,9 @@ class AdminController
             }
 
             // Handle FCM JSON Deletion
+            $logNotes = [];
             if (isset($_POST['delete_fcm_json']) && $_POST['delete_fcm_json'] === '1') {
+                $logNotes[] = 'Firebase key removed';
                 $path = setting('fcm_service_account_path');
                 if ($path && file_exists(ROOT_PATH . '/' . $path)) {
                     unlink(ROOT_PATH . '/' . $path);
@@ -224,9 +226,22 @@ class AdminController
                 }
             }
 
+            $before = [];
+            if ($settings) {
+                $stmt = db()->prepare("SELECT `key`, `value` FROM settings WHERE `key` IN (" . implode(',', array_fill(0, count($settings), '?')) . ")");
+                $stmt->execute(array_keys($settings));
+                $before = $stmt->fetchAll(PDO::FETCH_KEY_PAIR);
+            }
+
             foreach ($settings as $key => $value) {
                 $stmt = db()->prepare("INSERT INTO settings (`key`, `value`) VALUES (?, ?) ON DUPLICATE KEY UPDATE `value` = ?");
                 $stmt->execute([$key, $value, $value]);
+            }
+
+            $changes = admin_log_changes($before, $settings);
+            unset($changes['privacy_policy_updated'], $changes['terms_conditions_updated'], $changes['ext_last_upload_time']);
+            if ($changes || $logNotes) {
+                admin_log('settings.saved', ['settings', (string) ($_POST['form_section'] ?? ''), ''], array_filter(['changes' => $changes, 'notes' => $logNotes]));
             }
 
             if (($_POST['form_section'] ?? '') === 'sso') {
@@ -429,37 +444,7 @@ class AdminController
         $limit = 20;
         $offset = ($page - 1) * $limit;
         
-        $search = $_GET['search'] ?? '';
-        $from = date_param($_GET['from'] ?? '');
-        $to = date_param($_GET['to'] ?? '');
-        $status = $_GET['status'] ?? '';
-
-        $where = " WHERE 1=1";
-        $params = [];
-        
-        if ($search) {
-            $where .= " AND (s.order_number LIKE ? OR s.payment_id LIKE ? OR u.email LIKE ? OR u.name LIKE ? OR s.plan_name LIKE ?)";
-            $params[] = "%$search%";
-            $params[] = "%$search%";
-            $params[] = "%$search%";
-            $params[] = "%$search%";
-            $params[] = "%$search%";
-        }
-
-        if ($from) {
-            $where .= " AND s.created_at >= ?";
-            $params[] = $from . ' 00:00:00';
-        }
-
-        if ($to) {
-            $where .= " AND s.created_at <= ?";
-            $params[] = $to . ' 23:59:59';
-        }
-
-        if ($status) {
-            $where .= " AND s.status = ?";
-            $params[] = $status;
-        }
+        [$where, $params, $search, $from, $to, $status] = $this->paymentFilter();
 
         $totalStmt = $db->prepare("SELECT COUNT(*) FROM subscriptions s LEFT JOIN users u ON s.user_id = u.id $where");
         $totalStmt->execute($params);
@@ -499,6 +484,82 @@ class AdminController
         $stats = $statsStmt->fetch(PDO::FETCH_ASSOC);
 
         view('admin/transactions', compact('transactions', 'page', 'totalPages', 'total', 'search', 'stats', 'from', 'to', 'status'));
+    }
+
+    // The payments list's filters from the address (search, from, to, status), for the page and its CSV.
+    private function paymentFilter(): array
+    {
+        $search = trim((string) ($_GET['search'] ?? ''));
+        $from = date_param($_GET['from'] ?? '');
+        $to = date_param($_GET['to'] ?? '');
+        $status = (string) ($_GET['status'] ?? '');
+        $where = " WHERE 1=1";
+        $params = [];
+        if ($search !== '') {
+            $where .= " AND (s.order_number LIKE ? OR s.payment_id LIKE ? OR u.email LIKE ? OR u.name LIKE ? OR s.plan_name LIKE ?)";
+            $like = '%' . addcslashes($search, '%_\\') . '%';
+            array_push($params, $like, $like, $like, $like, $like);
+        }
+        if ($from) {
+            $where .= " AND s.created_at >= ?";
+            $params[] = $from . ' 00:00:00';
+        }
+        if ($to) {
+            $where .= " AND s.created_at <= ?";
+            $params[] = $to . ' 23:59:59';
+        }
+        if ($status !== '') {
+            $where .= " AND s.status = ?";
+            $params[] = $status;
+        }
+        return [$where, $params, $search, $from, $to, $status];
+    }
+
+    public function exportPayments()
+    {
+        if (setting('billing_enabled', '1') !== '1') {
+            redirect(url('admin/settings'));
+        }
+        [$where, $params, $search, $from, $to, $status] = $this->paymentFilter();
+        $stmt = db()->prepare("SELECT s.*, u.name AS user_name, u.email AS user_email FROM subscriptions s LEFT JOIN users u ON s.user_id = u.id
+            $where ORDER BY s.created_at DESC, s.id DESC");
+        $stmt->execute($params);
+        admin_log('payments.exported', null, array_filter(['search' => $search, 'from' => $from, 'to' => $to, 'status' => $status]));
+        $rows = (function () use ($stmt) {
+            while ($s = $stmt->fetch(PDO::FETCH_ASSOC)) {
+                $code = $s['currency_code'] ?: default_currency()['code'];
+                yield [
+                    iso_date($s['created_at']), $s['order_number'], $s['status'], $s['plan_name'], $s['duration_days'],
+                    number_format((float) $s['amount'], currency_decimals($code), '.', ''), strtoupper($code), $s['gateway'],
+                    $s['payment_id'], $s['user_name'], $s['user_email'], iso_date($s['expires_at'] ?? ''),
+                ];
+            }
+        })();
+        csv_download('payments-' . date('Y-m-d') . '.csv',
+            ['Date', 'Order number', 'Status', 'Plan', 'Days', 'Amount', 'Currency', 'Payment method', 'Payment id', 'Name', 'Email', 'Access until'], $rows);
+    }
+
+    public function exportPayouts()
+    {
+        if (setting('billing_enabled', '1') !== '1' || setting('affiliate_enabled', '1') !== '1') {
+            redirect(url('admin/settings'));
+        }
+        $stmt = db()->query("SELECT p.*, u.name AS user_name, u.email AS user_email FROM payouts p LEFT JOIN users u ON u.id = p.user_id ORDER BY p.created_at DESC, p.id DESC");
+        admin_log('payouts.exported');
+        $code = global_currency()['code'] ?? default_currency()['code'];
+        $rows = (function () use ($stmt, $code) {
+            while ($p = $stmt->fetch(PDO::FETCH_ASSOC)) {
+                yield [
+                    iso_date($p['created_at']), $p['id'], $p['status'], number_format((float) $p['amount'], currency_decimals($code), '.', ''), strtoupper($code),
+                    $p['user_name'], $p['user_email'], $p['payout_method'], $p['bank_name'], $p['bank_account_number'], $p['bank_account_holder'],
+                    $p['bank_country'], $p['bank_swift_code'], $p['paypal_email'], $p['wise_email'], $p['crypto_wallet_address'], $p['crypto_network'],
+                    $p['notes'], iso_date($p['updated_at'] ?? ''),
+                ];
+            }
+        })();
+        csv_download('payouts-' . date('Y-m-d') . '.csv', ['Date', 'Payout', 'Status', 'Amount', 'Currency', 'Name', 'Email', 'Method',
+            'Bank name', 'Bank account number', 'Bank account holder', 'Bank country', 'SWIFT code', 'PayPal email', 'Wise email',
+            'Crypto wallet', 'Crypto network', 'Notes', 'Updated'], $rows);
     }
 
     public function traffic()
@@ -840,55 +901,28 @@ class AdminController
         $stmt = db()->prepare($query);
         $stmt->execute($params);
         $users = $stmt->fetchAll(PDO::FETCH_ASSOC);
+        admin_log('users.exported', null, ['which' => $type, 'rows' => count($users)]);
 
-        $filename = "users_" . $type . "_" . date('Y-m-d') . ".csv";
-
-        header('Content-Type: text/csv; charset=utf-8');
-        header('Content-Disposition: attachment; filename=' . $filename);
-
-        $output = fopen('php://output', 'w');
-        
-        // Define headers based on selected columns
-        fputcsv($output, [
-            'Name', 'Email', 'Phone', 'Role', 'Email verified at', 'Affiliate tag',
-            'Last login', 'Joined date', 'Expiry date', 'Subscription status',
-            'Plan name', 'Inviter email', 'Bank name', 'Bank account number', 'Bank account holder',
+        $rows = (function () use ($users) {
+            foreach ($users as $user) {
+                $isPaid = $user['expires_at'] && strtotime($user['expires_at']) > time();
+                yield [
+                    $user['name'], $user['email'], $user['phone'], $user['role'], iso_date($user['email_verified_at'] ?? ''),
+                    $user['affiliate_tag'], iso_date($user['last_login_at'] ?? ''), iso_date($user['created_at'] ?? ''),
+                    iso_date($user['expires_at'] ?? ''), $isPaid ? 'Paid' : 'Free', $user['plan_name'] ?: '', $user['inviter_email'] ?: '',
+                    $user['bank_name'], $user['bank_account_number'], $user['bank_account_holder'], $user['payout_method'],
+                    $user['bank_country'], $user['bank_swift_code'], $user['paypal_email'], $user['wise_email'],
+                    $user['crypto_wallet_address'], $user['crypto_network'], $user['customer_value'],
+                ];
+            }
+        })();
+        csv_download('users-' . $type . '-' . date('Y-m-d') . '.csv', [
+            'Name', 'Email', 'Phone', 'Role', 'Email verified', 'Affiliate tag',
+            'Last sign-in', 'Joined', 'Access until', 'Status',
+            'Plan', 'Invited by', 'Bank name', 'Bank account number', 'Bank account holder',
             'Payout method', 'Bank country', 'SWIFT code', 'PayPal email', 'Wise email',
-            'Crypto wallet', 'Crypto network', 'Customer value'
-        ], ',', '"', "\\");
-
-        foreach ($users as $user) {
-            $isPaid = $user['expires_at'] && strtotime($user['expires_at']) > time();
-            $status = $isPaid ? 'Paid Active' : 'Free';
-            
-            fputcsv($output, [
-                $user['name'],
-                $user['email'],
-                $user['phone'],
-                $user['role'],
-                $user['email_verified_at'],
-                $user['affiliate_tag'],
-                $user['last_login_at'],
-                $user['created_at'],
-                $user['expires_at'],
-                $status,
-                $user['plan_name'] ?: 'N/A',
-                $user['inviter_email'] ?: 'Direct',
-                $user['bank_name'],
-                $user['bank_account_number'],
-                $user['bank_account_holder'],
-                $user['payout_method'],
-                $user['bank_country'],
-                $user['bank_swift_code'],
-                $user['paypal_email'],
-                $user['wise_email'],
-                $user['crypto_wallet_address'],
-                $user['crypto_network'],
-                $user['customer_value']
-            ], ',', '"', "\\");
-        }
-        fclose($output);
-        exit;
+            'Crypto wallet', 'Crypto network', 'Customer value',
+        ], $rows);
     }
 
     public function editUser($id)
@@ -1020,6 +1054,24 @@ class AdminController
                     ]);
                 }
 
+                $changes = admin_log_changes($user, [
+                    'name' => $name, 'email' => $email, 'phone' => $phone !== '' ? $phone : null, 'role' => $role,
+                    'expires_at' => $expires_at, 'plan_id' => $plan_id, 'extension' => $extension,
+                    'payout_method' => $payout_method, 'bank_name' => $bank_name, 'bank_account_number' => $bank_account_number,
+                    'bank_account_holder' => $bank_account_holder, 'bank_country' => $bank_country, 'bank_swift_code' => $bank_swift_code,
+                    'paypal_email' => $paypal_email, 'wise_email' => $wise_email,
+                    'crypto_wallet_address' => $crypto_wallet_address, 'crypto_network' => $crypto_network,
+                ], ['bank_account_number', 'bank_swift_code', 'paypal_email', 'wise_email', 'crypto_wallet_address']);
+                if (isset($changes['expires_at']) && strtotime((string) $user['expires_at']) === strtotime((string) $expires_at)) {
+                    unset($changes['expires_at']);
+                }
+                if ($password !== '') {
+                    $changes['password'] = null;
+                }
+                if ($changes) {
+                    admin_log('user.updated', ['user', $id, $email], ['changes' => $changes]);
+                }
+
                 if ((int) $id === (int) auth()['id']) {
                     auth_restamp(); // an admin who changed their own password stays signed in here
                 }
@@ -1089,7 +1141,9 @@ class AdminController
                             $dc['position'],
                             $expiresAt
                         ]);
-                        Webhooks::event('user.created', (Webhooks::userById((int) db()->lastInsertId()) ?? []) + ['source' => 'admin']);
+                        $newId = (int) db()->lastInsertId();
+                        admin_log('user.created', ['user', $newId, $email], array_filter(['role' => $role, 'days' => $proDays]));
+                        Webhooks::event('user.created', (Webhooks::userById($newId) ?? []) + ['source' => 'admin']);
 
                         redirect_with(url('admin/users'), 'success', 'User created successfully.');
                     } catch (Exception $e) {
@@ -1109,6 +1163,7 @@ class AdminController
         $user = User::find($id);
         // Not another admin: acting as one would hide who really did what.
         if ($user && $user['id'] != auth()['id'] && ($user['role'] ?? '') !== 'Admin' && !isImpersonating()) {
+            admin_log('user.impersonated', ['user', $user['id'], $user['email']]);
             impersonateUser($user);
             redirect(url('dashboard'));
         }
@@ -1154,8 +1209,110 @@ class AdminController
         view('admin/confirm-password', ['next' => $next, 'toolName' => $toolName, 'hasPassword' => (bool) $hash, 'error' => $error]);
     }
 
+    // The activity log's kinds: [name, the action prefixes they cover]. 'system' is what the app
+    // did on its own, such as a refund Stripe reported.
+    private const LOG_GROUPS = [
+        'settings' => ['Settings', ['settings.']],
+        'users' => ['Accounts', ['user.', 'users.']],
+        'signins' => ['Sign-ins', ['admin.signed_in', 'user.impersonat']],
+        'money' => ['Payments, plans and payouts', ['payment.', 'payments.', 'payout.', 'payouts.', 'plan.', 'coupon.', 'invoice.']],
+        'store' => ['Store', ['product.', 'page.', 'orders.']],
+        'files' => ['Files and backups', ['file.', 'files.', 'folder.', 'trash.', 'backup.']],
+        'database' => ['Databases', ['sqlite.']],
+        'system' => ['Done by the app', []],
+    ];
+
+    // The filters in the address: q (an email, a name, a file), group and actor.
+    private function activityFilter(): array
+    {
+        $where = [];
+        $params = [];
+        $q = trim((string) ($_GET['q'] ?? ''));
+        if ($q !== '') {
+            $like = '%' . addcslashes($q, '%_\\') . '%';
+            $where[] = '(l.actor_email LIKE ? OR l.target_label LIKE ? OR l.target_id = ? OR l.action LIKE ? OR l.detail LIKE ?)';
+            array_push($params, $like, $like, $q, $like, $like);
+        }
+        $group = (string) ($_GET['group'] ?? '');
+        if ($group === 'system') {
+            $where[] = "l.via = 'system'";
+        } elseif (isset(self::LOG_GROUPS[$group])) {
+            $or = [];
+            foreach (self::LOG_GROUPS[$group][1] as $prefix) {
+                $or[] = 'l.action LIKE ?';
+                $params[] = $prefix . '%';
+            }
+            $where[] = '(' . implode(' OR ', $or) . ')';
+        }
+        $actor = (int) ($_GET['actor'] ?? 0);
+        if ($actor > 0) {
+            $where[] = 'l.actor_id = ?';
+            $params[] = $actor;
+        }
+        return [$where ? 'WHERE ' . implode(' AND ', $where) : '', $params];
+    }
+
+    public function activity()
+    {
+        [$where, $params] = $this->activityFilter();
+        $perPage = 50;
+        $count = db()->prepare("SELECT COUNT(*) FROM admin_log l $where");
+        $count->execute($params);
+        $total = (int) $count->fetchColumn();
+        $pages = max(1, (int) ceil($total / $perPage));
+        $page = min(max(1, (int) ($_GET['page'] ?? 1)), $pages);
+
+        $stmt = db()->prepare("SELECT l.*, u.name AS actor_name FROM admin_log l LEFT JOIN users u ON u.id = l.actor_id
+            $where ORDER BY l.id DESC LIMIT $perPage OFFSET " . (($page - 1) * $perPage));
+        $stmt->execute($params);
+        $entries = $stmt->fetchAll(PDO::FETCH_ASSOC);
+
+        $actors = db()->query("SELECT l.actor_id, MAX(COALESCE(u.email, l.actor_email)) AS email FROM admin_log l
+            LEFT JOIN users u ON u.id = l.actor_id WHERE l.actor_id IS NOT NULL GROUP BY l.actor_id ORDER BY email LIMIT 500")->fetchAll(PDO::FETCH_KEY_PAIR);
+
+        view('admin/activity', [
+            'entries' => $entries, 'total' => $total, 'page' => $page, 'pages' => $pages,
+            'actors' => $actors, 'groups' => self::LOG_GROUPS,
+        ]);
+    }
+
+    public function exportActivity()
+    {
+        [$where, $params] = $this->activityFilter();
+        $stmt = db()->prepare("SELECT l.* FROM admin_log l $where ORDER BY l.id DESC LIMIT 200000");
+        $stmt->execute($params);
+        $tz = date_default_timezone_get();
+        $rows = (function () use ($stmt, $tz) {
+            while ($e = $stmt->fetch(PDO::FETCH_ASSOC)) {
+                yield [
+                    iso_date($e['created_at']), admin_log_actor($e), $e['via'], $e['action'], admin_log_label($e['action']),
+                    $e['target_type'], $e['target_id'], $e['target_label'], admin_log_detail_text($e['detail']), $e['ip'],
+                ];
+            }
+        })();
+        csv_download('activity-' . date('Y-m-d') . '.csv',
+            ['Time', 'Who', 'Via', 'Action', 'What', 'Target type', 'Target id', 'Target', 'Details', 'IP'], $rows);
+    }
+
+    public function activityRetention()
+    {
+        $days = (int) ($_POST['admin_log_days'] ?? 365);
+        if (!in_array($days, [90, 180, 365, 730, 1825], true)) {
+            $days = 365;
+        }
+        $old = (string) setting('admin_log_days', '365');
+        if ($old !== (string) $days) {
+            setting_set('admin_log_days', (string) $days);
+            admin_log('settings.saved', ['settings', 'activity_log', ''], ['changes' => ['admin_log_days' => [$old, (string) $days]]]);
+        }
+        redirect_with(url('admin/activity'), 'success', 'Saved. Entries older than ' . $days . ' days are deleted by the cron job.');
+    }
+
     public function stopImpersonating()
     {
+        if (isImpersonating() && auth()) {
+            admin_log('user.impersonation_ended', ['user', auth()['id'], auth()['email']]);
+        }
         stopImpersonating();
         redirect(url('admin/users'));
     }
@@ -1181,6 +1338,7 @@ class AdminController
 
             $stmt = db()->prepare("UPDATE users SET expires_at = ?, plan_id = ? WHERE id = ?");
             $stmt->execute([$newExpiry, $plan_id, $id]);
+            admin_log('user.access_given', ['user', $id, $user['email']], array_filter(['days' => $days, 'plan_id' => $plan_id, 'until' => $newExpiry]));
 
             redirect_with(url('admin/users'), 'success', 'Updated ' . $user['name'] . ' to ' . $days . ' days of access.');
         }
@@ -1191,8 +1349,12 @@ class AdminController
         if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             // All paid access: the plan, its expiry and lifetime extension access (isPro() counts
             // extension = 1, so leaving it set kept lifetime buyers Pro)
+            $removed = User::find($id);
             $stmt = db()->prepare("UPDATE users SET plan_id = NULL, expires_at = NULL, extension = 0 WHERE id = ?");
             $stmt->execute([$id]);
+            if ($removed) {
+                admin_log('user.access_removed', ['user', $id, $removed['email']]);
+            }
 
             $referer = $_SERVER['HTTP_REFERER'] ?? '';
             if (strpos($referer, '/edit/') !== false) {
@@ -1213,6 +1375,7 @@ class AdminController
 
             $stmt = db()->prepare("UPDATE users SET email_verified_at = CURRENT_TIMESTAMP, verification_token = NULL, verification_otp = NULL WHERE id = ?");
             $stmt->execute([$id]);
+            admin_log('user.verified', ['user', $id, $user['email']]);
 
             redirect_with(url('admin/users'), 'success', $user['name'] . ' has been verified.');
         }
@@ -1232,6 +1395,7 @@ class AdminController
             }
 
             delete_user_account((int) $user['id']);
+            admin_log('user.deleted', ['user', $user['id'], $user['email']], ['name' => $user['name'], 'role' => $user['role']]);
 
             redirect_with(url('admin/users'), 'success', $user['name'] . ' has been deleted.');
         }
@@ -1306,6 +1470,9 @@ class AdminController
 
             $stmt = $db->prepare("UPDATE payouts SET status = ?, notes = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?");
             $stmt->execute([$status, $notes, $id]);
+            if ($prevStatus !== $status) {
+                admin_log('payout.updated', ['payout', $id, '#' . $id], ['changes' => ['status' => [$prevStatus, $status]]]);
+            }
 
             // Revert earnings only when FAILING a payout that wasn't already completed, so they reappear
             // in "Unpaid Balances" for a fresh attempt.
@@ -1357,6 +1524,8 @@ class AdminController
                     $stmtL->execute([$pId, $userId]);
                     $db->commit();
                     $result = ['success', 'Payout record created.'];
+                    $payee = User::find($userId);
+                    admin_log('payout.created', ['payout', $pId, $payee['email'] ?? '#' . $userId], ['amount' => round($amount, 2)]);
                 } catch (Throwable $e) {
                     $db->rollBack();
                     logSystemError('error', 'manualPayout failed for ' . $userId . ': ' . $e->getMessage(), __FILE__, __LINE__, $e->getTraceAsString());
@@ -1412,6 +1581,7 @@ class AdminController
             if (!empty($name)) {
                 $stmt = db()->prepare("INSERT INTO subscription_plans (name, amount, prices, normal_discount_type, normal_discount_value, duration_days, features, is_active, campaign_discount_type, campaign_discount_value, payment_link_url, stripe_promo_code, recurring_tracking, stripe_price_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
                 $stmt->execute([$name, $amount, $pricesJson, $normalDiscountType, $normalDiscountValue, $durationDays, $features, $isActive, $campaignDiscountType, $campaignDiscountValue, $paymentLinkUrl, $stripePromoCode, $recurringTracking, $stripePriceId]);
+                admin_log('plan.created', ['plan', db()->lastInsertId(), $name], array_filter(['prices' => $pricesJson, 'days' => (int) $durationDays]));
 
                 redirect(url('admin/plans'));
             }
@@ -1454,6 +1624,16 @@ class AdminController
             if (!empty($name)) {
                 $stmt = db()->prepare("UPDATE subscription_plans SET name = ?, amount = ?, prices = ?, normal_discount_type = ?, normal_discount_value = ?, duration_days = ?, features = ?, is_active = ?, campaign_discount_type = ?, campaign_discount_value = ?, payment_link_url = ?, stripe_promo_code = ?, recurring_tracking = ?, stripe_price_id = ? WHERE id = ?");
                 $stmt->execute([$name, $amount, $pricesJson, $normalDiscountType, $normalDiscountValue, $durationDays, $features, $isActive, $campaignDiscountType, $campaignDiscountValue, $paymentLinkUrl, $stripePromoCode, $recurringTracking, $stripePriceId, $id]);
+                $changes = admin_log_changes($plan, [
+                    'name' => $name, 'amount' => $amount, 'prices' => $pricesJson, 'normal_discount_type' => $normalDiscountType,
+                    'normal_discount_value' => $normalDiscountValue, 'duration_days' => $durationDays, 'features' => $features,
+                    'is_active' => $isActive, 'campaign_discount_type' => $campaignDiscountType, 'campaign_discount_value' => $campaignDiscountValue,
+                    'payment_link_url' => $paymentLinkUrl, 'stripe_promo_code' => $stripePromoCode,
+                    'recurring_tracking' => $recurringTracking, 'stripe_price_id' => $stripePriceId,
+                ]);
+                if ($changes) {
+                    admin_log('plan.updated', ['plan', $id, $name], ['changes' => $changes]);
+                }
 
                 redirect(url('admin/plans'));
             }
@@ -1495,8 +1675,14 @@ class AdminController
             redirect(url('admin/settings'));
         }
         if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+            $stmt = db()->prepare("SELECT name FROM subscription_plans WHERE id = ?");
+            $stmt->execute([$id]);
+            $planName = $stmt->fetchColumn();
             $stmt = db()->prepare("DELETE FROM subscription_plans WHERE id = ?");
             $stmt->execute([$id]);
+            if ($planName !== false) {
+                admin_log('plan.deleted', ['plan', $id, $planName]);
+            }
         }
         redirect(url('admin/plans'));
     }
@@ -1505,12 +1691,6 @@ class AdminController
     {
         if (setting('fcm_enabled', '0') !== '1') {
             redirect(url('admin/settings'));
-        }
-        if (isset($_GET['delete'])) {
-            $id = (int)$_GET['delete'];
-            $stmt = db()->prepare("DELETE FROM notifications WHERE id = ?");
-            $stmt->execute([$id]);
-            redirect_with(url('admin/notifications'), 'success', 'Notification deleted.');
         }
 
         if (isset($_GET['delete_all'])) {
@@ -1541,6 +1721,18 @@ class AdminController
         view('admin/notifications', compact('notifications', 'success', 'error', 'page', 'totalPages', 'total'));
     }
 
+    public function deleteNotification($id)
+    {
+        $stmt = db()->prepare("SELECT title FROM notifications WHERE id = ?");
+        $stmt->execute([(int) $id]);
+        $title = $stmt->fetchColumn();
+        if ($title !== false) {
+            db()->prepare("DELETE FROM notifications WHERE id = ?")->execute([(int) $id]);
+            admin_log('notification.deleted', ['notification', (int) $id, $title]);
+        }
+        redirect_with(url('admin/notifications'), 'success', 'Notification deleted.');
+    }
+
     public function sendNotification()
     {
         if (setting('fcm_enabled', '0') !== '1') {
@@ -1559,6 +1751,7 @@ class AdminController
         // Save to DB
         $stmt = db()->prepare("INSERT INTO notifications (title, body, target_type, url) VALUES (?, ?, ?, ?)");
         $stmt->execute([$title, $message, $targetType, $link]);
+        admin_log('notification.sent', ['notification', db()->lastInsertId(), $title], ['to' => $targetType]);
 
         // Send FCM v1
         $jsonPath = setting('fcm_service_account_path');
@@ -1654,6 +1847,7 @@ class AdminController
             // Optional: vacuum to shrink file size
             $db->exec("VACUUM");
         }
+        admin_log('errors.cleared');
         redirect_with(url('admin/errors'), 'success', 'Error logs cleared successfully.');
     }
 
@@ -1667,6 +1861,7 @@ class AdminController
             file_put_contents($file, '1');
             $msg = "Debug mode is on. Errors now show on screen.";
         }
+        admin_log(file_exists($file) ? 'debug.on' : 'debug.off');
         redirect_with(url('admin/errors'), 'success', $msg);
     }
 
@@ -1707,6 +1902,7 @@ class AdminController
             $db = db();
             $db->exec("TRUNCATE TABLE cron_logs");
         } catch (Exception $e) {}
+        admin_log('cron_logs.cleared');
 
         redirect_with(url('admin/cron-logs'), 'success', 'Cron logs cleared successfully.');
     }

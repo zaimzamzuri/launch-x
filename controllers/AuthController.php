@@ -206,7 +206,7 @@ class AuthController
 
         $this->markVerified($user['id']);
         twofa_begin(User::find($user['id']));
-        loginUser(User::find($user['id']));
+        loginUser(User::find($user['id']), 'email');
         flash('success', 'Email verified successfully!');
         redirect(url('dashboard'));
     }
@@ -246,7 +246,7 @@ class AuthController
         rate_limit_clear($key);
         $this->markVerified($user['id']);
         twofa_begin(User::find($user['id']));
-        loginUser(User::find($user['id']));
+        loginUser(User::find($user['id']), 'email');
         flash('success', 'Welcome! Your account is now verified.');
         redirect(url('dashboard'));
     }

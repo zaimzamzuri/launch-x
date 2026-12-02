@@ -193,7 +193,7 @@ ob_start();
                                     </span>
                                 </td>
                                 <td class="tk-date">
-                                    <?= date('M j, Y', strtotime($ticket['created_at'])) ?>
+                                    <?= local_date($ticket['created_at'], 'M j, Y') ?>
                                 </td>
                                 <td class="tk-action">
                                     <a href="<?= url('admin/tickets/' . $ticket['id']) ?>" class="btn btn-ghost" style="font-size: 12px; font-weight: 700; padding: 6px 14px; border-radius: 8px; white-space: nowrap;">

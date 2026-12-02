@@ -2,6 +2,31 @@
 
 Every release of LaunchX, newest first. After updating, always run `php migrate.php`.
 
+## 1.1.0 (2026-12-03)
+
+Run `php migrate.php` after updating: it adds the activity log and each member's time zone.
+
+### New
+
+- **Activity log** (Admin › System › Activity log): who changed what, and when.
+  - Settings, with the old and the new value. Keys, passwords and other secrets are only marked "changed": their values are never written down.
+  - Accounts: created, edited, deleted, verified, access given or taken away, two-step sign-in turned off, and signing in as a member and back.
+  - Admins signing in, and how (password, two-step, single sign-on, a remembered device).
+  - Plans, payouts, notifications, store products and pages, email templates, Explore cards, files and backups, SQLite changes and API keys.
+  - Changes made through the API, under the key's owner, and refunds and disputes that Stripe reports.
+  - Filter by kind, by who did it or by a word, download it as CSV, and choose how long entries are kept (a year by default; the cron job deletes older ones).
+- **CSV downloads** for payments (Admin › Transactions), store orders and affiliate payouts, each with the filters set on its page. Each download is in the activity log.
+- **Each member's own time zone.** Dates and times are shown in it, on member and admin pages.
+  - The browser reports it, and it follows the member when they travel.
+  - Or they choose one on their profile.
+  - In the API, user objects carry `timezone`, and `PATCH /me` sets it.
+
+### Fixed
+
+- Every CSV, the users list included, opens in Excel with its accents intact. A cell that starts like a formula (`=`, `+`, `-`, `@`) is kept as text, so a name typed by a visitor can't run as a formula in a spreadsheet.
+- The File Manager keeps everything inside the app's folder. Before, a new name, a zip's name or the folder to unzip into could point outside it.
+- Deleting a push notification was a link, which another site could make an admin's browser open. It's a button with the form token now.
+
 ## 1.0.0 (2026-12-03)
 
 The first public release. LaunchX is now free and open source under the MIT licence.

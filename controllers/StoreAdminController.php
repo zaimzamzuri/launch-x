@@ -80,12 +80,17 @@ class StoreAdminController
             $set = implode(', ', array_map(fn($c) => "`$c` = ?", array_keys($cols)));
             $stmt = db()->prepare("UPDATE products SET $set WHERE id = ?");
             $stmt->execute([...array_values($cols), $id]);
+            $changes = admin_log_changes($existing, $cols, ['delivery_content']);
+            if ($changes) {
+                admin_log('product.updated', ['product', $id, $name], ['changes' => $changes]);
+            }
         } else {
             $names = implode(', ', array_map(fn($c) => "`$c`", array_keys($cols)));
             $ph = implode(', ', array_fill(0, count($cols), '?'));
             $stmt = db()->prepare("INSERT INTO products ($names) VALUES ($ph)");
             $stmt->execute(array_values($cols));
             $id = (int) db()->lastInsertId();
+            admin_log('product.created', ['product', $id, $name], array_filter(['prices' => $pricesJson]));
         }
 
         // Append any new license keys (additive — never deletes consumed keys).
@@ -95,6 +100,7 @@ class StoreAdminController
             foreach ($newKeys as $k) {
                 $ins->execute([$id, $k]);
             }
+            admin_log('product.keys_added', ['product', $id, $name], ['count' => count($newKeys)]);
         }
 
         redirect(url('admin/store/products'));
@@ -103,8 +109,12 @@ class StoreAdminController
     public function deleteProduct($id)
     {
         if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+            $product = $this->findProduct($id);
             db()->prepare("DELETE FROM product_keys WHERE product_id = ?")->execute([$id]);
             db()->prepare("DELETE FROM products WHERE id = ?")->execute([$id]);
+            if ($product) {
+                admin_log('product.deleted', ['product', $id, $product['name']]);
+            }
         }
         redirect(url('admin/store/products'));
     }
@@ -173,10 +183,15 @@ class StoreAdminController
         if ($id) {
             $set = implode(', ', array_map(fn($c) => "`$c` = ?", array_keys($cols)));
             db()->prepare("UPDATE custom_pages SET $set WHERE id = ?")->execute([...array_values($cols), $id]);
+            $changes = admin_log_changes($existing, $cols);
+            if ($changes) {
+                admin_log('page.updated', ['page', $id, $title], ['changes' => $changes]);
+            }
         } else {
             $names = implode(', ', array_map(fn($c) => "`$c`", array_keys($cols)));
             $ph = implode(', ', array_fill(0, count($cols), '?'));
             db()->prepare("INSERT INTO custom_pages ($names) VALUES ($ph)")->execute(array_values($cols));
+            admin_log('page.created', ['page', db()->lastInsertId(), $title], ['slug' => $slug]);
         }
         redirect(url('admin/store/pages'));
     }
@@ -184,7 +199,13 @@ class StoreAdminController
     public function deletePage($id)
     {
         if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+            $title = db()->prepare("SELECT title FROM custom_pages WHERE id = ?");
+            $title->execute([$id]);
+            $title = $title->fetchColumn();
             db()->prepare("DELETE FROM custom_pages WHERE id = ?")->execute([$id]);
+            if ($title !== false) {
+                admin_log('page.deleted', ['page', $id, $title]);
+            }
         }
         redirect(url('admin/store/pages'));
     }
@@ -240,20 +261,7 @@ class StoreAdminController
         $page = max(1, (int) ($_GET['page'] ?? 1));
         $per = 20;
         $offset = ($page - 1) * $per;
-        $search = trim($_GET['q'] ?? '');
-        $status = $_GET['status'] ?? '';
-
-        $where = '1=1';
-        $params = [];
-        if ($search !== '') {
-            $where .= " AND (order_number LIKE ? OR buyer_email LIKE ? OR buyer_name LIKE ? OR product_name LIKE ?)";
-            $like = "%$search%";
-            array_push($params, $like, $like, $like, $like);
-        }
-        if (in_array($status, ['pending', 'paid', 'failed', 'cancelled'], true)) {
-            $where .= " AND status = ?";
-            $params[] = $status;
-        }
+        [$where, $params, $search, $status] = $this->orderFilter();
 
         $total = (int) (function () use ($where, $params) {
             $s = db()->prepare("SELECT COUNT(*) FROM orders WHERE $where");
@@ -276,6 +284,51 @@ class StoreAdminController
             'search' => $search,
             'status' => $status,
         ]);
+    }
+
+    // The orders list's filters from the address (q, status), for the page and its CSV.
+    private function orderFilter(): array
+    {
+        $search = trim((string) ($_GET['q'] ?? ''));
+        $status = (string) ($_GET['status'] ?? '');
+        $where = '1=1';
+        $params = [];
+        if ($search !== '') {
+            $where .= " AND (order_number LIKE ? OR buyer_email LIKE ? OR buyer_name LIKE ? OR product_name LIKE ?)";
+            $like = '%' . addcslashes($search, '%_\\') . '%';
+            array_push($params, $like, $like, $like, $like);
+        }
+        if (in_array($status, ['pending', 'paid', 'failed', 'cancelled'], true)) {
+            $where .= " AND status = ?";
+            $params[] = $status;
+        }
+        return [$where, $params, $search, $status];
+    }
+
+    public function exportOrders()
+    {
+        [$where, $params, $search, $status] = $this->orderFilter();
+        $stmt = db()->prepare("SELECT * FROM orders WHERE $where ORDER BY id DESC");
+        $stmt->execute($params);
+        admin_log('orders.exported', null, array_filter(['search' => $search, 'status' => $status]));
+        $rows = (function () use ($stmt) {
+            while ($o = $stmt->fetch(PDO::FETCH_ASSOC)) {
+                $code = strtoupper($o['currency_code'] ?: default_currency()['code']);
+                $dec = currency_decimals($code);
+                $money = fn($v) => number_format((float) $v, $dec, '.', '');
+                $ship = json_decode((string) $o['shipping'], true) ?: [];
+                $fields = json_decode((string) $o['custom_fields'], true) ?: [];
+                yield [
+                    iso_date($o['created_at']), $o['order_number'], $o['status'], $o['product_name'], $o['buyer_name'], $o['buyer_email'],
+                    $o['buyer_phone'], $code, $money($o['subtotal']), $money($o['tax_amount']), $money($o['shipping_amount']),
+                    $money($o['fee_amount']), $money($o['total']), $o['gateway'], $o['payment_id'],
+                    implode(', ', array_filter(array_map('strval', array_filter($ship, 'is_scalar')))),
+                    implode('; ', array_map(fn($k, $v) => $k . ': ' . (is_scalar($v) ? $v : json_encode($v)), array_keys($fields), $fields)),
+                ];
+            }
+        })();
+        csv_download('orders-' . date('Y-m-d') . '.csv', ['Date', 'Order number', 'Status', 'Product', 'Name', 'Email', 'Phone', 'Currency',
+            'Subtotal', 'Tax', 'Shipping', 'Fee', 'Total', 'Payment method', 'Payment id', 'Shipping address', 'Other fields'], $rows);
     }
 
     public function orderView($id)
@@ -301,10 +354,17 @@ class StoreAdminController
                 'store_shipping_fee',
             ];
             $up = db()->prepare("INSERT INTO settings (`key`,`value`) VALUES (?,?) ON DUPLICATE KEY UPDATE `value` = VALUES(`value`)");
+            $before = $after = [];
             foreach ($keys as $k) {
                 if (array_key_exists($k, $_POST)) {
-                    $up->execute([$k, is_array($_POST[$k]) ? json_encode($_POST[$k]) : (string) $_POST[$k]]);
+                    $before[$k] = setting($k, '');
+                    $after[$k] = is_array($_POST[$k]) ? json_encode($_POST[$k]) : (string) $_POST[$k];
+                    $up->execute([$k, $after[$k]]);
                 }
+            }
+            $changes = admin_log_changes($before, $after);
+            if ($changes) {
+                admin_log('settings.saved', ['settings', 'store', ''], ['changes' => $changes]);
             }
             $_SESSION['flash_success'] = 'Store settings saved.';
             redirect(url('admin/store/settings'));

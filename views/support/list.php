@@ -193,7 +193,7 @@ ob_start();
                                     </div>
                                 </td>
                                 <td style="padding: 14px 20px;">
-                                    <div style="font-size: 13px; color: var(--text-2); font-weight: 600;"><?= date('M j, Y', strtotime($ticket['created_at'])) ?></div>
+                                    <div style="font-size: 13px; color: var(--text-2); font-weight: 600;"><?= local_date($ticket['created_at'], 'M j, Y') ?></div>
                                 </td>
                                 <td style="padding: 14px 20px; text-align: right;">
                                     <a href="<?= url('support/' . hash_id($ticket['id'])) ?>" class="btn btn-ghost" style="border: 1px solid var(--border); font-size: 12px; font-weight: 700; padding: 6px 14px; border-radius: 8px; white-space: nowrap;">

@@ -1,6 +1,9 @@
 <?php ob_start(); ?>
 <div class="page">
-    <div class="page-header"><h1 class="page-title">Store orders</h1><div class="page-desc"><?= number_format($total) ?> <?= (int) $total === 1 ? 'order' : 'orders' ?>, <?= format_currency($revenue, default_currency()['code']) ?> paid</div></div>
+    <div class="page-header" style="display:flex;justify-content:space-between;align-items:flex-start;flex-wrap:wrap;gap:12px;">
+        <div><h1 class="page-title">Store orders</h1><div class="page-desc"><?= number_format($total) ?> <?= (int) $total === 1 ? 'order' : 'orders' ?>, <?= format_currency($revenue, default_currency()['code']) ?> paid</div></div>
+        <a class="btn btn-ghost" href="<?= url('admin/store/orders/export') . (($q = http_build_query(array_filter(['q' => $search, 'status' => $status]))) ? '?' . $q : '') ?>"><i class="fas fa-download" aria-hidden="true"></i> Download CSV</a>
+    </div>
 
     <div class="card" style="margin-bottom:18px;"><div class="card-body">
         <form method="GET" action="<?= url('admin/store/orders') ?>" style="display:flex;gap:10px;flex-wrap:wrap;">
@@ -29,7 +32,7 @@
                             <td style="padding:12px 16px;"><?= htmlspecialchars($o['product_name']) ?></td>
                             <td style="padding:12px 16px;font-weight:600;"><?= format_currency((float) $o['total'], $o['currency_code']) ?></td>
                             <td style="padding:12px 16px;"><span class="badge <?= $badge[$o['status']] ?? 'badge-gray' ?>"><?= htmlspecialchars(ucfirst((string) $o['status'])) ?></span></td>
-                            <td style="padding:12px 16px;color:var(--text-3);font-size:12px;white-space:nowrap;"><?= date('M j, Y, g:i A', strtotime($o['created_at'])) ?></td>
+                            <td style="padding:12px 16px;color:var(--text-3);font-size:12px;white-space:nowrap;"><?= local_date($o['created_at'], 'M j, Y, g:i A') ?></td>
                             <td style="padding:12px 16px;text-align:right;"><a href="<?= url('admin/store/orders/' . $o['id']) ?>" class="btn btn-ghost btn-sm" style="white-space:nowrap;" aria-label="View order <?= htmlspecialchars($o['order_number']) ?>">View</a></td>
                         </tr>
                     <?php endforeach; ?>

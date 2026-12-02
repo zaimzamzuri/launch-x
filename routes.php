@@ -76,6 +76,7 @@ post('admin/users/two-step-reset/{id}', [TwoStepController::class, 'adminReset']
 
 // The developer API's pages (the API itself, /api/v1, is answered by ApiController before routing)
 post('user/api-keys', [DeveloperController::class, 'createKey'], ['authMiddleware']);
+post('user/timezone', [UserController::class, 'reportTimezone'], ['authMiddleware']);
 post('user/api-keys/{id}/revoke', [DeveloperController::class, 'revokeKey'], ['authMiddleware']);
 get('admin/developer', [DeveloperController::class, 'admin'], ['authMiddleware', function () { roleMiddleware('Admin'); }]);
 post('admin/developer', [DeveloperController::class, 'save'], ['authMiddleware', function () { roleMiddleware('Admin'); }]);
@@ -810,6 +811,12 @@ post('fcm/delete-token', [UserController::class, 'deleteFcmToken'], ['authMiddle
 
 get('admin/notifications', [AdminController::class, 'notifications'], ['authMiddleware', function() { roleMiddleware('Admin'); }]);
 post('admin/notifications/send', [AdminController::class, 'sendNotification'], ['authMiddleware', function() { roleMiddleware('Admin'); }]);
+post('admin/notifications/delete/{id}', [AdminController::class, 'deleteNotification'], ['authMiddleware', function() { roleMiddleware('Admin'); }]);
+get('admin/activity', [AdminController::class, 'activity'], ['authMiddleware', function() { roleMiddleware('Admin'); }]);
+get('admin/activity/export', [AdminController::class, 'exportActivity'], ['authMiddleware', function() { roleMiddleware('Admin'); }]);
+get('admin/transactions/export', [AdminController::class, 'exportPayments'], ['authMiddleware', function() { roleMiddleware('Admin'); }]);
+get('admin/payouts/export', [AdminController::class, 'exportPayouts'], ['authMiddleware', function() { roleMiddleware('Admin'); }]);
+post('admin/activity/retention', [AdminController::class, 'activityRetention'], ['authMiddleware', function() { roleMiddleware('Admin'); }]);
 
 // ─── Store (admin) ───
 $storeAdmin = ['authMiddleware', function () { roleMiddleware('Admin'); }];
@@ -828,6 +835,7 @@ post('admin/store/pages/edit/{id}', [StoreAdminController::class, 'editPage'], $
 post('admin/store/pages/delete/{id}', [StoreAdminController::class, 'deletePage'], $storeAdmin);
 post('admin/store/pages/preview', [StoreAdminController::class, 'previewPage'], $storeAdmin);
 get('admin/store/orders', [StoreAdminController::class, 'orders'], $storeAdmin);
+get('admin/store/orders/export', [StoreAdminController::class, 'exportOrders'], $storeAdmin);
 get('admin/store/orders/{id}', [StoreAdminController::class, 'orderView'], $storeAdmin);
 get('admin/store/settings', [StoreAdminController::class, 'settings'], $storeAdmin);
 post('admin/store/settings', [StoreAdminController::class, 'settings'], $storeAdmin);

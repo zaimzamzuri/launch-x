@@ -35,7 +35,7 @@
             <div style="display: flex; flex-direction: column; align-items: flex-end;">
                 <div style="max-width: 85%; background: var(--accent-fill); color: white; padding: 16px 22px; border-radius: 20px 20px 4px 20px; font-size: 14px; line-height: 1.6; white-space: pre-wrap; box-shadow: 0 8px 20px rgba(var(--accent-rgb), 0.15);"><?= htmlspecialchars($ticket['message']) ?></div>
                 <div style="font-size: 11px; color: var(--text-3); margin-top: 8px; font-weight: 600; display: flex; align-items: center; gap: 6px;">
-                    You <span style="width: 3px; height: 3px; background: var(--border); border-radius: 50%;"></span> <?= date('h:i A', strtotime($ticket['created_at'])) ?>
+                    You <span style="width: 3px; height: 3px; background: var(--border); border-radius: 50%;"></span> <?= local_date($ticket['created_at'], 'h:i A') ?>
                 </div>
             </div>
 
@@ -55,7 +55,7 @@
                     <div style="font-size: 11px; color: var(--text-3); margin-top: 8px; font-weight: 600; display: flex; align-items: center; gap: 6px;">
                         <?= $reply['is_admin'] ? '<i class="fas fa-shield-alt" style="color: var(--accent-ink); font-size: 10px;"></i> Support team' : 'You' ?> 
                         <span style="width: 3px; height: 3px; background: var(--border); border-radius: 50%;"></span> 
-                        <?= date('h:i A', strtotime($reply['created_at'])) ?>
+                        <?= local_date($reply['created_at'], 'h:i A') ?>
                     </div>
                 </div>
             <?php endforeach; ?>

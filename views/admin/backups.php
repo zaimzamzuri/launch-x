@@ -273,10 +273,10 @@ php <?= htmlspecialchars(ROOT_PATH) ?>/scripts/backup_files.php  # daily</div>
             </div>
             <?php if ($lastDb): ?>
                 <div style="font-size: 15px; font-weight: 700; color: var(--text);">
-                    <?= date('M j, Y', $lastDb) ?>
+                    <?= local_date($lastDb, 'M j, Y') ?>
                 </div>
                 <div style="font-size: 12px; color: var(--text-3); margin-top: 2px;">
-                    <?= date('g:i A', $lastDb) ?>
+                    <?= local_date($lastDb, 'g:i A') ?>
                     ·
                     <?= $totalDb ?> <?= $totalDb == 1 ? 'backup' : 'backups' ?> kept
                 </div>
@@ -308,10 +308,10 @@ php <?= htmlspecialchars(ROOT_PATH) ?>/scripts/backup_files.php  # daily</div>
             </div>
             <?php if ($lastFiles): ?>
                 <div style="font-size: 15px; font-weight: 700; color: var(--text);">
-                    <?= date('M j, Y', $lastFiles) ?>
+                    <?= local_date($lastFiles, 'M j, Y') ?>
                 </div>
                 <div style="font-size: 12px; color: var(--text-3); margin-top: 2px;">
-                    <?= date('g:i A', $lastFiles) ?>
+                    <?= local_date($lastFiles, 'g:i A') ?>
                     ·
                     <?= $totalFiles ?> <?= $totalFiles == 1 ? 'backup' : 'backups' ?> kept
                 </div>
@@ -369,7 +369,7 @@ php <?= htmlspecialchars(ROOT_PATH) ?>/scripts/backup_files.php  # daily</div>
                                 <tr style="border-bottom: 1px solid var(--border);">
                                     <td class="bk-name"><?= htmlspecialchars($backup['name']) ?></td>
                                     <td class="bk-size"><?= number_format($backup['size'] / 1024, 1) ?> KB</td>
-                                    <td class="bk-when"><?= date('M j, Y g:i A', $backup['modified']) ?></td>
+                                    <td class="bk-when"><?= local_date($backup['modified'], 'M j, Y g:i A') ?></td>
                                     <td class="bk-act">
                                         <div class="bk-actions">
                                             <a href="<?= url('admin/backups/download?type=db&file=' . urlencode($backup['name'])) ?>" class="btn btn-ghost bk-btn" aria-label="Download <?= htmlspecialchars($backup['name']) ?>">
@@ -453,7 +453,7 @@ php <?= htmlspecialchars(ROOT_PATH) ?>/scripts/backup_files.php  # daily</div>
                                 <tr style="border-bottom: 1px solid var(--border);">
                                     <td class="bk-name"><?= htmlspecialchars($backup['name']) ?></td>
                                     <td class="bk-size"><?= number_format($backup['size'] / 1024 / 1024, 2) ?> MB</td>
-                                    <td class="bk-when"><?= date('M j, Y g:i A', $backup['modified']) ?></td>
+                                    <td class="bk-when"><?= local_date($backup['modified'], 'M j, Y g:i A') ?></td>
                                     <td class="bk-act">
                                         <div class="bk-actions">
                                             <a href="<?= url('admin/backups/download?type=files&file=' . urlencode($backup['name'])) ?>" class="btn btn-ghost bk-btn" aria-label="Download <?= htmlspecialchars($backup['name']) ?>">

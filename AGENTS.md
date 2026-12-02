@@ -29,6 +29,9 @@ Notes for anyone changing this code, people and coding agents alike. The rules i
 - `rate_limit_hit($key, $max, $seconds)`: true while still within the limit.
 - `store_uploaded_image(...)`: checks an upload by its contents and saves it under a name you choose, in `public/uploads/`. Never save uploads in `public/assets/`, which holds files that ship with the app.
 - `Webhooks::event($type, $data)` sends a webhook; add new event types to `Webhooks::EVENTS`.
+- `admin_log($action, [$type, $id, $label], $detail)`: every change an admin makes goes in the activity log. For edits, `admin_log_changes($before, $after)` gives the old and new values and leaves out secrets. Add a label for a new action in `admin_log_label()`.
+- `csv_download($filename, $header, $rows)` for any CSV: UTF-8 for Excel, and cells that start like a formula kept as text.
+- `local_date($value, $format)` for every date or time shown on a page: it uses the member's time zone. `iso_date()` for `<time datetime>` and files.
 - Errors: `logSystemError($level, $message, $file, $line, $trace)`, never `error_log` directly.
 
 ## Writing for the screen

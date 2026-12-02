@@ -4,7 +4,7 @@ $apiOn = setting('api_enabled', '0') === '1';
 $hooksOn = setting('webhooks_enabled', '0') === '1';
 $picked = array_filter(explode(',', (string) setting('webhook_events', implode(',', array_keys(Webhooks::EVENTS)))));
 $base = rtrim(url('api/v1'), '/');
-$when = fn($t) => $t ? date('M j, Y g:i A', strtotime($t)) : '—';
+$when = fn($t) => $t ? local_date($t, 'M j, Y g:i A') : '—';
 ?>
 <style>
     .dev-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 24px; align-items: start; }

@@ -394,6 +394,19 @@ final class ApiController
                 }
             }
         }
+        if (array_key_exists('timezone', $this->body)) {
+            $tz = $this->body['timezone'];
+            if ($tz === null || $tz === '') {
+                if (!str_starts_with((string) ($this->user['timezone'] ?? ''), 'auto:')) {
+                    $sets[] = 'timezone = NULL';
+                }
+            } elseif (!is_string($tz) || !valid_timezone($tz)) {
+                $errors['timezone'] = 'A time zone name such as Europe/London or Asia/Kuala_Lumpur, or null for automatic.';
+            } else {
+                $sets[] = 'timezone = ?';
+                $params[] = $tz;
+            }
+        }
         if ($errors) {
             $this->invalid($errors);
         }
@@ -746,6 +759,7 @@ final class ApiController
         db()->prepare("INSERT INTO users (" . implode(', ', array_keys($sets)) . ") VALUES (" . implode(', ', array_fill(0, count($sets), '?')) . ")")
             ->execute(array_values($sets));
         $u = $this->findUser((int) db()->lastInsertId());
+        admin_log('user.created', ['user', $u['id'], $u['email']], ['role' => $u['role']], 'api', $this->user);
         Webhooks::event('user.created', Webhooks::userData($u) + ['source' => 'api']);
         $this->ok(Webhooks::userData($u) + ['subscription' => $this->subscriptionOf($u)], 201);
     }
@@ -761,6 +775,10 @@ final class ApiController
         if ($sets) {
             $cols = implode(', ', array_map(fn($c) => "$c = ?", array_keys($sets)));
             db()->prepare("UPDATE users SET $cols WHERE id = ?")->execute([...array_values($sets), $existing['id']]);
+            $changes = admin_log_changes($existing, $sets);
+            if ($changes) {
+                admin_log('user.updated', ['user', $existing['id'], $sets['email'] ?? $existing['email']], ['changes' => $changes], 'api', $this->user);
+            }
         }
         $u = $this->findUser($id);
         $this->ok(Webhooks::userData($u) + ['subscription' => $this->subscriptionOf($u)]);
@@ -773,6 +791,7 @@ final class ApiController
             $this->fail(409, 'own_account', "A key can't delete its own owner.");
         }
         delete_user_account((int) $u['id'], 'api');
+        admin_log('user.deleted', ['user', $u['id'], $u['email']], ['name' => $u['name'], 'role' => $u['role']], 'api', $this->user);
         $this->ok(['id' => (int) $u['id'], 'deleted' => true]);
     }
 

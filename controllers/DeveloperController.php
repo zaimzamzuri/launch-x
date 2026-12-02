@@ -77,6 +77,11 @@ class DeveloperController
             redirect_with(url('admin/developer'), 'error', 'Requests a minute: from 1 to 100000.');
         }
         $events = array_values(array_intersect(array_keys(Webhooks::EVENTS), (array) ($_POST['webhook_events'] ?? [])));
+        $logged = ['api_enabled', 'api_rate_limit', 'webhooks_enabled', 'webhook_url', 'webhook_events'];
+        $before = [];
+        foreach ($logged as $k) {
+            $before[$k] = setting($k, '');
+        }
         setting_set('api_enabled', !empty($_POST['api_enabled']) ? '1' : '0');
         setting_set('api_rate_limit', (string) $limit);
         setting_set('webhooks_enabled', !empty($_POST['webhooks_enabled']) ? '1' : '0');
@@ -84,6 +89,17 @@ class DeveloperController
         setting_set('webhook_events', implode(',', $events));
         if (!empty($_POST['new_secret'])) {
             setting_set('webhook_secret', 'whsec_' . bin2hex(random_bytes(24)));
+        }
+        $after = [];
+        foreach ($logged as $k) {
+            $after[$k] = setting($k, '');
+        }
+        $changes = admin_log_changes($before, $after);
+        if (!empty($_POST['new_secret'])) {
+            $changes['webhook_secret'] = null;
+        }
+        if ($changes) {
+            admin_log('settings.saved', ['settings', 'developer', ''], ['changes' => $changes]);
         }
         redirect_with(url('admin/developer'), 'success', 'Developer settings saved.');
     }
@@ -116,7 +132,13 @@ class DeveloperController
 
     public function adminRevokeKey($id)
     {
+        $key = db()->prepare("SELECT k.name, k.prefix, u.email FROM api_keys k JOIN users u ON u.id = k.user_id WHERE k.id = ?");
+        $key->execute([(int) $id]);
+        $key = $key->fetch(PDO::FETCH_ASSOC);
         db()->prepare("DELETE FROM api_keys WHERE id = ?")->execute([(int) $id]);
+        if ($key) {
+            admin_log('api_key.revoked', ['api_key', (int) $id, $key['name'] . ' (' . $key['prefix'] . '…)'], ['owner' => $key['email']]);
+        }
         redirect_with(url('admin/developer') . '#keys', 'success', 'Key revoked.');
     }
 }

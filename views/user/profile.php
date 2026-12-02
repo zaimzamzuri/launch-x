@@ -359,7 +359,7 @@
 
             <div class="badges-row">
                 <span class="profile-badge pb-secondary"><i class="fa-solid fa-calendar-alt"></i> Joined
-                    <?= date('d M Y', strtotime($user['created_at'])) ?></span>
+                    <?= local_date($user['created_at'], 'd M Y') ?></span>
                 <?php if (!empty($affiliateName)): ?>
                     <span class="profile-badge pb-secondary"><i class="fa-solid fa-users"></i> Inviter:
                         <?= htmlspecialchars($affiliateName) ?></span>
@@ -400,6 +400,26 @@
                             <input id="f-phone" type="tel" name="phone" class="fancy-input"
                                 value="<?= htmlspecialchars($user['phone'] ?? '') ?>" placeholder="+1 415 555 0123" inputmode="tel" autocomplete="tel">
                             <i class="fa-solid fa-phone input-icon"></i>
+                        </div>
+
+                        <?php $tzSaved = (string) ($user['timezone'] ?? ''); $tzAuto = $tzSaved === '' || str_starts_with($tzSaved, 'auto:'); ?>
+                        <div class="fancy-input-wrap" style="margin-bottom: 8px;">
+                            <label for="f-timezone" class="fancy-input-label">Time zone</label>
+                            <select id="f-timezone" name="timezone" class="fancy-input" aria-describedby="f-timezone-hint">
+                                <option value="" <?= $tzAuto ? 'selected' : '' ?>>Automatic<?= $tzAuto && $tzSaved !== '' ? ' (' . htmlspecialchars(str_replace('_', ' ', substr($tzSaved, 5))) . ')' : '' ?></option>
+                                <?php foreach (timezone_options() as $region => $zones): ?>
+                                    <optgroup label="<?= htmlspecialchars($region) ?>">
+                                        <?php foreach ($zones as $tz => $label): ?>
+                                            <option value="<?= htmlspecialchars($tz) ?>" <?= !$tzAuto && $tzSaved === $tz ? 'selected' : '' ?>><?= htmlspecialchars($label) ?></option>
+                                        <?php endforeach; ?>
+                                    </optgroup>
+                                <?php endforeach; ?>
+                            </select>
+                            <i class="fa-solid fa-clock input-icon" aria-hidden="true"></i>
+                        </div>
+                        <div id="f-timezone-hint" style="font-size: 12.5px; color: var(--text-2); margin-bottom: 24px;">
+                            Dates and times are shown in this time zone. It's <?= htmlspecialchars(local_date(time(), 'H:i', $user)) ?> there now.
+                            Automatic follows the device you use.
                         </div>
 
                         <div style="height: 1px; background: var(--border); margin: 32px 0;"></div>
@@ -684,7 +704,7 @@
 
                 <?php if ($twofa['enabled']): ?>
                     <p style="font-size: 13px; color: var(--text-2); margin: 0 0 14px;">
-                        On since <?= date('M j, Y', strtotime($twofa['since'])) ?>. After your password, you also enter a code
+                        On since <?= local_date($twofa['since'], 'M j, Y') ?>. After your password, you also enter a code
                         from your authenticator app. You have <strong style="color: var(--text);"><?= (int) $twofa['left'] ?></strong>
                         recovery code<?= $twofa['left'] === 1 ? '' : 's' ?> left.
                     </p>
@@ -777,8 +797,8 @@
                                 <span class="badge <?= $k['scope'] === 'admin' ? 'badge-accent' : 'badge-gray' ?>" style="margin-left: 6px;"><?= htmlspecialchars($k['scope']) ?></span></div>
                             <div style="font-size: 12px; color: var(--text-2);">
                                 <code><?= htmlspecialchars($k['prefix']) ?>…</code> ·
-                                <?= $k['last_used_at'] ? 'Last used ' . date('M j, Y', strtotime($k['last_used_at'])) : 'Never used' ?>
-                                <?= $k['expires_at'] ? ' · Expires ' . date('M j, Y', strtotime($k['expires_at'])) : '' ?>
+                                <?= $k['last_used_at'] ? 'Last used ' . local_date($k['last_used_at'], 'M j, Y') : 'Never used' ?>
+                                <?= $k['expires_at'] ? ' · Expires ' . local_date($k['expires_at'], 'M j, Y') : '' ?>
                             </div>
                         </div>
                         <form method="POST" action="<?= url('user/api-keys/' . (int) $k['id'] . '/revoke') ?>" style="margin: 0;"

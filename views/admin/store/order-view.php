@@ -22,7 +22,7 @@ $row = function ($l, $v) { echo '<div style="display:flex;justify-content:space-
         <?php $row('Total', format_currency((float) $o['total'], $cur)); ?>
         <?php $row('Paid with', htmlspecialchars(ucfirst((string) $o['gateway']))); ?>
         <?php $row('Payment ID', htmlspecialchars((string) ($o['payment_id'] ?: '—'))); ?>
-        <?php $row('Date', date('M j, Y, g:i A', strtotime($o['created_at']))); ?>
+        <?php $row('Date', local_date($o['created_at'], 'M j, Y, g:i A')); ?>
     </div></div>
 
     <div class="card" style="margin-bottom:18px;"><div class="card-header"><h2 class="card-title">Buyer</h2></div><div class="card-body">

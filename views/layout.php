@@ -1705,6 +1705,22 @@
         }
     </script>
     <?php endif; ?>
+    <?php if (($tzUser = auth()) && !isImpersonating()):
+        $tzSaved = (string) ($tzUser['timezone'] ?? '');
+        if ($tzSaved === '' || str_starts_with($tzSaved, 'auto:')): ?>
+    <script>
+        (function () {
+            try {
+                var zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+                if (!zone || zone === <?= json_encode(substr($tzSaved, 5), JSON_HEX_TAG) ?>) return;
+                var body = new FormData();
+                body.append('_csrf', <?= json_encode(csrf()) ?>);
+                body.append('timezone', zone);
+                fetch(<?= json_encode(url('user/timezone'), JSON_UNESCAPED_SLASHES | JSON_HEX_TAG) ?>, { method: 'POST', body: body, credentials: 'same-origin', keepalive: true });
+            } catch (e) {}
+        })();
+    </script>
+    <?php endif; endif; ?>
 </body>
 
 </html>

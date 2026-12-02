@@ -261,6 +261,9 @@ $txStatusLabel = [
                 <h1 class="page-title">Transactions</h1>
                 <div class="page-desc">Every subscription payment on the platform.</div>
             </div>
+            <a class="btn btn-ghost" href="<?= url('admin/transactions/export') . (($q = http_build_query(array_filter(['search' => $search, 'from' => $from, 'to' => $to, 'status' => $status]))) ? '?' . $q : '') ?>">
+                <i class="fas fa-download" aria-hidden="true"></i> Download CSV
+            </a>
         </div>
     </div>
 
@@ -372,14 +375,14 @@ $txStatusLabel = [
                     <?php else: ?>
                         <?php foreach ($transactions as $tx):
                             $txTime = strtotime((string) $tx['created_at']);
-                            $tx['created_display'] = $txTime ? date('M j, Y, g:i A', $txTime) : (string) $tx['created_at'];
+                            $tx['created_display'] = $txTime ? local_date($txTime, 'M j, Y, g:i A') : (string) $tx['created_at'];
                             $txStatus = (string) $tx['status'];
                             $txDays = (int) ($tx['duration_days'] ?? 0);
                         ?>
                             <tr class="tx-row">
                                 <td style="white-space: nowrap;">
-                                    <div style="font-weight: 600; color: var(--text);"><?= $txTime ? date('M j, Y', $txTime) : '' ?></div>
-                                    <div class="tx-sub"><?= $txTime ? date('g:i A', $txTime) : '' ?></div>
+                                    <div style="font-weight: 600; color: var(--text);"><?= $txTime ? local_date($txTime, 'M j, Y') : '' ?></div>
+                                    <div class="tx-sub"><?= $txTime ? local_date($txTime, 'g:i A') : '' ?></div>
                                 </td>
                                 <td>
                                     <?php if ($tx['user_name']): ?>

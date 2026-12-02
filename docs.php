@@ -913,6 +913,7 @@ if (file_exists($fullFavPath)) {
                     <div class="nav-title">System utilities</div>
                     <a href="#filemanager" class="nav-link">File manager</a>
                     <a href="#backups" class="nav-link">Backups</a>
+                    <a href="#activity" class="nav-link">Activity log</a>
                     <a href="#logs" class="nav-link">Error log</a>
                     <a href="#notifications" class="nav-link">Notifications and push</a>
                 </div>
@@ -2560,6 +2561,21 @@ curl -I https://yoursite.com/config.php    # MUST be 403/404, never 200</pre>
                         delete old ones to free space. There is no restore button: to restore, import the
                         <code>.sql</code> file into your database, or unzip the files.</p>
                 </div>
+            </section>
+
+            <section id="activity">
+                <h2>Activity log</h2>
+                <p><strong>Admin &gt; System &gt; Activity log</strong> shows who changed what, and when: settings
+                    (with the old and the new value), accounts, plans, payouts, the store, files, backups and more,
+                    admins signing in, and signing in as a member. Changes made through the API are listed under the
+                    key's owner.</p>
+                <ul>
+                    <li>Secrets are never written down. A changed key or password is only marked "changed".</li>
+                    <li>Filter by kind, by who did it or by a word, and download what you see as a CSV file.</li>
+                    <li>Choose how long entries are kept, from 3 months to 5 years. The cron job deletes older ones.</li>
+                </ul>
+                <p>The lists of payments, store orders, payouts and users download as CSV files too. They open in
+                    Excel with accents intact, and a cell that starts like a formula is kept as plain text.</p>
             </section>
 
             <section id="logs">

@@ -76,7 +76,7 @@ ob_start(); ?>
                                                 </div>
                                     </td>
                                     <td style="padding: 16px; text-align: right; color: var(--text-2); font-size: 13px;">
-                                        <?= date('M d, Y', strtotime($rUser['created_at'])) ?>
+                                        <?= local_date($rUser['created_at'], 'M d, Y') ?>
                                     </td>
                                 </tr>
                             <?php endforeach; ?>

@@ -58,8 +58,16 @@ class EmailTemplateController
             redirect(url("admin/emails/edit/$id"));
         }
 
+        $old = $db->prepare("SELECT * FROM email_templates WHERE id = ?");
+        $old->execute([$id]);
+        $old = $old->fetch(PDO::FETCH_ASSOC) ?: [];
+
         $stmt = $db->prepare("UPDATE email_templates SET subject = ?, body = ? WHERE id = ?");
         $stmt->execute([$subject, $body, $id]);
+        $changes = admin_log_changes($old, ['subject' => $subject, 'body' => $body]);
+        if ($changes) {
+            admin_log('email_template.updated', ['email_template', $id, $old['name'] ?? $old['slug'] ?? ('#' . $id)], ['changes' => $changes]);
+        }
 
         $_SESSION['flash_success'] = 'Email template updated successfully.';
         redirect(url('admin/emails'));

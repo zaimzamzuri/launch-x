@@ -1194,6 +1194,9 @@ class SubscriptionController
             ->execute([$invoiceId]);
         $gone = db()->prepare("SELECT * FROM subscriptions WHERE id = ?");
         $gone->execute([$row['id']]);
+        $who = User::find($userId);
+        admin_log($type === 'charge.dispute.created' ? 'payment.disputed' : 'payment.refunded',
+            ['payment', $row['id'], $who['email'] ?? ('#' . $userId)], ['amount' => (float) $row['amount'], 'days_taken_back' => $days, 'by' => 'Stripe'], 'system');
         if ($goneRow = $gone->fetch(PDO::FETCH_ASSOC)) {
             Webhooks::event('payment.refunded', ApiController::paymentData($goneRow) + ['user' => Webhooks::userById($userId),
                 'reason' => $type === 'charge.dispute.created' ? 'dispute' : 'refund']);

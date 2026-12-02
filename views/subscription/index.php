@@ -134,7 +134,7 @@ if ($activeCampaign) {
                         <?= htmlspecialchars($planDisplayName) ?>
                     </h2>
                     <p style="color: var(--text-2); margin-top: 8px;">Your premium access is valid until <strong
-                            style="color: var(--text);"><?= date('M d, Y', strtotime($expiresAt)) ?></strong>.</p>
+                            style="color: var(--text);"><?= local_date($expiresAt, 'M d, Y') ?></strong>.</p>
                 </div>
             </div>
             <?php endif; ?>
@@ -451,7 +451,7 @@ if ($activeCampaign) {
                         <?php else: ?>
                             <?php foreach ($transactions as $tx): ?>
                                 <tr>
-                                    <td><?= date('M d, Y', strtotime($tx['created_at'])) ?></td>
+                                    <td><?= local_date($tx['created_at'], 'M d, Y') ?></td>
                                     <td style="font-family: monospace; font-size: 12px;">
                                         <?= htmlspecialchars($tx['order_number']) ?>
                                     </td>
@@ -473,7 +473,7 @@ if ($activeCampaign) {
                                         <?php if ($tx['status'] === 'paid'): ?>
                                             <button class="btn btn-ghost" style="padding: 4px 12px; font-size: 11px;" onclick="viewReceipt(<?= htmlspecialchars(json_encode([
                                                 'order' => $tx['order_number'],
-                                                'date' => date('M d, Y', strtotime($tx['created_at'])),
+                                                'date' => local_date($tx['created_at'], 'M d, Y'),
                                                 'plan' => $tx['plan_name'],
                                                 'amount' => format_currency($tx['amount'], ($tx['currency_code'] ?? '') ?: global_currency()['code']),
                                                 'name' => auth()['name'],

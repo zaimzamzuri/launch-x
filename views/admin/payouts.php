@@ -37,6 +37,7 @@ $minPayout = (float) setting('affiliate_minimum_payout', '50'); ob_start(); ?>
             <h1 class="page-title">Payouts</h1>
             <div class="page-desc">Overview of affiliate balances and payout requests.</div>
         </div>
+        <a class="btn btn-ghost" href="<?= url('admin/payouts/export') ?>"><i class="fas fa-download" aria-hidden="true"></i> Download CSV</a>
     </div>
 
     <!-- 1. All Affiliates with Unpaid Commission Table -->
@@ -181,10 +182,10 @@ $minPayout = (float) setting('affiliate_minimum_payout', '50'); ob_start(); ?>
                                 <tr style="border-bottom: 1px solid var(--border);">
                                     <td style="padding: 16px;">
                                         <div style="font-size: 13px; color: var(--text);">
-                                            <?= date('M j, Y', strtotime($payout['created_at'])) ?>
+                                            <?= local_date($payout['created_at'], 'M j, Y') ?>
                                         </div>
                                         <div style="font-size: 11px; color: var(--text-3);">
-                                            <?= date('H:i', strtotime($payout['created_at'])) ?>
+                                            <?= local_date($payout['created_at'], 'H:i') ?>
                                         </div>
                                     </td>
                                     <td style="padding: 16px;">

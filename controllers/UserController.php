@@ -111,6 +111,16 @@ class UserController
         $wiseEmail = trim((string) ($_POST['wise_email'] ?? ''));
         $cryptoWallet = trim((string) ($_POST['crypto_wallet_address'] ?? ''));
         $cryptoNetwork = trim((string) ($_POST['crypto_network'] ?? ''));
+        // A chosen zone, or "" for automatic (keep the zone the browser last reported)
+        $timezone = $target['timezone'] ?? null;
+        if (array_key_exists('timezone', $_POST)) {
+            $picked = trim((string) $_POST['timezone']);
+            if ($picked === '') {
+                $timezone = str_starts_with((string) $timezone, 'auto:') ? $timezone : null;
+            } elseif (valid_timezone($picked)) {
+                $timezone = $picked;
+            }
+        }
 
         if ($name === '') {
             flash('error', 'Name cannot be empty.');
@@ -159,8 +169,8 @@ class UserController
             }
         }
 
-        $stmt = db()->prepare("UPDATE users SET name = ?, phone = ?, payout_method = ?, bank_name = ?, bank_account_number = ?, bank_account_holder = ?, bank_country = ?, bank_swift_code = ?, paypal_email = ?, wise_email = ?, crypto_wallet_address = ?, crypto_network = ? WHERE id = ?");
-        $stmt->execute([$name, $phone !== '' ? $phone : null, $payoutMethod, $bankName, $bankNumber, $bankHolder, $bankCountry, $bankSwift, $paypalEmail, $wiseEmail, $cryptoWallet, $cryptoNetwork, $id]);
+        $stmt = db()->prepare("UPDATE users SET name = ?, phone = ?, payout_method = ?, bank_name = ?, bank_account_number = ?, bank_account_holder = ?, bank_country = ?, bank_swift_code = ?, paypal_email = ?, wise_email = ?, crypto_wallet_address = ?, crypto_network = ?, timezone = ? WHERE id = ?");
+        $stmt->execute([$name, $phone !== '' ? $phone : null, $payoutMethod, $bankName, $bankNumber, $bankHolder, $bankCountry, $bankSwift, $paypalEmail, $wiseEmail, $cryptoWallet, $cryptoNetwork, $timezone, $id]);
 
         if ($changePassword) {
             db()->prepare("UPDATE users SET password = ? WHERE id = ?")->execute([password_hash($password, PASSWORD_DEFAULT), $id]);
@@ -182,6 +192,20 @@ class UserController
 
         flash('success', $changePassword ? 'Profile and password updated.' : 'Profile updated successfully!');
         redirect($back);
+    }
+
+    // POST user/timezone: the browser reports its time zone (layout.php). Kept only while the member's
+    // time zone is automatic, and never while an admin is signed in as them.
+    public function reportTimezone()
+    {
+        $tz = (string) ($_POST['timezone'] ?? '');
+        $me = auth();
+        $saved = (string) ($me['timezone'] ?? '');
+        if (!isImpersonating() && valid_timezone($tz) && ($saved === '' || (str_starts_with($saved, 'auto:') && $saved !== 'auto:' . $tz))) {
+            db()->prepare("UPDATE users SET timezone = ? WHERE id = ?")->execute(['auto:' . $tz, $me['id']]);
+        }
+        http_response_code(204);
+        exit;
     }
 
     public function saveFcmToken()

@@ -108,6 +108,7 @@ class BackupController
         $code = 1;
         exec(escapeshellarg(php_cli_binary()) . ' ' . escapeshellarg($script) . ' 2>&1', $out, $code);
 
+        admin_log('backup.run', ['backup', $type, $label], ['ok' => $code === 0]);
         if ($code === 0) {
             $_SESSION['flash_success'] = $label . ' backup completed successfully.';
         } else {
@@ -139,6 +140,10 @@ class BackupController
             'backup_files_exclude'
         ];
 
+        $before = [];
+        foreach ($fields as $field) {
+            $before[$field] = setting($field, '');
+        }
         foreach ($fields as $field) {
             if (isset($_POST[$field])) {
                 $val = $_POST[$field];
@@ -152,6 +157,10 @@ class BackupController
             }
         }
 
+        $changes = admin_log_changes($before, array_intersect_key($_POST, array_flip($fields)));
+        if ($changes) {
+            admin_log('settings.saved', ['settings', 'backups', ''], ['changes' => $changes]);
+        }
         $_SESSION['flash_success'] = 'Backup settings updated successfully.';
         redirect(url('admin/backups'));
     }
@@ -175,6 +184,7 @@ class BackupController
             abort(404);
         }
 
+        admin_log('backup.downloaded', ['backup', $type, $file]);
         $mime = str_ends_with($file, '.zip') ? 'application/zip' : 'application/sql';
 
         header('Content-Type: ' . $mime);
@@ -201,6 +211,7 @@ class BackupController
 
         if (is_file($path)) {
             unlink($path);
+            admin_log('backup.deleted', ['backup', $type, $file]);
             flash('success', 'Deleted ' . $file . '.');
         }
 

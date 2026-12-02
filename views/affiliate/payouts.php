@@ -51,7 +51,7 @@ ob_start(); ?>
                             <?php foreach ($payouts as $pr): ?>
                                 <tr style="border-bottom: 1px solid var(--border);">
                                     <td style="padding: 16px 16px; font-size: 13px; color: var(--text);">
-                                        <?= date('M j, Y', strtotime($pr['created_at'])) ?>
+                                        <?= local_date($pr['created_at'], 'M j, Y') ?>
                                     </td>
                                     <td style="padding: 16px 16px; font-size: 13px; font-weight: 700;">
                                         <?= format_currency($pr['amount']) ?>

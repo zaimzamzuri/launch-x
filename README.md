@@ -50,7 +50,7 @@ No framework, no Composer or npm packages, no build step. A request runs the cod
 | **0** | third-party packages to update, audit or lose |
 | **0** | scripts, fonts or trackers from other servers, out of the box |
 | **~1 MB** | to download, all of it code you can read |
-| **371** | end-to-end tests, run before every release |
+| **413** | end-to-end tests, run before every release |
 
 <details>
 <summary>Every page we measured</summary>
@@ -122,6 +122,7 @@ PHP 8.4 with OPcache on a desktop processor, database on the same machine, media
 
 **Admin panel**
 - Users, sign in as a user, transactions, affiliate payouts
+- An activity log of who changed what, and CSV downloads
 - Statistics and traffic charts, drawn without a chart library
 - Database and file backups, a file manager with a trash, an error log
 - Branding, email templates, legal pages, maintenance mode
@@ -141,7 +142,7 @@ PHP 8.4 with OPcache on a desktop processor, database on the same machine, media
 <td valign="top">
 
 **Members**
-- A dashboard with their plan, payments and notices
+- A dashboard with their plan, payments and notices, in their own time zone
 - Support tickets, answered from the admin panel
 - An inbox, web push, and an installable app (PWA)
 - A browser extension that signs in with the same account
@@ -225,7 +226,7 @@ views/                  plain PHP templates
 payments/               add a payment provider: one file
 database/migrations/    numbered, applied by php migrate.php
 helpers.php             auth(), setting(), url(), format_currency()…
-tests/run.php           371 end-to-end tests
+tests/run.php           413 end-to-end tests
 AGENTS.md               the house rules, for people and coding agents
 ```
 
@@ -290,7 +291,7 @@ No. Out of the box no page loads anything from another server and nothing is rep
 <details>
 <summary><b>Is it ready for real customers?</b></summary>
 
-It runs end to end, and 371 automated tests drive it like a browser before every release. It hasn't had an outside security review yet: read the code that handles money, try your payment setup in sandbox mode first, and report anything you find privately (see [SECURITY.md](SECURITY.md)).
+It runs end to end, and 413 automated tests drive it like a browser before every release. It hasn't had an outside security review yet: read the code that handles money, try your payment setup in sandbox mode first, and report anything you find privately (see [SECURITY.md](SECURITY.md)).
 </details>
 
 ## Docs

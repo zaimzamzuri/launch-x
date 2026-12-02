@@ -125,14 +125,16 @@ The key owner's. `read` scope unless marked `write`.
 ```json
 {"data": {"id": 42, "name": "Ana Silva", "email": "ana@example.com", "phone": "+351912345678", "role": "User",
           "email_verified": true, "plan_id": 2, "access_until": "2027-01-02T09:30:00+00:00", "active": true,
-          "currency": "EUR", "created_at": "2026-11-20T14:02:11+00:00",
+          "currency": "EUR", "timezone": "Europe/Lisbon", "created_at": "2026-11-20T14:02:11+00:00",
           "subscription": {"active": true, "plan": {"id": 2, "name": "Pro"},
                            "access_until": "2027-01-02T09:30:00+00:00", "days_left": 30}}}
 ```
 
 #### `PATCH /api/v1/me` (write)
 
-Change `name` and `phone`. A phone in international form (`+14155550123`) always works; a national one is read for the site's country. `"phone": null` removes it. Answers with the profile, as `GET /me`.
+Change `name`, `phone` and `timezone`. A phone in international form (`+14155550123`) always works; a national one is read for the site's country. `"phone": null` removes it. `timezone` is a name from the IANA list (`"Asia/Kuala_Lumpur"`), or `null` for automatic (the member's browser sets it). Answers with the profile, as `GET /me`.
+
+`timezone` in a user object is the zone their dates are shown in: theirs, or the site's when they have none yet. Times in the API are always ISO 8601 with their offset.
 
 #### `GET /api/v1/me/subscription`
 

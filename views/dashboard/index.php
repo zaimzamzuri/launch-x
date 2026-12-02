@@ -48,11 +48,11 @@ $billing = setting('billing_enabled', '1') === '1';
                 <span class="dt-label">Your plan</span>
                 <?php if ($active): ?>
                     <span class="dt-value"><?= htmlspecialchars($planName ?: 'Active') ?></span>
-                    <span class="dt-note"><?= $expires ? 'Active until ' . date('M j, Y', strtotime($expires)) : 'Active' ?></span>
+                    <span class="dt-note"><?= $expires ? 'Active until ' . local_date($expires, 'M j, Y') : 'Active' ?></span>
                     <span class="dt-go">Extend or change &rarr;</span>
                 <?php else: ?>
                     <span class="dt-value">Free</span>
-                    <span class="dt-note"><?= $expires ? 'Your plan ended on ' . date('M j, Y', strtotime($expires)) . '.' : 'Upgrade to get everything.' ?></span>
+                    <span class="dt-note"><?= $expires ? 'Your plan ended on ' . local_date($expires, 'M j, Y') . '.' : 'Upgrade to get everything.' ?></span>
                     <span class="dt-go">See plans &rarr;</span>
                 <?php endif; ?>
             </a>
@@ -96,7 +96,7 @@ $billing = setting('billing_enabled', '1') === '1';
                 <li>
                     <div class="dl-main">
                         <div class="dl-title"><?= htmlspecialchars($p['plan_name'] ?: 'Plan') ?></div>
-                        <div class="dl-sub"><?= date('M j, Y', strtotime($p['created_at'])) ?><?= $p['status'] !== 'paid' ? ' · ' . htmlspecialchars(ucfirst($p['status'])) : '' ?></div>
+                        <div class="dl-sub"><?= local_date($p['created_at'], 'M j, Y') ?><?= $p['status'] !== 'paid' ? ' · ' . htmlspecialchars(ucfirst($p['status'])) : '' ?></div>
                     </div>
                     <div class="dl-side"><?= htmlspecialchars(format_currency($p['amount'], $p['currency_code'] ?: null)) ?></div>
                 </li>
@@ -117,7 +117,7 @@ $billing = setting('billing_enabled', '1') === '1';
                         <div class="dl-title"><?php if (!$n['read_at']): ?><span class="dl-new" aria-hidden="true"></span><span class="sr-only">New: </span><?php endif; ?><?= htmlspecialchars($n['title']) ?></div>
                         <div class="dl-sub"><?= htmlspecialchars($n['body']) ?></div>
                     </div>
-                    <div class="dl-side" style="font-weight: 400; font-size: 12px; color: var(--text-2);"><?= date('M j', strtotime($n['created_at'])) ?></div>
+                    <div class="dl-side" style="font-weight: 400; font-size: 12px; color: var(--text-2);"><?= local_date($n['created_at'], 'M j') ?></div>
                 </li>
                 <?php endforeach; ?>
             </ul>
