@@ -30,7 +30,7 @@
   "description": "A free, open-source SaaS starter kit in plain PHP with sign-in and single sign-on, two-step sign-in, subscriptions and payments, a store with guest checkout, an affiliate program, support tickets, an admin panel, and a REST API with signed webhooks. No framework and no third-party packages.",
   "url": "https://zaimzamzuri.github.io/launch-x/",
   "downloadUrl": "https://github.com/zaimzamzuri/launch-x/releases/latest",
-  "softwareVersion": "1.0.0",
+  "softwareVersion": "1.1.0",
   "applicationCategory": "DeveloperApplication",
   "operatingSystem": "Any server with PHP 8.1 or newer and MySQL 8 or MariaDB 10.4 or newer",
   "isAccessibleForFree": true,
@@ -108,7 +108,7 @@
       "name": "Is it ready for real customers?",
       "acceptedAnswer": {
         "@type": "Answer",
-        "text": "It runs end to end and 371 automated tests drive it like a browser before every release. It hasn't had an outside security review yet, so read the code that handles money, test your payment setup in sandbox mode, and report anything you find through GitHub's private vulnerability reporting."
+        "text": "It runs end to end and 413 automated tests drive it like a browser before every release. It hasn't had an outside security review yet, so read the code that handles money, test your payment setup in sandbox mode, and report anything you find through GitHub's private vulnerability reporting."
       }
     }
   ]
@@ -385,7 +385,7 @@ footer .own-more a{color:var(--ink)}footer .own-more span{opacity:1;color:var(--
   <div class="wrap">
     <div class="hero-grid">
       <div>
-        <span class="pill"><b>Free</b> and open source · MIT licence · v1.0.0</span>
+        <span class="pill"><b>Free</b> and open source · MIT licence · v1.1.0</span>
         <h1 id="h1">Build the core.<br><span class="rest">We handle the rest.</span></h1>
         <p class="lead">LaunchX is a complete SaaS starter in plain PHP. <strong>Sign-in, payments, a store, an admin panel and an API are done</strong>, so your time goes into the one part only you can build: your product.</p>
         <div class="ctas">
@@ -432,7 +432,7 @@ footer .own-more a{color:var(--ink)}footer .own-more span{opacity:1;color:var(--
     <div class="num"><b>0</b><span>Composer or npm packages</span></div>
     <div class="num"><b>0</b><span>scripts or fonts from other servers, out of the box</span></div>
     <div class="num"><b>1<em>MB</em></b><span>to download, all of it readable code</span></div>
-    <div class="num"><b>371</b><span>end-to-end tests run before each release</span></div>
+    <div class="num"><b>413</b><span>end-to-end tests run before each release</span></div>
   </div>
 </section>
 
@@ -487,6 +487,7 @@ footer .own-more a{color:var(--ink)}footer .own-more span{opacity:1;color:var(--
         <h3>Admin panel</h3>
         <ul>
           <li>Users, sign in as a user, transactions, payouts</li>
+          <li>An activity log of who changed what, and CSV downloads</li>
           <li>Statistics and traffic with charts, no chart library</li>
           <li>Backups, a file manager with a trash, an error log</li>
           <li>Branding, emails, legal pages, maintenance mode</li>
@@ -506,7 +507,7 @@ footer .own-more a{color:var(--ink)}footer .own-more span{opacity:1;color:var(--
         <div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.7 21a2 2 0 0 1-3.4 0"/></svg></div>
         <h3>Members</h3>
         <ul>
-          <li>A dashboard with plan, payments and notices</li>
+          <li>A dashboard with plan, payments and notices, in their own time zone</li>
           <li>Support tickets, answered from the admin panel</li>
           <li>An inbox, web push, and an installable app (PWA)</li>
           <li>A browser extension that signs in with the same account</li>
@@ -642,7 +643,7 @@ routes.php            <span class="c"># get('/pricing', [HomeController::class, 
 <span class="k">payments/</span>             <span class="c"># drop in a gateway: one file</span>
 <span class="k">database/migrations/</span>  <span class="c"># numbered, run with php migrate.php</span>
 helpers.php           <span class="c"># auth(), setting(), url(), format_currency()…</span>
-<span class="k">tests/</span>run.php         <span class="c"># 371 end-to-end tests</span>
+<span class="k">tests/</span>run.php         <span class="c"># 413 end-to-end tests</span>
 AGENTS.md             <span class="c"># the house rules, for people and coding agents</span></code></pre>
         </div>
         <div class="code">
@@ -658,7 +659,7 @@ AGENTS.md             <span class="c"># the house rules, for people and coding a
         <div class="card"><h3>A REST API and webhooks</h3><p>Keys with read, write or admin scope, rate limits, and webhooks signed with HMAC for sign-ups, payments, refunds, orders and tickets. <a href="https://github.com/zaimzamzuri/launch-x/blob/main/docs/API.md">API guide</a>.</p></div>
         <div class="card"><h3>Your payment provider, one file</h3><p>Copy <code>payments/examples/ExampleGateway.php</code>, write how a payment starts and how it’s confirmed, and it appears in checkout and in the admin panel with its own settings.</p></div>
         <div class="card"><h3>Friendly to coding agents</h3><p><code>AGENTS.md</code> explains how requests flow, where helpers live and the writing rules, so an AI agent changes it the way a careful person would.</p></div>
-        <div class="card"><h3>Tested like a browser would</h3><p>371 end-to-end tests sign up, pay, sign in with a test identity provider, use the API and click through the admin panel against a running copy.</p></div>
+        <div class="card"><h3>Tested like a browser would</h3><p>413 end-to-end tests sign up, pay, sign in with a test identity provider, use the API and click through the admin panel against a running copy.</p></div>
         <div class="card"><h3>Updates without surprises</h3><p><code>git pull</code> then <code>php migrate.php</code>. Your uploads live in <code>public/uploads</code>, so an update never touches them.</p></div>
       </div>
     </div>
@@ -745,7 +746,7 @@ php create-admin.php</code></pre></div>
       <details><summary>Can my users sign in with Google, GitHub or their company account?</summary><p>Yes. You pick which ones to show: Google, GitHub, Microsoft, Apple, Facebook, or any OpenID Connect single sign-on such as Okta, Auth0 or Keycloak. Two-step sign-in with an authenticator app is built in too, and you can require it for admins.</p></details>
       <details><summary>Does it send data anywhere?</summary><p>No. Out of the box, no page loads anything from another server and nothing is reported back. Services you choose to turn on, such as Stripe, Cloudflare Turnstile, Firebase push or ad pixels, load their own code only then.</p></details>
       <details><summary>Will it run on cheap hosting?</summary><p>Yes. A typical page takes 5 to 10 milliseconds and about 2 MB of memory. It works on shared hosting, a small VPS, or your own server with Project OWN (Open Web Node).</p></details>
-      <details><summary>Is it ready for real customers?</summary><p>It runs end to end and 371 automated tests drive it like a browser before every release. It hasn’t had an outside security review yet, so read the code that handles money, test your payment setup in sandbox mode, and report anything you find through <a href="https://github.com/zaimzamzuri/launch-x/security">GitHub’s private vulnerability reporting</a>.</p></details>
+      <details><summary>Is it ready for real customers?</summary><p>It runs end to end and 413 automated tests drive it like a browser before every release. It hasn’t had an outside security review yet, so read the code that handles money, test your payment setup in sandbox mode, and report anything you find through <a href="https://github.com/zaimzamzuri/launch-x/security">GitHub’s private vulnerability reporting</a>.</p></details>
     </div>
   </div>
 </section>
