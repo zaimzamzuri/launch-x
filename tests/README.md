@@ -10,6 +10,7 @@ forms, CSRF tokens, file uploads) and check the database behind it.
 | `payments` | Money in currencies with 0, 2 and 3 decimals, Bayarcash callbacks and checksums, the address a buyer comes back to, checkout, Stripe webhooks, store orders, and a payment method added in `payments/` (the example gateway, run against a stand-in service) |
 | `mail`     | Outgoing email: headers, encoding, the background sender, the "PHP mail()" setting |
 | `admin`    | Admin settings, actions that must be forms, image uploads, the traffic country, ads and analytics only with consent, long lists a page at a time, and the File Manager and SQLite Explorer |
+| `billing`  | Discount codes made in the admin and used on plans and in the store (free orders, limits, guessing), free trials, Stripe renewals that fail (the grace period, its emails, paying late, cancelling and ending in Stripe), refunds of one-time Stripe payments, and the API's discount fields |
 | `api`      | The developer API: keys made on the profile (kept hashed), scopes, the rate limit, errors, a user's own data, admin keys; webhooks signed, retried by the cron job and sent from Admin > Developer (needs the stand-in server, which also receives the webhooks) |
 
 ## Run them

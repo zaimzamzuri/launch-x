@@ -8,6 +8,10 @@ class SubscriptionController
             redirect(url('dashboard'));
         }
         $userId = auth()['id'];
+        if (isset($_GET['code'])) {
+            $this->takeCoupon((string) $_GET['code']);
+            redirect(url('subscription'));
+        }
 
         // Pagination for transaction history
         $page = isset($_GET['p']) ? (int) $_GET['p'] : 1;
@@ -30,10 +34,19 @@ class SubscriptionController
         // if user just returned from payment portal.
 
 
-        // Get user expiry from users table
-        $stmt = db()->prepare("SELECT expires_at FROM users WHERE id = ?");
+        // Get user expiry from users table, with how it renews
+        $stmt = db()->prepare("SELECT expires_at, auto_renew, payment_failed_at, grace_from, trial_used_at FROM users WHERE id = ?");
         $stmt->execute([$userId]);
-        $expiresAt = $stmt->fetchColumn();
+        $access = $stmt->fetch(PDO::FETCH_ASSOC) ?: [];
+        $expiresAt = $access['expires_at'] ?? null;
+        $active = $expiresAt && strtotime($expiresAt) > time();
+        // On a free trial: the trial is their latest access, with nothing paid since it began
+        $inTrial = false;
+        if ($active && !empty($access['trial_used_at'])) {
+            $t = db()->prepare("SELECT 1 FROM subscriptions WHERE user_id = ? AND status = 'paid' AND created_at >= ? LIMIT 1");
+            $t->execute([$userId, $access['trial_used_at']]);
+            $inTrial = !$t->fetchColumn();
+        }
 
         $debugLogs = $_SESSION['payment_debug'] ?? null;
         unset($_SESSION['payment_debug']);
@@ -103,8 +116,111 @@ class SubscriptionController
             'bayarEnabled' => $bayarEnabled,
             'stripeEnabled' => $stripeEnabled,
             'gateways' => $gateways,
-            'error' => flash_take('error')
+            'error' => flash_take('error'),
+            'coupon' => Coupons::forPlans(),
+            'couponsOffered' => Coupons::offered('plan'),
+            'trialOpen' => trial_available(auth()),
+            'trialDays' => trial_days_for(null),
+            'inTrial' => $inTrial,
+            'renews' => $active && (int) ($access['auto_renew'] ?? 0) === 1 && empty($access['payment_failed_at']),
+            'paymentFailed' => $active && !empty($access['payment_failed_at']),
         ]);
+    }
+
+    // POST subscription/trial: start this member's free trial of a plan (or of pay as you go). Once
+    // per member, with no card: access for the trial's days, then they pay as anyone else.
+    public function startTrial()
+    {
+        if (setting('billing_enabled', '1') !== '1') {
+            redirect(url('dashboard'));
+        }
+        $user = auth();
+        $plan = null;
+        if (setting('pricing_model', 'flexible') === 'fixed') {
+            $s = db()->prepare("SELECT * FROM subscription_plans WHERE id = ? AND is_active = 1");
+            $s->execute([(int) ($_POST['plan_id'] ?? 0)]);
+            $plan = $s->fetch(PDO::FETCH_ASSOC) ?: null;
+            if (!$plan) {
+                redirect_with(url('subscription'), 'error', 'Please choose a plan.');
+            }
+        }
+        $days = trial_days_for($plan);
+        if ($days < 1) {
+            redirect_with(url('subscription'), 'error', 'This plan has no free trial.');
+        }
+        if (!trial_available($user)) {
+            redirect_with(url('subscription'), 'error', "A free trial is for new members, once. You can choose a plan below.");
+        }
+
+        $db = db();
+        $db->beginTransaction();
+        try {
+            // Once: only the request that sets trial_used_at goes on
+            $take = $db->prepare("UPDATE users SET trial_used_at = NOW(), expires_at = DATE_ADD(NOW(), INTERVAL ? DAY), plan_id = ?,
+                expiry_notice_sent_at = NULL, grace_from = NULL, payment_failed_at = NULL WHERE id = ? AND trial_used_at IS NULL");
+            $take->execute([$days, $plan['id'] ?? null, $user['id']]);
+            if ($take->rowCount() === 0) {
+                $db->rollBack();
+                redirect_with(url('subscription'), 'error', "A free trial is for new members, once. You can choose a plan below.");
+            }
+            $order = 'TRIAL-' . str_pad((string) random_int(0, 999999), 6, '0', STR_PAD_LEFT) . '-' . date('ymd');
+            $currency = !empty($user['currency_code']) && $plan ? strtoupper((string) $user['currency_code']) : global_currency()['code'];
+            $db->prepare("INSERT INTO subscriptions (user_id, plan_id, plan_name, amount, currency_code, duration_days, status, status_description, order_number, gateway, expires_at)
+                SELECT ?, ?, ?, 0, ?, ?, 'trial', 'Free trial', ?, 'trial', expires_at FROM users WHERE id = ?")
+                ->execute([$user['id'], $plan['id'] ?? null, $plan['name'] ?? 'Free trial', $currency, $days, $order, $user['id']]);
+            $db->commit();
+        } catch (Throwable $e) {
+            if ($db->inTransaction()) {
+                $db->rollBack();
+            }
+            logSystemError('error', 'Starting a free trial: ' . $e->getMessage(), __FILE__, __LINE__);
+            redirect_with(url('subscription'), 'error', "The free trial didn't start. Please try again.");
+        }
+
+        $me = User::find((int) $user['id']);
+        Webhooks::event('trial.started', ['user' => Webhooks::userData($me), 'plan' => $plan ? ['id' => (int) $plan['id'], 'name' => $plan['name']] : null, 'days' => $days]);
+        redirect_with(url('subscription'), 'success', "Your $days-day free trial has started. It ends on " . local_date($me['expires_at'], 'M j, Y') . '.');
+    }
+
+    // POST subscription/coupon: apply a discount code to this member's plan page, or take it off.
+    // It's kept in their session; checkout checks it again for the plan and currency they pay in.
+    public function applyCoupon()
+    {
+        if (setting('billing_enabled', '1') !== '1') {
+            redirect(url('dashboard'));
+        }
+        if (!empty($_POST['remove'])) {
+            unset($_SESSION['plan_coupon']);
+            redirect_with(url('subscription'), 'success', 'The discount code was taken off.');
+        }
+        $this->takeCoupon((string) ($_POST['code'] ?? ''));
+        redirect(url('subscription'));
+    }
+
+    // A code typed on the plan page, or in a link to it (/subscription?code=...)
+    private function takeCoupon(string $typed): void
+    {
+        $user = auth();
+        $limitKey = 'coupon:' . client_ip();
+        if (rate_limited($limitKey, 10)) {
+            flash('error', 'Too many codes tried. Please wait a few minutes.');
+            return;
+        }
+        $code = Coupons::normalize($typed);
+        $c = $code !== '' ? Coupons::find($code) : null;
+        if (!$c) {
+            rate_limit_hit($limitKey, 10, 600);
+            flash('error', $code === '' ? 'Type a discount code.' : "There's no code $code. Check it and try again.");
+            return;
+        }
+        $why = Coupons::problem($c, 'plan', null, null, (int) $user['id'], $user['email']);
+        if ($why !== null) {
+            flash('error', $why);
+            return;
+        }
+        $_SESSION['plan_coupon'] = $c['code'];
+        $currency = setting('pricing_model', 'flexible') === 'fixed' && !empty($user['currency_code']) ? strtoupper((string) $user['currency_code']) : global_currency()['code'];
+        flash('success', 'The code ' . $c['code'] . ' is on: ' . Coupons::label($c, $currency) . '.');
     }
 
     public function sync($id)
@@ -444,13 +560,32 @@ class SubscriptionController
             redirect_with(url('subscription'), 'error', 'That plan has no price to pay.');
         }
 
-        $gatewayName = (string) ($_POST['gateway'] ?? '');
-        $gateway = payment_gateway($gatewayName);
-        if ($gateway === null || !payment_gateway_enabled($gatewayName)) {
-            redirect_with(url('subscription'), 'error', 'Please choose a payment method.');
+        // The discount code applied on the plan page, checked again for this plan, currency and member
+        $coupon = null;
+        $discount = 0.0;
+        if (($code = (string) ($_SESSION['plan_coupon'] ?? '')) !== '') {
+            $coupon = Coupons::find($code);
+            $why = $coupon
+                ? Coupons::problem($coupon, 'plan', $pricingModel === 'fixed' ? (int) $planId : 0, $chargeCurrency, (int) $user['id'], $user['email'])
+                : "The code $code no longer exists.";
+            if ($why !== null) {
+                unset($_SESSION['plan_coupon']);
+                redirect_with(url('subscription'), 'error', $why . ' It has been taken off: check the price, then try again.');
+            }
+            $discount = Coupons::discount($coupon, $amount, $chargeCurrency);
+            $amount = round($amount - $discount, currency_decimals($chargeCurrency));
         }
-        if (!payment_gateway_takes($gatewayName, $chargeCurrency)) {
-            redirect_with(url('subscription'), 'error', $gateway['name'] . ' can\'t take payments in ' . strtoupper($chargeCurrency) . '. Please choose another payment method.');
+        $free = $amount <= 0; // the code took off all of it: nothing to pay
+
+        $gatewayName = $free ? 'coupon' : (string) ($_POST['gateway'] ?? '');
+        if (!$free) {
+            $gateway = payment_gateway($gatewayName);
+            if ($gateway === null || !payment_gateway_enabled($gatewayName)) {
+                redirect_with(url('subscription'), 'error', 'Please choose a payment method.');
+            }
+            if (!payment_gateway_takes($gatewayName, $chargeCurrency)) {
+                redirect_with(url('subscription'), 'error', $gateway['name'] . ' can\'t take payments in ' . strtoupper($chargeCurrency) . '. Please choose another payment method.');
+            }
         }
 
         $randomDigits = str_pad((string) random_int(0, 999999), 6, '0', STR_PAD_LEFT);
@@ -459,7 +594,7 @@ class SubscriptionController
 
         // Store pending subscription
         $insertPlanId = $pricingModel === 'fixed' ? ($planId ?? null) : null;
-        $stmt = db()->prepare("INSERT INTO subscriptions (user_id, plan_id, plan_name, amount, currency_code, duration_days, status, order_number, gateway, meta) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
+        $stmt = db()->prepare("INSERT INTO subscriptions (user_id, plan_id, plan_name, amount, currency_code, duration_days, status, order_number, gateway, meta, coupon_id, coupon_code, discount_amount) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
         $stmt->execute([
             $user['id'],
             $insertPlanId,
@@ -470,8 +605,17 @@ class SubscriptionController
             'pending',
             $orderNumber,
             $gatewayName,
-            isset($_POST['agree_to_overwrite']) ? json_encode(['agree_to_overwrite' => true]) : null
+            isset($_POST['agree_to_overwrite']) ? json_encode(['agree_to_overwrite' => true]) : null,
+            $coupon['id'] ?? null,
+            $coupon['code'] ?? null,
+            $coupon ? $discount : null,
         ]);
+
+        if ($free) {
+            $this->updateSubscription($orderNumber, 'paid', null, 'Paid in full with the code ' . $coupon['code']);
+            $_SESSION['payment_modal'] = ['status' => '3', 'description' => 'Success', 'order_number' => $orderNumber];
+            redirect(url('subscription?payment=success'));
+        }
 
         try {
             if ($gateway['builtin']) {
@@ -594,7 +738,7 @@ class SubscriptionController
     // must be the order's, or nothing is granted. (Stripe's amounts are checked by Stripe's session.)
     public function updateSubscription($orderNumber, $status, $paymentId, $description = null, $meta = null, $paidRecord = null)
     {
-        $stmt = db()->prepare("SELECT id, user_id, plan_id, plan_name, amount, currency_code, duration_days, status, meta FROM subscriptions WHERE order_number = ?");
+        $stmt = db()->prepare("SELECT id, user_id, plan_id, plan_name, amount, currency_code, duration_days, status, meta, coupon_id, discount_amount FROM subscriptions WHERE order_number = ?");
         $stmt->execute([$orderNumber]);
         $sub = $stmt->fetch(PDO::FETCH_ASSOC);
 
@@ -671,6 +815,11 @@ class SubscriptionController
             throw $e; // the gateway retries; nothing half-granted was kept
         }
 
+        if (!empty($sub['coupon_id'])) {
+            $who = User::find((int) $userId);
+            Coupons::redeem($sub['coupon_id'], 'plan', $orderNumber, $userId, $who['email'] ?? null, (float) $sub['discount_amount'], $currency);
+        }
+
         $paid = db()->prepare("SELECT * FROM subscriptions WHERE order_number = ?");
         $paid->execute([$orderNumber]);
         if ($paidRow = $paid->fetch(PDO::FETCH_ASSOC)) {
@@ -724,7 +873,7 @@ class SubscriptionController
             $defaultRate = $isAffiliatePro ? '30' : '10';
             $commissionRate = (float) setting($rateSetting, $defaultRate);
 
-            if ($commissionRate > 0) {
+            if ($commissionRate > 0 && (float) $sub['amount'] > 0) {
                 $commissionAmount = ($sub['amount'] * $commissionRate) / 100;
 
                 $stmt = db()->prepare("INSERT INTO affiliate_earnings (affiliate_id, referred_user_id, transaction_amount, commission_rate, commission_amount, source_invoice_id) VALUES (?, ?, ?, ?, ?, ?)");
@@ -774,6 +923,7 @@ class SubscriptionController
         if (isset($session['payment_status']) && $session['payment_status'] === 'paid') {
             $orderNumber = $session['client_reference_id'];
             $this->updateSubscription($orderNumber, 'paid', $session['id'], 'Stripe payment succeeded', $session);
+            self::keepPaymentIntent($orderNumber, $session['payment_intent'] ?? null);
             // The same "access updated" window Bayarcash payers get
             $_SESSION['payment_modal'] = [
                 'status' => '3',
@@ -927,10 +1077,17 @@ class SubscriptionController
                         // Existing one-time subscription checkout flow.
                         $this->updateSubscription($orderNumber, 'paid', $obj['id'], 'Confirmed by Stripe webhook', $obj);
                     }
+                    self::keepPaymentIntent($orderNumber, $obj['payment_intent'] ?? null);
                 }
             } elseif ($type === 'invoice.paid') {
                 // Recurring renewal (the first invoice is skipped — granted on checkout above).
                 $this->handleStripeInvoicePaid($obj);
+            } elseif ($type === 'invoice.payment_failed') {
+                // A renewal Stripe couldn't charge: the grace period, and an email to the member
+                $this->handleStripePaymentFailed($obj);
+            } elseif ($type === 'customer.subscription.updated' || $type === 'customer.subscription.deleted') {
+                // Cancelled in Stripe's billing page, resumed, or ended after the last retry
+                $this->handleStripeSubscriptionChange($obj, $type === 'customer.subscription.deleted');
             } elseif ($type === 'charge.refunded' || $type === 'charge.dispute.created') {
                 // Revoke access + claw back commission on refund/chargeback.
                 $this->handleStripeRefundOrDispute($obj, $type);
@@ -943,6 +1100,143 @@ class SubscriptionController
 
         http_response_code(200);
         exit();
+    }
+
+    // The payment intent of a one-time Stripe payment, so a refund of it (which names only the
+    // payment intent) finds the order
+    public static function keepPaymentIntent($orderNumber, $paymentIntent): void
+    {
+        if (!is_string($paymentIntent) || $paymentIntent === '' || !$orderNumber) {
+            return;
+        }
+        $table = str_starts_with((string) $orderNumber, 'ORD-') ? 'orders' : 'subscriptions';
+        db()->prepare("UPDATE $table SET stripe_payment_intent = ? WHERE order_number = ? AND stripe_payment_intent IS NULL")->execute([$paymentIntent, $orderNumber]);
+    }
+
+    // The member and plan a Stripe invoice is for, from the ids kept at the first payment
+    private function stripeInvoiceOwner(array $invoice): ?array
+    {
+        $subId = $invoice['subscription'] ?? null;
+        $customerId = $invoice['customer'] ?? null;
+        $row = null;
+        if ($subId) {
+            $stmt = db()->prepare("SELECT user_id, plan_id FROM subscriptions WHERE stripe_subscription_id = ? AND plan_id IS NOT NULL ORDER BY id ASC LIMIT 1");
+            $stmt->execute([$subId]);
+            $row = $stmt->fetch(PDO::FETCH_ASSOC) ?: null;
+        }
+        if (!$row && $customerId) {
+            $stmt = db()->prepare("SELECT id AS user_id, plan_id FROM users WHERE stripe_customer_id = ? LIMIT 1");
+            $stmt->execute([$customerId]);
+            $row = $stmt->fetch(PDO::FETCH_ASSOC) ?: null;
+        }
+        return $row && !empty($row['plan_id']) ? $row : null;
+    }
+
+    // A renewal Stripe couldn't charge. Stripe tries again over the next days (its own retry
+    // settings). On the first failure of a period the member keeps access for the grace period
+    // (Settings > Pricing; grace_from keeps the date their paid access really ended) and is
+    // emailed how to pay. Each failed try is in the activity log and sends payment.failed.
+    private function handleStripePaymentFailed($invoice)
+    {
+        if (($invoice['billing_reason'] ?? '') === 'subscription_create') {
+            return; // a first payment that fails gives no access to keep
+        }
+        $owner = $this->stripeInvoiceOwner($invoice);
+        if (!$owner) {
+            return;
+        }
+        $userId = (int) $owner['user_id'];
+        $graceDays = max(0, min(60, (int) setting('billing_grace_days', '7')));
+
+        $db = db();
+        $db->beginTransaction();
+        try {
+            $s = $db->prepare("SELECT expires_at, grace_from, payment_failed_at FROM users WHERE id = ? FOR UPDATE");
+            $s->execute([$userId]);
+            $before = $s->fetch(PDO::FETCH_ASSOC);
+            if (!$before) {
+                $db->commit();
+                return;
+            }
+            $first = empty($before['payment_failed_at']);
+            if ($first && $graceDays > 0 && !empty($before['expires_at']) && empty($before['grace_from'])) {
+                // expires_at first: MySQL sets columns left to right, with the new values
+                $db->prepare("UPDATE users SET expires_at = DATE_ADD(GREATEST(expires_at, NOW()), INTERVAL ? DAY), grace_from = ? WHERE id = ?")
+                    ->execute([$graceDays, $before['expires_at'], $userId]);
+            }
+            $db->prepare("UPDATE users SET payment_failed_at = NOW() WHERE id = ?")->execute([$userId]);
+            $db->commit();
+        } catch (Throwable $e) {
+            $db->rollBack();
+            throw $e;
+        }
+
+        $u = User::find($userId);
+        $plan = $this->getPlanById((int) $owner['plan_id']);
+        $currency = strtoupper((string) ($invoice['currency'] ?? global_currency()['code']));
+        $amount = isset($invoice['amount_due']) ? stripe_minor_to_major($invoice['amount_due'], $currency) : (float) ($plan['amount'] ?? 0);
+        $payUrl = !empty($invoice['hosted_invoice_url']) && str_starts_with((string) $invoice['hosted_invoice_url'], 'https://')
+            ? $invoice['hosted_invoice_url'] : url('subscription');
+        $attempt = (int) ($invoice['attempt_count'] ?? 1);
+        if ($first && $u) {
+            send_template_mail_bg($u['email'], 'payment_failed', [
+                'name' => $u['name'],
+                'plan_name' => $plan['name'] ?? 'Pro',
+                'amount' => format_currency($amount, $currency),
+                'access_until' => local_date($u['expires_at'], 'j M Y', $u),
+                'pay_url' => $payUrl,
+            ]);
+        }
+        admin_log('payment.failed', ['user', $userId, $u['email'] ?? ('#' . $userId)],
+            ['amount' => $amount, 'currency' => $currency, 'attempt' => $attempt, 'access_until' => $u['expires_at'] ?? null, 'by' => 'Stripe'], 'system');
+        Webhooks::event('payment.failed', [
+            'user' => $u ? Webhooks::userData($u) : null,
+            'plan' => $plan ? ['id' => (int) $plan['id'], 'name' => $plan['name']] : null,
+            'amount' => ['amount' => $amount, 'currency' => $currency],
+            'attempt' => $attempt,
+            'next_attempt' => !empty($invoice['next_payment_attempt']) ? gmdate('c', (int) $invoice['next_payment_attempt']) : null,
+            'invoice' => $invoice['id'] ?? null,
+            'pay_url' => $payUrl,
+        ]);
+    }
+
+    // A Stripe subscription cancelled in Stripe's billing page (it stops at the end of the period),
+    // resumed, or ended (cancelled now, or after the last failed retry). Only the member's current
+    // subscription counts: an old one ending changes nothing.
+    private function handleStripeSubscriptionChange($sub, bool $deleted)
+    {
+        $subId = (string) ($sub['id'] ?? '');
+        if ($subId === '') {
+            return;
+        }
+        $s = db()->prepare("SELECT user_id FROM subscriptions WHERE stripe_subscription_id = ? ORDER BY id DESC LIMIT 1");
+        $s->execute([$subId]);
+        $userId = (int) $s->fetchColumn();
+        if (!$userId) {
+            return;
+        }
+        $s = db()->prepare("SELECT stripe_subscription_id FROM subscriptions WHERE user_id = ? AND stripe_subscription_id IS NOT NULL ORDER BY id DESC LIMIT 1");
+        $s->execute([$userId]);
+        if ((string) $s->fetchColumn() !== $subId) {
+            return;
+        }
+        $u = User::find($userId);
+        if (!$u) {
+            return;
+        }
+        $status = (string) ($sub['status'] ?? '');
+        if ($deleted) {
+            // The grace period ends with it: access goes back to what was paid for (or now)
+            db()->prepare("UPDATE users SET expires_at = IF(grace_from IS NOT NULL, LEAST(expires_at, GREATEST(grace_from, NOW())), expires_at),
+                grace_from = NULL, payment_failed_at = NULL, auto_renew = 0 WHERE id = ?")->execute([$userId]);
+            admin_log('subscription.ended', ['user', $userId, $u['email']], ['by' => 'Stripe', 'stripe_status' => $status], 'system');
+            return;
+        }
+        $renews = empty($sub['cancel_at_period_end']) && in_array($status, ['active', 'trialing', 'past_due'], true);
+        if ($renews !== ((int) $u['auto_renew'] === 1)) {
+            db()->prepare("UPDATE users SET auto_renew = ? WHERE id = ?")->execute([$renews ? 1 : 0, $userId]);
+            admin_log($renews ? 'subscription.resumed' : 'subscription.cancelled', ['user', $userId, $u['email']], ['by' => 'Stripe'], 'system');
+        }
     }
 
     private function getPlanById($id)
@@ -1086,12 +1380,13 @@ class SubscriptionController
 
         $currency = $invoice['currency'] ?? global_currency()['code'];
         $amount = isset($invoice['amount_paid']) ? stripe_minor_to_major($invoice['amount_paid'], $currency) : (float) $plan['amount'];
-        $this->grantStripeRecurringAccess((int) $row['user_id'], $plan, $invoiceId, $subId, $invoiceId, $amount, $currency, 'Stripe recurring renewal');
+        $periodEnd = $invoice['lines']['data'][0]['period']['end'] ?? null;
+        $this->grantStripeRecurringAccess((int) $row['user_id'], $plan, $invoiceId, $subId, $invoiceId, $amount, $currency, 'Stripe recurring renewal', is_numeric($periodEnd) ? (int) $periodEnd : null);
     }
 
     // Extends the user's access by the plan's duration and records an audit row.
     // Idempotent: skips if this invoice / session was already processed.
-    private function grantStripeRecurringAccess($userId, $plan, $paymentId, $stripeSubId, $stripeInvoiceId, $amount, $currency, $description)
+    private function grantStripeRecurringAccess($userId, $plan, $paymentId, $stripeSubId, $stripeInvoiceId, $amount, $currency, $description, ?int $periodEnd = null)
     {
         $days = (int) ($plan['duration_days'] ?? 0);
         if ($days <= 0) {
@@ -1117,9 +1412,14 @@ class SubscriptionController
             $insert->execute([$userId, $plan['id'], $plan['name'], $amount, strtoupper((string) $currency), $days, $description, $orderNumber, $paymentId, $stripeSubId, $stripeInvoiceId]);
             $subscriptionId = (int) $db->lastInsertId();
 
-            // Atomic, race-free extension from max(current expiry, now).
-            $db->prepare("UPDATE users SET expires_at = DATE_ADD(GREATEST(COALESCE(expires_at, NOW()), NOW()), INTERVAL ? DAY), plan_id = ?, customer_value = customer_value + ? WHERE id = ?")
-                ->execute([$days, $plan['id'], (float) $amount, $userId]);
+            // Atomic, race-free extension from max(current expiry, now). After a failed try, from the
+            // date paid access ended (grace_from), not from the end of the grace period. Never short
+            // of the end of the period Stripe charged for. expires_at first: MySQL sets columns left
+            // to right, with the new values.
+            $db->prepare("UPDATE users SET expires_at = GREATEST(DATE_ADD(COALESCE(grace_from, GREATEST(COALESCE(expires_at, NOW()), NOW())), INTERVAL ? DAY),
+                    COALESCE(FROM_UNIXTIME(?), NOW()), NOW()),
+                    grace_from = NULL, payment_failed_at = NULL, auto_renew = 1, plan_id = ?, customer_value = customer_value + ? WHERE id = ?")
+                ->execute([$days, $periodEnd, $plan['id'], (float) $amount, $userId]);
 
             // Stamp the audit row's expiry from the user's now-updated value, inside the same
             // transaction so concurrent grants (serialized by the users row lock) each record their
@@ -1167,16 +1467,26 @@ class SubscriptionController
         }
 
         $invoiceId = $charge['invoice'] ?? null;
-        if (!$invoiceId) {
-            return; // Not a recurring (invoice-backed) charge we can map.
+        $intent = is_string($charge['payment_intent'] ?? null) ? $charge['payment_intent'] : null;
+        $row = null;
+        if ($invoiceId) {
+            $stmt = db()->prepare("SELECT id, user_id, duration_days, amount, order_number FROM subscriptions WHERE stripe_invoice_id = ? AND status = 'paid' LIMIT 1");
+            $stmt->execute([$invoiceId]);
+            $row = $stmt->fetch(PDO::FETCH_ASSOC) ?: null;
+        } elseif ($intent) {
+            // A one-time payment: a plan, or else a store order
+            $stmt = db()->prepare("SELECT id, user_id, duration_days, amount, order_number FROM subscriptions WHERE stripe_payment_intent = ? AND status = 'paid' LIMIT 1");
+            $stmt->execute([$intent]);
+            $row = $stmt->fetch(PDO::FETCH_ASSOC) ?: null;
+            if (!$row) {
+                $this->refundStoreOrder($intent, $type);
+                return;
+            }
         }
-
-        $stmt = db()->prepare("SELECT id, user_id, duration_days, amount FROM subscriptions WHERE stripe_invoice_id = ? AND status = 'paid' LIMIT 1");
-        $stmt->execute([$invoiceId]);
-        $row = $stmt->fetch(PDO::FETCH_ASSOC);
         if (!$row) {
             return;
         }
+        $invoiceId = $invoiceId ?: $row['order_number']; // one-time commissions carry the order number
 
         $userId = (int) $row['user_id'];
         $days = (int) $row['duration_days'];
@@ -1192,6 +1502,7 @@ class SubscriptionController
         // Claw back unpaid affiliate commission tied to this charge.
         db()->prepare("DELETE FROM affiliate_earnings WHERE source_invoice_id = ? AND payout_id IS NULL")
             ->execute([$invoiceId]);
+        Coupons::release('plan', $row['order_number']);
         $gone = db()->prepare("SELECT * FROM subscriptions WHERE id = ?");
         $gone->execute([$row['id']]);
         $who = User::find($userId);
@@ -1201,6 +1512,24 @@ class SubscriptionController
             Webhooks::event('payment.refunded', ApiController::paymentData($goneRow) + ['user' => Webhooks::userById($userId),
                 'reason' => $type === 'charge.dispute.created' ? 'dispute' : 'refund']);
         }
+    }
+
+    // A store order paid once with Stripe, refunded in full or disputed: marked so, its code given back
+    private function refundStoreOrder(string $intent, string $type): void
+    {
+        $s = db()->prepare("SELECT * FROM orders WHERE stripe_payment_intent = ? AND status = 'paid' LIMIT 1");
+        $s->execute([$intent]);
+        $order = $s->fetch(PDO::FETCH_ASSOC);
+        if (!$order) {
+            return;
+        }
+        $status = $type === 'charge.dispute.created' ? 'disputed' : 'refunded';
+        db()->prepare("UPDATE orders SET status = ?, status_description = ? WHERE id = ? AND status = 'paid'")->execute([$status, 'Reversed via ' . $type, $order['id']]);
+        Coupons::release('store', $order['order_number']);
+        admin_log($status === 'disputed' ? 'payment.disputed' : 'payment.refunded', ['order', $order['id'], $order['order_number']],
+            ['amount' => (float) $order['total'], 'currency' => $order['currency_code'], 'by' => 'Stripe'], 'system');
+        $order['status'] = $status;
+        Webhooks::event('order.refunded', ApiController::orderData($order, true) + ['reason' => $status === 'disputed' ? 'dispute' : 'refund']);
     }
 
     // Server-side conversion tracking + affiliate commission for a recurring payment.
@@ -1262,23 +1591,46 @@ class SubscriptionController
 
         // 1. Warning: 3 days before expiry
         // We look for users where expires_at is between 2.5 and 3.5 days from now, and haven't been notified in the last 7 days.
+        // Not to a member whose Stripe subscription renews by itself, unless its payment failed (a
+        // day after the failure email at the soonest). On a free trial, the trial's own email.
         $stmt = $db->prepare("
-            SELECT u.*, p.name as plan_name 
-            FROM users u 
+            SELECT u.*, p.name as plan_name,
+                (u.trial_used_at IS NOT NULL AND NOT EXISTS (SELECT 1 FROM subscriptions s WHERE s.user_id = u.id AND s.status = 'paid' AND s.created_at >= u.trial_used_at)) AS in_trial
+            FROM users u
             LEFT JOIN subscription_plans p ON u.plan_id = p.id
-            WHERE u.expires_at IS NOT NULL 
+            WHERE u.expires_at IS NOT NULL
             AND u.expires_at BETWEEN DATE_ADD(NOW(), INTERVAL 2 DAY) AND DATE_ADD(NOW(), INTERVAL 4 DAY)
             AND (u.expiry_notice_sent_at IS NULL OR u.expiry_notice_sent_at < DATE_SUB(u.expires_at, INTERVAL 5 DAY))
+            AND (u.auto_renew = 0 OR u.payment_failed_at IS NOT NULL)
+            AND (u.payment_failed_at IS NULL OR u.payment_failed_at < DATE_SUB(NOW(), INTERVAL 1 DAY))
         ");
         $stmt->execute();
         $warningUsers = $stmt->fetchAll(PDO::FETCH_ASSOC);
 
         foreach ($warningUsers as $user) {
-            send_template_mail_bg($user['email'], 'plan_expiry_warning', [
-                'name' => $user['name'],
-                'plan_name' => $user['plan_name'] ?? 'Pro',
-                'billing_url' => $billingUrl
-            ]);
+            $until = local_date($user['expires_at'], 'j M Y', $user);
+            if (!empty($user['payment_failed_at'])) {
+                send_template_mail_bg($user['email'], 'payment_retry_reminder', [
+                    'name' => $user['name'],
+                    'plan_name' => $user['plan_name'] ?? 'Pro',
+                    'access_until' => $until,
+                    'pay_url' => $billingUrl,
+                ]);
+            } elseif ((int) $user['in_trial'] === 1) {
+                send_template_mail_bg($user['email'], 'trial_ending', [
+                    'name' => $user['name'],
+                    'plan_name' => $user['plan_name'] ?? $appName,
+                    'days_left' => (string) max(1, (int) ceil((strtotime($user['expires_at']) - time()) / 86400)),
+                    'access_until' => $until,
+                    'billing_url' => $billingUrl,
+                ]);
+            } else {
+                send_template_mail_bg($user['email'], 'plan_expiry_warning', [
+                    'name' => $user['name'],
+                    'plan_name' => $user['plan_name'] ?? 'Pro',
+                    'billing_url' => $billingUrl
+                ]);
+            }
             $db->prepare("UPDATE users SET expiry_notice_sent_at = NOW() WHERE id = ?")->execute([$user['id']]);
         }
 
@@ -1288,9 +1640,10 @@ class SubscriptionController
             SELECT u.*, p.name as plan_name 
             FROM users u 
             LEFT JOIN subscription_plans p ON u.plan_id = p.id
-            WHERE u.expires_at IS NOT NULL 
+            WHERE u.expires_at IS NOT NULL
             AND u.expires_at < NOW()
             AND (u.expired_notice_sent_at IS NULL OR u.expired_notice_sent_at < u.expires_at)
+            AND NOT (u.auto_renew = 1 AND u.payment_failed_at IS NULL AND u.expires_at > DATE_SUB(NOW(), INTERVAL 1 DAY))
         ");
         $stmt->execute();
         $expiredUsers = $stmt->fetchAll(PDO::FETCH_ASSOC);
@@ -1301,7 +1654,7 @@ class SubscriptionController
                 'plan_name' => $user['plan_name'] ?? 'Pro',
                 'billing_url' => $billingUrl
             ]);
-            $db->prepare("UPDATE users SET expired_notice_sent_at = NOW() WHERE id = ?")->execute([$user['id']]);
+            $db->prepare("UPDATE users SET expired_notice_sent_at = NOW(), grace_from = NULL, payment_failed_at = NULL WHERE id = ?")->execute([$user['id']]);
             Webhooks::event('subscription.expired', Webhooks::userData($user) + ['plan_name' => $user['plan_name']]);
         }
 

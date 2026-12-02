@@ -1197,6 +1197,18 @@ if (!function_exists('preview_url')) {
                             style="text-decoration:none; display:inline-flex; align-items: center; gap: 8px; font-size:13px; padding: 10px 20px;"><i
                                 class="fas fa-external-link-alt" style="font-size: 11px;"></i> Go to plans</a>
                     </div>
+                    <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 20px; margin-top: 24px;">
+                        <div class="form-group" style="margin: 0;" id="trialDaysField">
+                            <label for="f_trial_days" class="form-label" style="font-weight: 700;">Free trial for pay as you go (days)</label>
+                            <input id="f_trial_days" type="number" name="trial_days" class="form-input" min="0" max="365" value="<?= (int) setting('trial_days', '0') ?>">
+                            <div style="font-size: 12px; color: var(--text-2); margin-top: 6px;">0 for none. New members can try it free once, with no card. Fixed plans each have their own, in <b>Plans</b>.</div>
+                        </div>
+                        <div class="form-group" style="margin: 0;">
+                            <label for="f_billing_grace_days" class="form-label" style="font-weight: 700;">Grace period after a failed renewal (days)</label>
+                            <input id="f_billing_grace_days" type="number" name="billing_grace_days" class="form-input" min="0" max="60" value="<?= (int) setting('billing_grace_days', '7') ?>">
+                            <div style="font-size: 12px; color: var(--text-2); margin-top: 6px;">When Stripe can't take a renewal, members keep access this long while Stripe tries again. They're emailed how to pay, and reminded before it ends. 0 to end access when the paid time does.</div>
+                        </div>
+                    </div>
                     <div
                         style="margin-top: 24px; padding-top: 20px; border-top: 1px solid var(--border); text-align: right;">
                         <button type="button" class="btn btn-primary" onclick="submitSection(this)">Save pricing</button>
@@ -1572,9 +1584,11 @@ if (!function_exists('preview_url')) {
                                         onclick="navigator.clipboard.writeText(document.getElementById('stripeWebhookUrl').innerText); this.innerHTML='<i class=\'fas fa-check\' style=\'color:var(--success);\'></i> Copied!'; setTimeout(() => this.innerHTML='<i class=\'fas fa-copy\'></i> Copy', 2000);">
                                         <i class="fas fa-copy"></i> Copy
                                     </button>
-                                    <span style="margin-left: 8px;">(Send events
-                                        <code>checkout.session.completed</code> and <code>invoice.paid</code> — the
-                                        latter auto-extends access on each recurring renewal.)</span>
+                                    <span style="margin-left: 8px;">(Send the events
+                                        <code>checkout.session.completed</code>, <code>invoice.paid</code> (each renewal),
+                                        <code>invoice.payment_failed</code> (the grace period),
+                                        <code>customer.subscription.updated</code>, <code>customer.subscription.deleted</code>,
+                                        <code>charge.refunded</code> and <code>charge.dispute.created</code>.)</span>
                                 </div>
                             </div>
 

@@ -1,5 +1,10 @@
 <?php
 
+// The LaunchX release this copy is: raise it with each release (CHANGELOG.md)
+if (!defined('LAUNCHX_VERSION')) {
+    define('LAUNCHX_VERSION', '1.2.0');
+}
+
 function logSystemError($level, $message, $file = null, $line = null, $trace = null)
 {
     if (function_exists('watcher_log')) {
@@ -513,6 +518,39 @@ function isPro()
     $extension = (int)$row['extension'];
 
     return ($extension === 1) || ($expiresAt && strtotime($expiresAt) > time());
+}
+
+// Free trials: a plan's own (Admin > Plans), or for pay as you go the one in Settings > Pricing.
+// 0 when there is none.
+function trial_days_for(?array $plan): int
+{
+    $days = $plan !== null ? (int) ($plan['trial_days'] ?? 0) : (setting('pricing_model', 'flexible') === 'fixed' ? 0 : (int) setting('trial_days', '0'));
+    return max(0, min(365, $days));
+}
+
+// Whether $user may start a free trial: one per member, for someone who has never paid, has no
+// access now, and has a verified email (when emails are verified).
+function trial_available($user): bool
+{
+    if (!$user || setting('billing_enabled', '1') !== '1') {
+        return false;
+    }
+    try {
+        $s = db()->prepare("SELECT trial_used_at, expires_at, extension, email_verified_at FROM users WHERE id = ?");
+        $s->execute([$user['id']]);
+        $u = $s->fetch(PDO::FETCH_ASSOC);
+    } catch (Throwable $e) {
+        return false; // before the migration
+    }
+    if (!$u || !empty($u['trial_used_at']) || (int) $u['extension'] === 1 || (!empty($u['expires_at']) && strtotime($u['expires_at']) > time())) {
+        return false;
+    }
+    if (setting('disable_email_verify', '0') !== '1' && empty($u['email_verified_at'])) {
+        return false;
+    }
+    $s = db()->prepare("SELECT 1 FROM subscriptions WHERE user_id = ? AND status IN ('paid', 'refunded', 'disputed') LIMIT 1");
+    $s->execute([$user['id']]);
+    return !$s->fetchColumn();
 }
 
 // The Bayarcash portals (payment links) whose purchases members may redeem for lifetime access,
@@ -1050,6 +1088,13 @@ function admin_log_label($action)
         'page.deleted' => 'deleted the page',
         'payment.refunded' => 'refunded a payment from',
         'payment.disputed' => 'reported a dispute over a payment from',
+        'payment.failed' => "couldn't take a renewal payment from",
+        'subscription.cancelled' => 'reported a renewal turned off by',
+        'subscription.resumed' => 'reported a renewal turned back on by',
+        'subscription.ended' => 'ended the subscription of',
+        'coupon.created' => 'made the discount code',
+        'coupon.updated' => 'edited the discount code',
+        'coupon.deleted' => 'deleted the discount code',
     ];
     return $labels[$action] ?? str_replace(['.', '_'], ' ', (string) $action);
 }

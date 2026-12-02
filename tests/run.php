@@ -5,7 +5,7 @@
 //
 //   php tests/run.php [app-url] [group ...]      e.g.  php tests/run.php http://127.0.0.1:8091 sso
 //
-// Groups: auth, sso, payments, mail, admin, api (default: all). Only run this against a TEST database: it deletes users
+// Groups: auth, sso, payments, mail, admin, api, billing (default: all). Only run this against a TEST database: it deletes users
 // whose email ends in @example.test and rewrites the sign-in settings.
 
 if (PHP_SAPI !== 'cli') {
@@ -13,7 +13,7 @@ if (PHP_SAPI !== 'cli') {
 }
 
 $APP = rtrim($argv[1] ?? 'http://127.0.0.1:8091', '/');
-$GROUPS = array_slice($argv, 2) ?: ['auth', 'sso', 'payments', 'mail', 'admin', 'api'];
+$GROUPS = array_slice($argv, 2) ?: ['auth', 'sso', 'payments', 'mail', 'admin', 'api', 'billing'];
 
 require __DIR__ . '/../config.php';
 require __DIR__ . '/../database.php';
@@ -1838,6 +1838,451 @@ if (in_array('admin', $GROUPS, true)) {
     check('the cron deletes entries older than the time chosen',
         setting_fresh('admin_log_days') === '90' && !row("SELECT id FROM admin_log WHERE action = 'test.old'") && (bool) row("SELECT id FROM admin_log WHERE action = 'user.deleted'"));
     set_setting('admin_log_days', '365');
+}
+
+// ---- Billing: discount codes, free trials, failed renewals, refunds -------------------------------
+
+if (in_array('billing', $GROUPS, true)) {
+    section('billing: discount codes made by the admin');
+    fresh_limits();
+    $ROOT = dirname(__DIR__);
+    $keepBill = [];
+    $billSettings = [
+        'billing_enabled' => '1', 'pricing_model' => 'fixed', 'discount_enabled' => '0', 'campaign_enabled' => '0',
+        'currency_code' => 'USD', 'currency_symbol' => '$', 'currency_map' => '', 'store_currency_switcher' => '0',
+        'gateway_example_enabled' => '1', 'pay_example_secret_key' => 'sk_test_example', 'pay_example_webhook_secret' => 'whsec_example',
+        'pay_example_api_url' => "$IDP/pay/v1", 'gateway_bayarcash_enabled' => '0', 'gateway_stripe_enabled' => '0',
+        'stripe_sandbox' => '1', 'stripe_webhook_secret_test' => 'whsec_test', 'stripe_sk_test' => '',
+        'store_enabled' => '1', 'store_tax_enabled' => '0', 'store_fee_enabled' => '0', 'store_page_prefix' => 'p',
+        'trial_days' => '0', 'billing_grace_days' => '7', 'stripe_portal_url' => 'https://billing.example.test/p/login/abc', 'affiliate_enabled' => '0', 'disable_email_verify' => '0', 'api_enabled' => '1',
+        'webhooks_enabled' => '1', 'webhook_url' => "$IDP/hooks", 'webhook_secret' => 'whsec_lxbilling',
+        'webhook_events' => 'trial.started,payment.failed,order.refunded,payment.succeeded,payment.refunded',
+        'mail_mailer' => 'smtp', 'mail_host' => '127.0.0.1', 'mail_port' => '2525', 'mail_encryption' => 'none', 'mail_username' => '',
+        'mail_password' => '', 'mail_from_address' => 'hello@example.test', 'mail_from_name' => 'LaunchX Tests',
+    ];
+    foreach ($billSettings as $k => $v) {
+        $keepBill[$k] = setting_fresh($k);
+        set_setting($k, $v);
+    }
+    @mkdir("$ROOT/payments", 0755, true);
+    copy("$ROOT/payments/examples/ExampleGateway.php", "$ROOT/payments/ExampleGateway.php");
+    idp('/_control/pay', ['secret_key' => 'sk_test_example']);
+    hooks(['status' => 200]);
+
+    $exHook = function ($order, $status, $amountMinor, $currency = 'USD') use ($APP) {
+        $body = json_encode(['type' => 'checkout.updated', 'data' => ['id' => 'chk_' . substr(md5($order), 0, 12), 'reference' => $order,
+            'status' => $status, 'amount' => $amountMinor, 'currency' => $currency]]);
+        $t = (string) time();
+        return (new Browser())->request('POST', "$APP/pay/example/notify", $body,
+            ['Content-Type: application/json', 'Example-Signature: t=' . $t . ',v1=' . hash_hmac('sha256', $t . '.' . $body, 'whsec_example')]);
+    };
+    $stripe = function (string $type, array $obj) use ($APP) {
+        $body = json_encode(['id' => 'evt_' . bin2hex(random_bytes(6)), 'type' => $type, 'data' => ['object' => $obj]]);
+        $t = (string) time();
+        return (new Browser())->request('POST', "$APP/subscription/stripe-webhook", $body,
+            ['Content-Type: application/json', 'Stripe-Signature: t=' . $t . ',v1=' . hash_hmac('sha256', $t . '.' . $body, 'whsec_test')]);
+    };
+    $chkFor = function ($order) {
+        foreach (idp('/_control/pay/checkouts') ?: [] as $c) {
+            if (($c['reference'] ?? '') === $order) {
+                return $c;
+            }
+        }
+        return null;
+    };
+    $code = fn($c) => row("SELECT * FROM coupons WHERE code = ?", [$c]);
+    $logged = fn($action) => (int) row("SELECT COUNT(*) c FROM admin_log WHERE action = ?", [$action])['c'];
+    $hookRows = fn($event) => (int) row("SELECT COUNT(*) c FROM webhook_deliveries WHERE event = ?", [$event])['c'];
+    $userRow = fn($id) => row("SELECT * FROM users WHERE id = ?", [$id]);
+    $mailsTo = function ($addr) use ($MAILDIR) {
+        $n = 0;
+        foreach (glob("$MAILDIR/*.eml") ?: [] as $f) {
+            $n += stripos((string) file_get_contents($f), "X-Envelope-To: <$addr>") !== false ? 1 : 0;
+        }
+        return $n;
+    };
+    $clearMail = function ($addr) use ($MAILDIR) {
+        foreach (glob("$MAILDIR/*.eml") ?: [] as $f) {
+            if (stripos((string) file_get_contents($f), "X-Envelope-To: <$addr>") !== false) {
+                unlink($f);
+            }
+        }
+    };
+    // A message with its base64 parts decoded, to look for text in it
+    $mailText = function ($msg) {
+        $out = (string) $msg;
+        if (preg_match_all('/Content-Transfer-Encoding: base64\r?\n(?:[^\r\n]+\r?\n)*\r?\n([A-Za-z0-9+\/=\r\n]+)/i', $out, $m)) {
+            foreach ($m[1] as $b) {
+                $out .= "\n" . base64_decode(preg_replace('/\s+/', '', $b));
+            }
+        }
+        return $out;
+    };
+
+    q("DELETE FROM coupon_redemptions WHERE coupon_id IN (SELECT id FROM coupons WHERE code LIKE 'LXT%')");
+    q("DELETE FROM coupons WHERE code LIKE 'LXT%'");
+    q("DELETE FROM subscription_plans WHERE name LIKE 'LX Bill %'");
+    $plan = function ($name, $price, $trial = 0) {
+        q("INSERT INTO subscription_plans (name, amount, prices, duration_days, is_active, trial_days, features) VALUES (?, ?, ?, 30, 1, ?, '')",
+            [$name, $price, json_encode(['USD' => (string) $price]), $trial]);
+        return (int) db()->lastInsertId();
+    };
+    $planA = $plan('LX Bill Plan', 20);
+    $planB = $plan('LX Bill Other', 25);
+    $planT = $plan('LX Bill Trial', 15, 14);
+
+    $ab = new Browser();
+    make_user('billadmin@example.test', ['name' => 'Bill Admin', 'role' => 'Admin']);
+    login($ab, 'billadmin@example.test', 'correct horse battery');
+    $newCode = function (array $f) use ($ab, $APP) {
+        $form = $ab->get("$APP/admin/coupons/new");
+        return $ab->post("$APP/admin/coupons/new", ['_csrf' => Browser::csrf($form['body'])] + $f + ['is_active' => '1']);
+    };
+    $form = $ab->get("$APP/admin/coupons/new");
+    check('Admin > Discount codes has a form for a new code', $form['status'] === 200 && body_has($form, 'name="percent"') && body_has($form, 'name="amounts[USD]"'));
+    $created = $logged('coupon.created');
+    $r = $newCode(['code' => ' lxt half! ', 'kind' => 'percent', 'percent' => '50', 'applies_to' => 'plan', 'max_per_user' => '1', 'note' => 'Launch week']);
+    $half = $code('LXTHALF');
+    check('a code is kept in capitals, with only letters, digits, - and _', $half && (float) $half['percent'] == 50 && $half['applies_to'] === 'plan'
+        && (int) $half['max_per_user'] === 1 && $half['note'] === 'Launch week' && body_has($r, 'The code LXTHALF is ready.'), json_encode($half));
+    check('...and the activity log has it', $logged('coupon.created') === $created + 1);
+    check('a code needs 3 characters', body_has($newCode(['code' => 'ab', 'kind' => 'percent', 'percent' => '10']), 'At least 3 characters'));
+    check('...and one of its own', body_has($newCode(['code' => 'lxthalf', 'kind' => 'percent', 'percent' => '10']), "There's already a code LXTHALF."));
+    check('a percentage is from 0.01 to 100', body_has($newCode(['code' => 'LXTBIG', 'kind' => 'percent', 'percent' => '150']), 'A percentage from 0.01 to 100.'));
+    check('an amount off needs an amount in a currency', body_has($newCode(['code' => 'LXTNONE', 'kind' => 'fixed', 'amounts' => ['USD' => '']]), 'An amount in at least one currency'));
+    check('it ends after it starts', body_has($newCode(['code' => 'LXTLATE', 'kind' => 'percent', 'percent' => '5', 'starts_at' => '2030-02-01T00:00', 'ends_at' => '2030-01-01T00:00']), 'The end comes after the start.'));
+    check('...and none of those were kept', !$code('LXTBIG') && !$code('LXTNONE') && !$code('LXTLATE') && (int) row("SELECT COUNT(*) c FROM coupons WHERE code = 'LXTHALF'")['c'] === 1);
+    $newCode(['code' => 'LXTFIVE', 'kind' => 'fixed', 'amounts' => ['USD' => '5'], 'applies_to' => 'all']);
+    $newCode(['code' => 'LXTFREE', 'kind' => 'percent', 'percent' => '100', 'applies_to' => 'all', 'max_uses' => '5']);
+    $newCode(['code' => 'LXTSTORE', 'kind' => 'percent', 'percent' => '20', 'applies_to' => 'store']);
+    $newCode(['code' => 'LXTOLD', 'kind' => 'percent', 'percent' => '10', 'starts_at' => '2020-01-01T00:00', 'ends_at' => '2020-02-01T00:00']);
+    $newCode(['code' => 'LXTOFF', 'kind' => 'percent', 'percent' => '10', 'is_active' => '']);
+    $newCode(['code' => 'LXTB', 'kind' => 'percent', 'percent' => '10', 'applies_to' => 'plan', 'plan_ids' => [$planB]]);
+    $newCode(['code' => 'LXTFIRST', 'kind' => 'percent', 'percent' => '10', 'applies_to' => 'all', 'first_purchase' => '1']);
+    check('codes for an amount, for the store, for one plan, and with dates and limits are kept',
+        ($code('LXTFIVE')['amounts'] ?? '') === '{"USD":5}' && ($code('LXTFREE')['max_uses'] ?? null) == 5 && ($code('LXTSTORE')['applies_to'] ?? '') === 'store'
+        && ($code('LXTB')['plan_ids'] ?? '') === json_encode([$planB]) && ($code('LXTOLD')['ends_at'] ?? '') !== '' && (int) ($code('LXTOFF')['is_active'] ?? 1) === 0
+        && (int) ($code('LXTFIRST')['first_purchase'] ?? 0) === 1, json_encode([$code('LXTFIVE'), $code('LXTB')]));
+    $five = $code('LXTFIVE');
+    $ed = $ab->get("$APP/admin/coupons/" . $five['id']);
+    $updated = $logged('coupon.updated');
+    $ab->post("$APP/admin/coupons/" . $five['id'], ['_csrf' => Browser::csrf($ed['body']), 'code' => 'LXTFIVE', 'kind' => 'fixed', 'amounts' => ['USD' => '5'],
+        'applies_to' => 'all', 'note' => 'Newsletter', 'is_active' => '1']);
+    check('a code is changed on its page, and the change is logged', ($code('LXTFIVE')['note'] ?? '') === 'Newsletter' && $logged('coupon.updated') === $updated + 1);
+    $list = $ab->get("$APP/admin/coupons");
+    check('the list shows each code, what it takes off and its state', body_has($list, 'LXTHALF') && body_has($list, '50% off') && body_has($list, '$5.00 off')
+        && body_has($list, 'Ended') && body_has($list, '>Off<') && body_has($list, 'Discount codes'));
+
+    section('billing: discount codes on plans');
+    $mid = make_user('coder@example.test', ['name' => 'Cody Coder']);
+    $mb = new Browser();
+    login($mb, 'coder@example.test', 'correct horse battery');
+    $apply = function (Browser $b, $c) use ($APP) {
+        $p = $b->get("$APP/subscription");
+        return $b->post("$APP/subscription/coupon", ['_csrf' => Browser::csrf($p['body']), 'code' => $c]);
+    };
+    $checkout = function (Browser $b, array $f, $follow = false) use ($APP) {
+        $p = $b->get("$APP/subscription");
+        $r = $b->request('POST', "$APP/subscription/checkout", ['_csrf' => Browser::csrf($p['body'])] + $f);
+        return $follow ? $b->follow($r) : $r;
+    };
+    $latest = fn($uid) => row("SELECT * FROM subscriptions WHERE user_id = ? ORDER BY id DESC LIMIT 1", [$uid]);
+    check('the plan page has a box for a discount code', body_has($mb->get("$APP/subscription"), 'Have a discount code?'));
+    check('a code that does not exist is refused', body_has($apply($mb, 'nope'), "There's no code NOPE. Check it and try again."));
+    check('...and a code for the store', body_has($apply($mb, 'LXTSTORE'), 'The code LXTSTORE is for the store, not for plans.'));
+    check('...and one that has ended', body_has($apply($mb, 'lxtold'), 'The code LXTOLD has ended.'));
+    check('...and one that is off', body_has($apply($mb, 'LXTOFF'), "The code LXTOFF isn't valid right now."));
+    $r = $apply($mb, ' lxthalf ');
+    check('a good code is put on, and the plans show their price with it', body_has($r, 'The code LXTHALF is on: 50% off.') && body_has($r, 'With the code LXTHALF') && body_has($r, '10.00'));
+    $checkout($mb, ['plan_id' => $planA, 'gateway' => 'example']);
+    $made = $latest($mid);
+    $chk = $made ? $chkFor($made['order_number']) : null;
+    check('checkout charges the plan less the code, and keeps the code on the order', $made && (float) $made['amount'] == 10 && $made['coupon_code'] === 'LXTHALF'
+        && (float) $made['discount_amount'] == 10 && ($chk['amount'] ?? 0) === 1000, json_encode([$made, $chk]));
+    check('the code is not counted until the order is paid', (int) $code('LXTHALF')['times_used'] === 0);
+    $exHook($made['order_number'], 'paid', 1000);
+    $red = row("SELECT * FROM coupon_redemptions WHERE order_number = ?", [$made['order_number']]);
+    check('paid: the code counts as used, by this member', ($latest($mid)['status'] ?? '') === 'paid' && (int) $code('LXTHALF')['times_used'] === 1
+        && $red && (int) $red['user_id'] === $mid && $red['kind'] === 'plan' && (float) $red['amount_off'] == 10, json_encode($red));
+    $exHook($made['order_number'], 'paid', 1000);
+    check('...once, however often the payment service says so', (int) $code('LXTHALF')['times_used'] === 1);
+    check('a code for once per person is not taken twice', body_has($apply($mb, 'LXTHALF'), "You've already used the code LXTHALF."));
+    check('a code for a first purchase is not taken after one', body_has($apply($mb, 'LXTFIRST'), 'The code LXTFIRST is for a first purchase.'));
+
+    $apply($mb, 'LXTB');
+    $before = (int) row("SELECT COUNT(*) c FROM subscriptions WHERE user_id = ?", [$mid])['c'];
+    $r = $checkout($mb, ['plan_id' => $planA, 'gateway' => 'example'], true);
+    check('a code for another plan is taken off at checkout, and nothing is charged', body_has($r, "The code LXTB doesn't apply to this plan. It has been taken off: check the price, then try again.")
+        && (int) row("SELECT COUNT(*) c FROM subscriptions WHERE user_id = ?", [$mid])['c'] === $before);
+    $apply($mb, 'LXTB');
+    $checkout($mb, ['plan_id' => $planB, 'gateway' => 'example', 'agree_to_overwrite' => '1']);
+    $made = $latest($mid);
+    check('...and works for the plan it is for', $made && (int) $made['plan_id'] === $planB && (float) $made['amount'] == 22.5 && $made['coupon_code'] === 'LXTB', json_encode($made));
+    q("DELETE FROM subscriptions WHERE id = ?", [$made['id']]);
+
+    $apply($mb, 'LXTFREE');
+    $exp0 = $userRow($mid)['expires_at'];
+    $r = $checkout($mb, ['plan_id' => $planA], true);
+    $made = $latest($mid);
+    check('a code that takes off all of it: paid at once, with no payment method', $made && $made['status'] === 'paid' && $made['gateway'] === 'coupon'
+        && (float) $made['amount'] == 0 && (float) $made['discount_amount'] == 20 && str_contains($r['url'], 'payment=success'), json_encode($made) . ' ' . $r['url']);
+    check('...the plan\'s 30 days are added, and the code is counted', abs(strtotime($userRow($mid)['expires_at']) - strtotime($exp0 . ' +30 days')) < 120
+        && (int) $code('LXTFREE')['times_used'] === 1);
+
+    $r = $mb->get("$APP/subscription?code=lxtfive");
+    check('a link with ?code= puts the code on', body_has($r, 'The code LXTFIVE is on: $5.00 off.') && path_of($r) === '/subscription');
+    $p = $mb->get("$APP/subscription");
+    $r = $mb->post("$APP/subscription/coupon", ['_csrf' => Browser::csrf($p['body']), 'remove' => '1']);
+    check('...and Remove takes it off', body_has($r, 'The discount code was taken off.') && !body_has($r, 'With the code LXTFIVE'));
+
+    fresh_limits();
+    for ($i = 0; $i < 10; $i++) {
+        $apply($mb, "LXTWRONG$i");
+    }
+    check('after 10 wrong codes in 10 minutes, no more are tried', body_has($apply($mb, 'LXTFIVE'), 'Too many codes tried'));
+    fresh_limits();
+
+    $key = make_key($mb, $mid, 'read', 'Codes');
+    $r = api('GET', 'me/payments?per_page=50', $key);
+    $withCode = array_values(array_filter($r['json']['data'] ?? [], fn($x) => ($x['discount']['code'] ?? '') === 'LXTHALF'));
+    check('the API shows the code on a payment, and what it took off', $r['status'] === 200 && $withCode && ($withCode[0]['discount']['amount']['amount'] ?? null) == 10, substr($r['body'], 0, 300));
+    $tx = $ab->get("$APP/admin/transactions");
+    check('Admin > Transactions shows the code on a payment', body_has($tx, 'LXTHALF'));
+    $ed = $ab->get("$APP/admin/coupons/" . $half['id']);
+    check("a code's page lists the orders that used it", body_has($ed, 'Cody Coder') && body_has($ed, 'subscription?code=LXTHALF'));
+
+    section('billing: discount codes in the store');
+    q("DELETE FROM orders WHERE buyer_email LIKE 'codeshop%@example.test'");
+    q("DELETE FROM products WHERE slug = 'lx-bill-item'");
+    q("INSERT INTO products (name, slug, amount, prices, is_active, delivery_type, delivery_content) VALUES ('LX bill item', 'lx-bill-item', 40, ?, 1, 'text', 'lx-bill-secret')",
+        [json_encode(['USD' => '40'])]);
+    $prodId = (int) db()->lastInsertId();
+    $shop = new Browser();
+    $pp = $shop->get("$APP/store/lx-bill-item");
+    check('the store checkout has a box for a discount code', $pp['status'] === 200 && body_has($pp, 'name="coupon"'));
+    $preview = function (array $f, $page) use ($shop, $APP) {
+        $r = $shop->request('POST', "$APP/store/coupon", ['_csrf' => Browser::csrf($page['body'])] + $f);
+        return json_decode($r['body'], true) ?: ['raw' => substr($r['body'], 0, 200)];
+    };
+    $j = $preview(['slug' => 'lx-bill-item', 'coupon' => 'lxtstore', 'buyer_email' => 'codeshop@example.test'], $pp);
+    check('it shows what a code takes off before paying', ($j['ok'] ?? false) && ($j['products']['lx-bill-item']['totalRaw'] ?? null) == 32
+        && str_contains($j['products']['lx-bill-item']['breakdown'] ?? '', 'LXTSTORE'), json_encode($j));
+    $j = $preview(['slug' => 'lx-bill-item', 'coupon' => 'LXTHALF', 'buyer_email' => 'codeshop@example.test'], $pp);
+    check('...and says why one does not work', ($j['ok'] ?? true) === false && ($j['message'] ?? '') === 'The code LXTHALF is for plans, not for the store.', json_encode($j));
+    $buy = function (array $f) use ($shop, $APP) {
+        $pp = $shop->get("$APP/store/lx-bill-item");
+        return $shop->request('POST', "$APP/store/checkout", ['_csrf' => Browser::csrf($pp['body']), 'slug' => 'lx-bill-item',
+            'buyer_email' => 'codeshop@example.test', 'buyer_name' => 'Cody Shop'] + $f);
+    };
+    $lastOrder = fn($email) => row("SELECT * FROM orders WHERE buyer_email = ? ORDER BY id DESC LIMIT 1", [$email]);
+    $r = $shop->follow($buy(['gateway' => 'example', 'coupon' => 'nope']));
+    check('a wrong code sends the buyer back, with nothing ordered', body_has($r, "There's no code NOPE.") && !$lastOrder('codeshop@example.test'));
+    $buy(['gateway' => 'example', 'coupon' => 'lxtstore']);
+    $o = $lastOrder('codeshop@example.test');
+    $chk = $o ? $chkFor($o['order_number']) : null;
+    check('checkout takes the code off, and keeps it on the order', $o && (float) $o['subtotal'] == 40 && (float) $o['discount_amount'] == 8 && (float) $o['total'] == 32
+        && $o['coupon_code'] === 'LXTSTORE' && ($chk['amount'] ?? 0) === 3200, json_encode([$o, $chk]));
+    $exHook($o['order_number'], 'paid', 3200);
+    $red = row("SELECT * FROM coupon_redemptions WHERE kind = 'store' AND order_number = ?", [$o['order_number']]);
+    check('paid: the code counts as used, by the buyer\'s email', ($lastOrder('codeshop@example.test')['status'] ?? '') === 'paid' && $red
+        && $red['email'] === 'codeshop@example.test' && (int) $code('LXTSTORE')['times_used'] === 1, json_encode($red));
+    $r = $shop->follow($buy(['coupon' => 'LXTFREE']));
+    $o2 = $lastOrder('codeshop@example.test');
+    check('a code that takes off all of it: the order is paid and delivered at once, with no payment method', $o2 && $o2['id'] !== $o['id']
+        && $o2['status'] === 'paid' && $o2['gateway'] === 'coupon' && (float) $o2['total'] == 0 && str_contains($r['url'], '/store/thank-you')
+        && str_contains((string) $o2['delivered'], 'lx-bill-secret'), json_encode($o2) . ' ' . $r['url']);
+
+    q("DELETE FROM custom_pages WHERE slug = 'lx-bill-shop'");
+    q("INSERT INTO custom_pages (slug, title, content, is_active, checkout_items) VALUES ('lx-bill-shop', 'Bill shop', '<p>Shop</p>', 1, ?)",
+        [json_encode([['name' => 'Sticker', 'prices' => ['USD' => '10'], 'qty_enabled' => true]])]);
+    $pg = $shop->get("$APP/p/lx-bill-shop");
+    $j = $preview(['page' => 'lx-bill-shop', 'coupon' => 'LXTFIVE', 'buyer_email' => 'codeshop2@example.test'], $pg);
+    check("on a page with its own items, it says what the code takes off", $pg['status'] === 200 && body_has($pg, 'name="coupon"')
+        && ($j['ok'] ?? false) && ($j['amount'] ?? 0) == 5 && ($j['percent'] ?? 1) == 0, json_encode($j));
+    $shop->request('POST', "$APP/store/checkout", ['_csrf' => Browser::csrf($pg['body']), 'page' => 'lx-bill-shop', 'gateway' => 'example',
+        'buyer_email' => 'codeshop2@example.test', 'buyer_name' => 'Cody Two', 'item_qty' => [0 => 2], 'coupon' => 'LXTFIVE']);
+    $o3 = $lastOrder('codeshop2@example.test');
+    check('...and checkout takes it off the items', $o3 && (float) $o3['subtotal'] == 20 && (float) $o3['discount_amount'] == 5 && (float) $o3['total'] == 15
+        && $o3['coupon_code'] === 'LXTFIVE', json_encode($o3));
+
+    section('billing: free trials');
+    $tid = make_user('trial@example.test', ['name' => 'Tria Trial']);
+    $tb = new Browser();
+    login($tb, 'trial@example.test', 'correct horse battery');
+    $page = $tb->get("$APP/subscription");
+    check('a plan with a free trial offers it to a new member', body_has($page, 'Start a 14-day free trial') && body_has($page, 'Free for the first 14 days')
+        && body_has($page, 'No card needed'));
+    $hb = $hookRows('trial.started');
+    $r = $tb->post("$APP/subscription/trial", ['_csrf' => Browser::csrf($page['body']), 'plan_id' => $planT]);
+    $u = $userRow($tid);
+    $trow = row("SELECT * FROM subscriptions WHERE user_id = ? AND status = 'trial'", [$tid]);
+    check('starting it gives 14 days of the plan, with nothing to pay', $u['expires_at'] && abs(strtotime($u['expires_at']) - strtotime('+14 days')) < 300
+        && (int) $u['plan_id'] === $planT && $u['trial_used_at'] && $trow && (float) $trow['amount'] == 0 && str_starts_with($trow['order_number'], 'TRIAL-')
+        && body_has($r, 'Your 14-day free trial has started.'), json_encode([$u['expires_at'], $trow]));
+    check('the plan page says it is a free trial', body_has($r, 'Free trial') && !body_has($r, 'Start a 14-day free trial'));
+    check('trial.started goes to the webhook', $hookRows('trial.started') === $hb + 1);
+    $r = $tb->post("$APP/subscription/trial", ['_csrf' => Browser::csrf($r['body']), 'plan_id' => $planT]);
+    check('once only', body_has($r, 'A free trial is for new members, once.') && (int) row("SELECT COUNT(*) c FROM subscriptions WHERE user_id = ? AND status = 'trial'", [$tid])['c'] === 1);
+    $p = $mb->get("$APP/subscription");
+    $r = $mb->post("$APP/subscription/trial", ['_csrf' => Browser::csrf($p['body']), 'plan_id' => $planT]);
+    check('not for a member who has paid before', !body_has($p, 'Start a 14-day free trial') && body_has($r, 'A free trial is for new members, once.')
+        && $userRow($mid)['trial_used_at'] === null);
+    $r = $mb->post("$APP/subscription/trial", ['_csrf' => Browser::csrf($p['body']), 'plan_id' => $planA]);
+    check('a plan without one has none', body_has($r, 'This plan has no free trial.'));
+    $uv = make_user('trial-unverified@example.test', ['name' => 'Una Verified', 'verified' => false]);
+    $vb = new Browser();
+    $lp = login($vb, 'trial-unverified@example.test', 'correct horse battery');
+    $vb->request('POST', "$APP/subscription/trial", ['_csrf' => Browser::csrf($lp['body']), 'plan_id' => $planT]);
+    check('not before the email is verified', $userRow($uv)['trial_used_at'] === null && $userRow($uv)['expires_at'] === null);
+
+    $clearMail('trial@example.test');
+    q("UPDATE users SET expires_at = DATE_ADD(NOW(), INTERVAL 3 DAY), expiry_notice_sent_at = NULL WHERE id = ?", [$tid]);
+    (new Browser())->get("$APP/run-cron");
+    $msg = wait_mail_to('trial@example.test');
+    check('three days before it ends, the member is emailed that the trial ends', $msg && str_contains((string) mail_header($msg, 'Subject'), 'Your free trial ends in 3 days')
+        && str_contains($mailText($msg), 'LX Bill Trial'), (string) mail_header((string) $msg, 'Subject'));
+    $trialEnd = $userRow($tid)['expires_at'];
+    $checkout($tb, ['plan_id' => $planT, 'gateway' => 'example']);
+    $made = $latest($tid);
+    $exHook($made['order_number'], 'paid', 1500);
+    check("paying during the trial adds the plan's days after the trial's", ($latest($tid)['status'] ?? '') === 'paid'
+        && abs(strtotime($userRow($tid)['expires_at']) - strtotime($trialEnd . ' +30 days')) < 120);
+    check('...and the page no longer says free trial', body_has($tb->get("$APP/subscription"), 'Active subscription'));
+
+    set_setting('pricing_model', 'flexible');
+    set_setting('trial_days', '5');
+    $fid = make_user('trial-flex@example.test', ['name' => 'Flex Trial']);
+    $fb = new Browser();
+    login($fb, 'trial-flex@example.test', 'correct horse battery');
+    $page = $fb->get("$APP/subscription");
+    $r = $fb->post("$APP/subscription/trial", ['_csrf' => Browser::csrf($page['body'])]);
+    check('pay as you go: the trial in Settings, once', body_has($page, 'Try it free for 5 days') && abs(strtotime((string) $userRow($fid)['expires_at']) - strtotime('+5 days')) < 300
+        && $userRow($fid)['plan_id'] === null && body_has($r, 'Your 5-day free trial has started.'));
+    set_setting('pricing_model', 'fixed');
+    set_setting('trial_days', '0');
+
+    section('billing: a Stripe renewal that fails');
+    $sid = make_user('renew@example.test', ['name' => 'Ren Ewal']);
+    q("DELETE FROM subscriptions WHERE stripe_subscription_id IN ('sub_lxbill0', 'sub_lxbill1') OR order_number LIKE 'in_lxbill%'");
+    q("UPDATE users SET stripe_customer_id = 'cus_lxbill', plan_id = ?, auto_renew = 1, expires_at = DATE_ADD(NOW(), INTERVAL 1 HOUR) WHERE id = ?", [$planA, $sid]);
+    foreach (['sub_lxbill0' => 'in_lxbill00', 'sub_lxbill1' => 'in_lxbill0'] as $subId => $inv) {
+        q("INSERT INTO subscriptions (user_id, plan_id, plan_name, amount, currency_code, duration_days, status, order_number, gateway, stripe_subscription_id, stripe_invoice_id)
+            VALUES (?, ?, 'LX Bill Plan', 20, 'USD', 30, 'paid', ?, 'stripe', ?, ?)", [$sid, $planA, $inv, $subId, $inv]);
+    }
+    $paidThrough = $userRow($sid)['expires_at'];
+    $failed = ['id' => 'in_lxbill1', 'object' => 'invoice', 'billing_reason' => 'subscription_cycle', 'subscription' => 'sub_lxbill1', 'customer' => 'cus_lxbill',
+        'amount_due' => 2000, 'currency' => 'usd', 'attempt_count' => 1, 'hosted_invoice_url' => 'https://invoice.stripe.test/i/lxbill1', 'next_payment_attempt' => time() + 3 * 86400];
+    $clearMail('renew@example.test');
+    $lb = $logged('payment.failed');
+    $hb = $hookRows('payment.failed');
+    $r = $stripe('invoice.payment_failed', $failed);
+    $u = $userRow($sid);
+    check('a renewal fails: the member keeps access for the grace period (7 days)', $r['status'] === 200
+        && abs(strtotime($u['expires_at']) - strtotime($paidThrough . ' +7 days')) < 120 && $u['grace_from'] === $paidThrough && $u['payment_failed_at'] !== null, json_encode($u));
+    $msg = wait_mail_to('renew@example.test');
+    check('...is emailed how to pay, with the invoice link', $msg && str_contains((string) mail_header($msg, 'Subject'), "We couldn't take your payment for LX Bill Plan")
+        && str_contains($mailText($msg), 'https://invoice.stripe.test/i/lxbill1'));
+    check('...and the activity log and the payment.failed webhook have it', $logged('payment.failed') === $lb + 1 && $hookRows('payment.failed') === $hb + 1);
+    $rb = new Browser();
+    login($rb, 'renew@example.test', 'correct horse battery');
+    $p = $rb->get("$APP/subscription");
+    check('their plan page says so, with a way to pay', body_has($p, "Your last payment didn't go through.") && body_has($p, 'Update payment'));
+    $exp1 = $u['expires_at'];
+    $stripe('invoice.payment_failed', ['attempt_count' => 2] + $failed);
+    usleep(1500000);
+    $u = $userRow($sid);
+    check('a second failed try adds no days and sends no second email', $u['expires_at'] === $exp1 && $u['grace_from'] === $paidThrough
+        && $mailsTo('renew@example.test') === 1 && $logged('payment.failed') === $lb + 2);
+
+    $clearMail('renew@example.test');
+    q("UPDATE users SET payment_failed_at = DATE_SUB(NOW(), INTERVAL 2 DAY), expires_at = DATE_ADD(NOW(), INTERVAL 3 DAY), expiry_notice_sent_at = NULL WHERE id = ?", [$sid]);
+    (new Browser())->get("$APP/run-cron");
+    $msg = wait_mail_to('renew@example.test');
+    check('days before the grace period ends, the cron job reminds them', $msg && str_contains((string) mail_header($msg, 'Subject'), 'Your access ends on'));
+    q("UPDATE users SET expires_at = ?, payment_failed_at = NOW() WHERE id = ?", [$exp1, $sid]);
+
+    $stripe('invoice.paid', ['id' => 'in_lxbill1', 'object' => 'invoice', 'billing_reason' => 'subscription_cycle', 'subscription' => 'sub_lxbill1',
+        'customer' => 'cus_lxbill', 'amount_paid' => 2000, 'currency' => 'usd']);
+    $u = $userRow($sid);
+    check('paid on a later try: the new period counts from the day paid access ended, not from the end of the grace period',
+        abs(strtotime($u['expires_at']) - strtotime($paidThrough . ' +30 days')) < 120 && $u['grace_from'] === null && $u['payment_failed_at'] === null
+        && (int) $u['auto_renew'] === 1, json_encode($u));
+
+    $sub = ['id' => 'sub_lxbill1', 'object' => 'subscription', 'status' => 'active', 'cancel_at_period_end' => true];
+    $lc = $logged('subscription.cancelled');
+    $lr = $logged('subscription.resumed');
+    $stripe('customer.subscription.updated', $sub);
+    check("cancelled in Stripe's billing page: it no longer renews by itself", (int) $userRow($sid)['auto_renew'] === 0 && $logged('subscription.cancelled') === $lc + 1
+        && !body_has($rb->get("$APP/subscription"), 'renews by itself'));
+    $stripe('customer.subscription.updated', ['cancel_at_period_end' => false] + $sub);
+    check('resumed: it renews again', (int) $userRow($sid)['auto_renew'] === 1 && $logged('subscription.resumed') === $lr + 1
+        && body_has($rb->get("$APP/subscription"), 'renews by itself'));
+    $stripe('customer.subscription.updated', ['cancel_at_period_end' => false] + $sub);
+    check('the same news twice is logged once', $logged('subscription.resumed') === $lr + 1);
+
+    $stripe('invoice.payment_failed', ['id' => 'in_lxbill2'] + $failed);
+    $u = $userRow($sid);
+    $gf = $u['grace_from'];
+    $stripe('customer.subscription.deleted', ['id' => 'sub_lxbill0', 'object' => 'subscription', 'status' => 'canceled']);
+    check('an old subscription ending changes nothing', $gf !== null && $userRow($sid)['expires_at'] === $u['expires_at'] && $userRow($sid)['grace_from'] === $gf);
+    $le = $logged('subscription.ended');
+    $stripe('customer.subscription.deleted', ['id' => 'sub_lxbill1', 'object' => 'subscription', 'status' => 'canceled']);
+    $u = $userRow($sid);
+    check('Stripe gives up and the subscription ends: so does the grace period', $u['expires_at'] === $gf && $u['grace_from'] === null
+        && $u['payment_failed_at'] === null && (int) $u['auto_renew'] === 0 && $logged('subscription.ended') === $le + 1, json_encode($u));
+
+    section('billing: refunds of one-time Stripe payments');
+    $c5 = $code('LXTFIVE');
+    q("UPDATE users SET expires_at = DATE_ADD(NOW(), INTERVAL 40 DAY) WHERE id = ?", [$mid]);
+    q("DELETE FROM subscriptions WHERE order_number = 'TX-LXBILL-PI1'");
+    q("INSERT INTO subscriptions (user_id, plan_id, plan_name, amount, currency_code, duration_days, status, order_number, gateway, stripe_payment_intent, coupon_id, coupon_code, discount_amount)
+        VALUES (?, ?, 'LX Bill Plan', 15, 'USD', 30, 'paid', 'TX-LXBILL-PI1', 'stripe', 'pi_lxbill_plan', ?, 'LXTFIVE', 5)", [$mid, $planA, $c5['id']]);
+    q("INSERT INTO coupon_redemptions (coupon_id, kind, order_number, user_id, email, amount_off, currency_code) VALUES (?, 'plan', 'TX-LXBILL-PI1', ?, 'coder@example.test', 5, 'USD')", [$c5['id'], $mid]);
+    q("UPDATE coupons SET times_used = times_used + 1 WHERE id = ?", [$c5['id']]);
+    $used = (int) $code('LXTFIVE')['times_used'];
+    $exp = $userRow($mid)['expires_at'];
+    $charge = ['id' => 'ch_lxbill1', 'object' => 'charge', 'refunded' => false, 'amount_refunded' => 500, 'payment_intent' => 'pi_lxbill_plan', 'invoice' => null];
+    $stripe('charge.refunded', $charge);
+    check('a partial refund changes nothing', row("SELECT status FROM subscriptions WHERE order_number = 'TX-LXBILL-PI1'")['status'] === 'paid' && $userRow($mid)['expires_at'] === $exp);
+    $stripe('charge.refunded', ['refunded' => true, 'amount_refunded' => 1500] + $charge);
+    check("refunded in full: the plan paid once is marked refunded, and its 30 days taken back",
+        row("SELECT status FROM subscriptions WHERE order_number = 'TX-LXBILL-PI1'")['status'] === 'refunded'
+        && abs(strtotime($userRow($mid)['expires_at']) - strtotime($exp . ' -30 days')) < 5);
+    check('...and the code is given back', (int) $code('LXTFIVE')['times_used'] === $used - 1 && !row("SELECT id FROM coupon_redemptions WHERE order_number = 'TX-LXBILL-PI1'"));
+    q("UPDATE orders SET gateway = 'stripe', stripe_payment_intent = 'pi_lxbill_store' WHERE id = ?", [$o['id']]);
+    $hb = $hookRows('order.refunded');
+    $stripe('charge.refunded', ['id' => 'ch_lxbill2', 'object' => 'charge', 'refunded' => true, 'payment_intent' => 'pi_lxbill_store', 'invoice' => null]);
+    check('a store order paid once and refunded is marked so, gives its code back, and sends order.refunded',
+        row("SELECT status FROM orders WHERE id = ?", [$o['id']])['status'] === 'refunded' && (int) $code('LXTSTORE')['times_used'] === 0 && $hookRows('order.refunded') === $hb + 1);
+
+    section('billing: deleting a code');
+    $cb = $code('LXTB');
+    $q0 = $logged('coupon.deleted');
+    $list = $ab->get("$APP/admin/coupons");
+    $r = $ab->post("$APP/admin/coupons/" . $cb['id'] . '/delete', ['_csrf' => Browser::csrf($list['body'])]);
+    check('a deleted code is gone, and logged', !$code('LXTB') && $logged('coupon.deleted') === $q0 + 1 && body_has($r, 'The code LXTB was deleted.'));
+    q("DELETE FROM coupons WHERE code = 'LXTHALF'");
+    check('orders that used a code keep it after it is deleted', (bool) row("SELECT id FROM subscriptions WHERE coupon_code = 'LXTHALF' AND status = 'paid'"));
+
+    unlink("$ROOT/payments/ExampleGateway.php");
+    $ids = array_filter([$mid, $tid, $uv, $fid, $sid]);
+    q("DELETE FROM subscriptions WHERE user_id IN (" . implode(',', array_map('intval', $ids)) . ")");
+    q("DELETE FROM api_keys WHERE user_id = ?", [$mid]);
+    q("DELETE FROM users WHERE email IN ('coder@example.test', 'trial@example.test', 'trial-unverified@example.test', 'trial-flex@example.test', 'renew@example.test', 'billadmin@example.test')");
+    q("DELETE FROM coupon_redemptions WHERE coupon_id IN (SELECT id FROM coupons WHERE code LIKE 'LXT%')");
+    q("DELETE FROM coupons WHERE code LIKE 'LXT%'");
+    q("DELETE FROM orders WHERE buyer_email LIKE 'codeshop%@example.test'");
+    q("DELETE FROM products WHERE id = ?", [$prodId]);
+    q("DELETE FROM custom_pages WHERE slug = 'lx-bill-shop'");
+    q("DELETE FROM subscription_plans WHERE name LIKE 'LX Bill %'");
+    foreach ($keepBill as $k => $v) {
+        if ($v === null) {
+            q("DELETE FROM settings WHERE `key` = ?", [$k]);
+        } else {
+            set_setting($k, $v);
+        }
+    }
+    fresh_limits();
 }
 
 // ---- The developer API and webhooks --------------------------------------------------------------

@@ -65,6 +65,15 @@
                     <div style="font-size: 10px; color: var(--text-3); margin-top: 6px;">How long the plan gives access.</div>
                 </div>
 
+                <div class="form-group" style="margin-top: 20px; max-width: 280px;">
+                    <label for="f_trial_days" class="form-label" style="font-weight: 700;">Free trial (days)</label>
+                    <div style="position: relative;">
+                        <div style="position: absolute; right: 12px; top: 12px; font-weight: 800; color: var(--text-3); font-size: 12px;">DAYS</div>
+                        <input id="f_trial_days" type="number" name="trial_days" class="form-input" min="0" max="365" value="0" style="padding-right: 55px;" aria-describedby="f_trial_hint">
+                    </div>
+                    <div id="f_trial_hint" style="font-size: 11px; color: var(--text-2); margin-top: 6px;">0 for none. New members can try the plan free once, with no card. A few days before it ends they're emailed to choose a plan.</div>
+                </div>
+
                 <div style="margin-top: 24px; padding: 20px; border: 1px solid var(--accent-border); border-radius: 12px; background: var(--accent-soft);">
                     <div style="display: flex; align-items: center; gap: 8px; margin-bottom: 12px;">
                         <i class="fab fa-stripe" style="color: var(--accent-ink);"></i>

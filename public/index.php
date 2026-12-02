@@ -83,6 +83,7 @@ require '../controllers/ApiController.php';
 require '../controllers/DeveloperController.php';
 require '../controllers/TwoStepController.php';
 require '../controllers/AccountController.php';
+require '../controllers/CouponController.php';
 
 require '../services/BayarcashService.php';
 require '../services/StripeService.php';
@@ -90,6 +91,7 @@ require '../services/SocialAuthService.php';
 require '../services/Webhooks.php';
 require '../services/QrCode.php';
 require '../services/PaymentGateway.php';
+require '../services/Coupons.php';
 
 // Safe defaults for every page: other sites can't show it in a frame (clickjacking), the browser
 // doesn't guess file types, other sites see only this site's name as the referrer, no page asks for

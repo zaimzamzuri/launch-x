@@ -17,18 +17,8 @@ $first = $items[0];
 $p = $first['product'];
 $totals = $first['totals'];
 
-// Render the totals breakdown for a given totals array.
-$breakdownHtml = function ($t) use ($cur) {
-    $line = function ($l, $v) use ($cur) {
-        return '<div style="display:flex;justify-content:space-between;padding:3px 0;color:var(--text-2);"><span>' . $l . '</span><span>' . format_currency($v, $cur['code']) . '</span></div>';
-    };
-    $h = $line('Subtotal', $t['subtotal']);
-    if ($t['tax'] > 0) $h .= $line(htmlspecialchars(setting('store_tax_name', 'Tax')), $t['tax']);
-    if ($t['shipping'] > 0) $h .= $line('Shipping', $t['shipping']);
-    if ($t['fee'] > 0) $h .= $line(htmlspecialchars(setting('store_fee_label', 'Processing fee')), $t['fee']);
-    $h .= '<div style="display:flex;justify-content:space-between;padding:8px 0 0;font-weight:800;font-size:17px;"><span>Total</span><span style="color:var(--accent-ink);">' . format_currency($t['total'], $cur['code']) . '</span></div>';
-    return $h;
-};
+// Render the totals breakdown for a given totals array (the same lines a discount code's preview gets).
+$breakdownHtml = fn($t) => StoreController::breakdownHtml($t, $cur);
 
 // Per-product data for the JS switcher (price headline, breakdown, shipping flag, raw total for pixels).
 $pdata = [];
@@ -132,6 +122,8 @@ foreach ($items as $it) {
             <div style="color:var(--error);font-size:13px;margin:14px 0;">No payment method is available right now.</div>
         <?php endif; ?>
 
+        <?php require __DIR__ . '/_code.php'; ?>
+
         <div id="coBreakdown" style="border-top:1px solid var(--border);margin-top:16px;padding-top:14px;font-size:14px;">
             <?= $breakdownHtml($totals) ?>
         </div>
@@ -171,9 +163,25 @@ foreach ($items as $it) {
             if (shipping) { shipping.style.display = d.requiresShipping ? '' : 'none'; setShippingRequired(d.requiresShipping); }
         }
         form.querySelectorAll('input[name=co_product]').forEach(function (r) {
-            r.addEventListener('change', function () { if (r.checked) select(r.value); });
+            r.addEventListener('change', function () { if (r.checked) { select(r.value); codeSays(); } });
         });
         select(sel.value); // initialise (single product or first option)
+
+        // A discount code: the server works out each product's lines with it
+        var base = Object.assign({}, data), codeData = null;
+        var codeMsg = document.getElementById('coCodeMsg');
+        function codeSays() {
+            if (!codeMsg || !codeData) return;
+            var d = codeData.products[sel.value];
+            codeMsg.style.color = d && d.applies ? 'var(--success)' : 'var(--text-2)';
+            codeMsg.textContent = d && d.applies ? codeData.message : 'The code ' + codeData.code + " doesn't apply to this item.";
+        }
+        LX_CODE(form, function (res) {
+            codeData = res && res.ok ? res : null;
+            data = Object.assign({}, base, codeData ? codeData.products : {});
+            select(sel.value);
+            if (codeData) codeSays();
+        });
 
         form.addEventListener('submit', function () {
             var d = data[sel.value] || {}; var v = d.totalRaw || 0; var c = <?= json_encode($cur['code']) ?>;

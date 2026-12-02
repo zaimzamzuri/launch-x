@@ -298,7 +298,7 @@ class StoreAdminController
             $like = '%' . addcslashes($search, '%_\\') . '%';
             array_push($params, $like, $like, $like, $like);
         }
-        if (in_array($status, ['pending', 'paid', 'failed', 'cancelled'], true)) {
+        if (in_array($status, ['pending', 'paid', 'failed', 'cancelled', 'refunded', 'disputed'], true)) {
             $where .= " AND status = ?";
             $params[] = $status;
         }

@@ -12,10 +12,10 @@
 
 - **Sign-in and accounts**: registration with email verification (code or link), remember me, password reset, two-step sign-in with an authenticator app, sign-in with Google/GitHub/Microsoft/Apple/Facebook or any OpenID Connect single sign-on (only the ones the admin turns on), bot protection (honeypot and time trap on sign-up, Cloudflare Turnstile), rate limits, roles, impersonation, profile and payout details, and "Your data" (download it all, or delete the account).
 - **API and webhooks**: a versioned JSON API (`/api/v1`) with read and write keys for members and admins, rate limits, and HMAC-signed webhooks with retries. See [API.md](API.md).
-- **Subscriptions and payments**: a daily price or fixed plans, discounts for longer periods and sales campaigns, Stripe (one-time payments and recurring payment links), Bayarcash (FPX), payment methods added as one file in `payments/`, redeeming payment-link purchases, and refunds and chargebacks handled for recurring Stripe plans.
+- **Subscriptions and payments**: a daily price or fixed plans, discounts for longer periods and sales campaigns, discount codes, free trials, a grace period when a renewal fails, Stripe (one-time payments and recurring payment links), Bayarcash (FPX), payment methods added as one file in `payments/`, redeeming payment-link purchases, and refunds and chargebacks handled for Stripe payments, recurring or once.
 - **Currencies**: each member's currency set by the address they sign up from, prices per currency for plans and store items, a currency switcher in the store, and Stripe amounts right for zero- and three-decimal currencies.
 - **Affiliate program**: referral links, commission for as long as a referred customer pays, a higher rate for affiliates on a paid plan, monthly payouts, rankings, and commissions taken back on refunds of recurring Stripe plans. One level only: one referrer per customer.
-- **Store**: sales pages with their own checkout, guest checkout, delivery of a link or text after payment, tax and payment fees, and search, sharing and pixel settings for each page.
+- **Store**: sales pages with their own checkout, guest checkout, discount codes, delivery of a link or text after payment, tax and payment fees, and search, sharing and pixel settings for each page.
 - **Browser extension**: a starter Chrome side-panel extension (Manifest V3) that signs in with the site's accounts (bearer tokens), checks for an active plan and a minimum version, then shows an empty screen to build on; each download carries the site's branding.
 - **Email, notifications and PWA**: an SMTP sender with no dependencies, email templates in the database, Firebase web push, an in-app inbox, and an installable PWA with an offline page.
 - **Support tickets**: threaded tickets for members and one queue for admins.
@@ -232,13 +232,31 @@
 - **Campaign-specific flexible bands** — When a campaign is live, the slider's discount bands switch to `campaign_discount_30_89`/`…_90_179`/`…_180_364`/`…_365`.
 - **Server-side discount enforcement** — `checkout()` independently recalculates normal-then-campaign discounts from the plan's base price, so the charged amount can't be tampered with.
 
+### Discount codes
+- **Made by the admin** — Admin › Insights › Discount codes (`GET /admin/coupons`, `/admin/coupons/new`, `/admin/coupons/{id}`): a code (letters, digits, `-` and `_`, kept in capitals), a note only admins see, and a percentage (0.01–100) or an amount in each enabled currency. "Make one up" suggests a code without look-alike characters. Every change is in the activity log.
+- **Where it works** — For plans, the store, or both (`applies_to`), and only some plans or products if any are ticked. A start and an end, typed in the admin's time zone.
+- **Limits** — Uses in all (`max_uses`), uses per person (`max_per_user`, by account or by email), and "first purchase only" (no paid plan before, or in the store no paid order before).
+- **On the plan page** — "Have a discount code?" shows while a code could be used. The code is kept in the member's session, every plan shows its price with it, and checkout checks it again for the plan, the currency and the member before charging. A link to `/subscription?code=SAVE20` puts it in.
+- **In the store** — The checkout box has a code field. `POST /store/coupon` answers with the new lines and total before paying, and a link with `?code=SAVE20` on any product or page fills it in. The code comes off before tax and the payment fee.
+- **Every payment method** — The discount is taken off the amount LaunchX charges, so Stripe, Bayarcash and every method in `payments/` charge the lower price. A code that takes off the whole price completes the order at once (gateway `coupon`), with no payment page.
+- **Counted when paid** — A use is recorded in `coupon_redemptions` once the order is paid (once per order, however often the payment service reports it), and given back when Stripe refunds the payment. The code's page lists the 25 latest orders that used it. Orders keep the code and the amount it took off (`coupon_code`, `discount_amount`) even after the code is deleted.
+- **Stripe payment links** — For a plan billed through a Stripe payment link, Stripe takes the payment, so make the same code in Stripe as a promotion code, turn on *Allow promotion codes* on the link, and tick "Also on Stripe subscription links": LaunchX passes it as `prefilled_promo_code`.
+- **Guessing** — Ten wrong codes in ten minutes from one address, and that address can't try more for a while (plans and store together).
+
+### Free trials
+- **Days per plan** — Each fixed plan has a "Free trial (days)" field (`trial_days`, 0 for none); pay as you go has one in Settings › Pricing (`trial_days`).
+- **Who can start one** — A signed-in member whose email is verified (unless verification is turned off), with no current access and no paid, refunded or disputed payment before. Once per member (`users.trial_used_at`, set in one atomic update, so two clicks can't start two).
+- **What it does** — `POST /subscription/trial` gives the plan's access for the trial days with no card, and records a payment with status `trial` and an amount of 0 (order number `TRIAL-…`). It sends the `trial.started` webhook.
+- **On the plan page** — Plans with a trial say "Free for the first N days" and offer **Start a N-day free trial** first, with paying as the second choice. During the trial the status card says so and when it ends. Paying for the same plan adds its days after the trial's; another plan ends the trial and starts at once, without the "no refunds" warning.
+- **Before it ends** — The cron job emails `trial_ending` about three days before.
+
 ### One-time checkout
 - **Unified checkout dispatcher** — A single `checkout()` action (`POST /subscription/checkout`) handles flexible and fixed plan purchases, saves a pending order, then sends the buyer to the chosen payment method.
 - **Choosing a payment method** — The buyer picks from the methods that are turned on and can charge their currency: Stripe, Bayarcash, or any added in `payments/`. With only one, it's chosen for them; with none, the page says payments aren't set up yet.
 - **Human-readable order numbers** — Every purchase mints `TX-{6 random digits}-{yymmdd}` as the cross-system transaction key.
 - **Per-currency charge resolution** — Fixed-plan charges use the user's tied currency and that currency's explicit price; flexible plans stay in the global currency. Sessions predating multi-currency are backfilled from the DB.
 - **Currency check** — A method that can't charge the order's currency is refused before any order is saved ("Bayarcash can't take payments in USD. Please choose another payment method."). Bayarcash takes MYR only, so it isn't offered for other currencies.
-- **Server-side tier lock + overwrite modal** — A user with an active subscription can't switch fixed plans unless they pass an explicit `agree_to_overwrite` flag; the UI intercepts plan-switch submits with a "Switching Your Plan?" modal warning remaining days are lost and asking them to tick a no-refund box.
+- **Server-side tier lock + overwrite modal** — A user with an active subscription can't switch fixed plans unless they pass an explicit `agree_to_overwrite` flag; the UI intercepts plan-switch submits with a "Switch your plan?" modal warning remaining days are lost and asking them to tick a no-refund box. During a free trial nothing was paid, so the page skips the modal and the new plan simply replaces the trial.
 
 ### Stripe (one-time and recurring)
 - **Stripe Checkout Session creation** — `StripeService::createCheckoutSession()` builds a hosted one-time checkout with the order number as `client_reference_id`, prefilled email, and zero-decimal-aware amounts.
@@ -246,7 +264,7 @@
 - **Configurable payment methods** — Allowed methods (e.g. `card,fpx`) come from `stripe_methods` and are passed as `payment_method_types`.
 - **Success landing + verification** — `stripeSuccess()` calls the Stripe API to confirm `payment_status === paid` before granting access (not trusting the redirect).
 - **Webhook with signature verification** — `stripeWebhook()` HMAC-verifies the `Stripe-Signature` header before processing, returning 400 on bad signatures and 500 (for retry) on transient errors.
-- **Event routing** — Handles `checkout.session.completed` (one-time subs, Store `ORD-` orders, recurring Payment Links), `invoice.paid` (renewals), and `charge.refunded`/`charge.dispute.created` (reversals).
+- **Event routing** — Handles `checkout.session.completed` (one-time subs, Store `ORD-` orders, recurring Payment Links), `invoice.paid` (renewals), `invoice.payment_failed` (the grace period), `customer.subscription.updated` and `customer.subscription.deleted` (cancelled, resumed or ended in Stripe), and `charge.refunded`/`charge.dispute.created` (reversals).
 - **Recurring Stripe Payment Links** — A plan can carry a `payment_link_url`; its Subscribe button sends users to Stripe-hosted recurring checkout with prefilled email and a `client_reference_id` of `{userId}:{planId}`; Stripe handles billing and renewals.
 - **Price-authoritative plan resolution** — Recurring grants resolve the plan from the Stripe Price ID actually paid (`stripe_price_id`), so a forged reference or a coupon can't change the plan; the price seen on the first payment is then bound to the plan.
 - **Payer-email anti-fraud** — A recurring payment is only granted if the Stripe-verified paying email matches the claimed account's email.
@@ -257,9 +275,18 @@
 - **Missing duration** — A recurring plan with no `duration_days` defaults to 30 days and logs a warning.
 - **Manual "Check my payment" fallback** — `POST /subscription/recheck` re-syncs directly from Stripe if a webhook was missed (with a 30-second per-session cooldown), granting through the same idempotent path.
 - **Manage billing** — A member who paid with Stripe gets a **Manage billing** button (plan page and dashboard): `POST /subscription/billing` makes a Stripe billing portal session for their own Stripe customer and sends them there (their card, invoices, cancelling a renewal), then back to the plan page. Turn the portal on once in Stripe (Settings › Billing › Customer portal). Without a Stripe customer, the button opens the link in `stripe_portal_url` instead, if one is set (https only).
-- **Refunds and chargebacks (recurring Stripe plans)** — On `charge.refunded` (full refunds only) or `charge.dispute.created` for a charge with an invoice, access days are taken off, customer value is lowered (never below 0), the subscription is marked refunded or disputed, and unpaid affiliate commission is taken back. One-time Stripe payments have no invoice and aren't reversed, and neither are refunds made through Bayarcash or an added payment method.
+- **Refunds and chargebacks (Stripe)** — On `charge.refunded` (full refunds only) or `charge.dispute.created`, the payment is found by its invoice (recurring plans) or by its payment intent (paid once, kept as `stripe_payment_intent`). For a plan, access days are taken off, customer value is lowered (never below 0), the payment is marked refunded or disputed, unpaid affiliate commission is taken back and a discount code's use is given back (`payment.refunded`). For a store order, it is marked refunded or disputed, its code's use given back, and `order.refunded` is sent. Refunds made through Bayarcash or an added payment method aren't followed.
 - **Stripe campaign promo codes** — A plan's `stripe_promo_code` is auto-appended to the Payment Link as `prefilled_promo_code` during a live campaign, with a "PROMO AT CHECKOUT" badge.
 - **Recurring tracking** — A per-plan `recurring_tracking` switch: only on plans with it on do recurring payments (first and renewals) send the server-side purchase events and credit affiliate commission.
+
+### Failed renewals and the grace period (Stripe subscriptions)
+- **A grace period** — On the first `invoice.payment_failed` of a period, the member keeps access for `billing_grace_days` more days (7 by default, 0–60, Settings › Pricing) while Stripe tries again. The date their paid access really ended is kept in `users.grace_from`, and the failure in `payment_failed_at`.
+- **Emails** — Once per failed period, `payment_failed` with the amount, the date access lasts until, and Stripe's hosted invoice link (or the plan page). About three days before the grace period ends, the cron job sends `payment_retry_reminder`.
+- **On the plan page** — "Your last payment didn't go through", with an **Update payment** button to Stripe's billing portal when one is set up.
+- **Paid on a later try** — `invoice.paid` counts the new period from `grace_from`, never short of the period Stripe charged for, and clears the failure: a late payment doesn't add the grace days on top.
+- **Stripe gives up** — On `customer.subscription.deleted`, access goes back to the paid-through date (or now), and the grace period and the failure are cleared.
+- **Renews by itself** — `users.auto_renew` follows the member's current Stripe subscription: set when it's paid, cleared when they cancel in Stripe's billing page (`cancel_at_period_end`) or it ends, set again when they resume. The plan page says "Your plan renews by itself on…", and expiry warning emails skip members whose plan renews.
+- **Logged** — Each failed try is in the activity log (`payment.failed`, by Stripe) and sends the `payment.failed` webhook; cancelling, resuming and ending are logged too.
 
 ### Bayarcash (FPX and Malaysian methods, MYR only)
 - **FPX payment intent initiation** — `BayarcashService::initiatePayment()` creates a payment intent with portal key, order number, amount, payer details, and return/callback URLs, returning a hosted checkout URL.
@@ -284,7 +311,7 @@
 
 ### Access, expiry and history
 - **Idempotent grant with double-processing guard** — `updateSubscription()` ignores already-`paid` orders; on payment it extends `expires_at`, sets `plan_id`, and adds to LTV, stacking days for active subs unless overwrite was agreed.
-- **Plan expiry email reminders (cron)** — `checkExpirations()` emails a warning ~3 days before expiry (`plan_expiry_warning`) and a notice on expiry (`plan_expired`), each de-duplicated via `expiry_notice_sent_at`/`expired_notice_sent_at`.
+- **Plan expiry email reminders (cron)** — `checkExpirations()` emails a warning ~3 days before expiry and a notice on expiry (`plan_expired`), each de-duplicated via `expiry_notice_sent_at`/`expired_notice_sent_at`. The warning is `trial_ending` during a free trial, `payment_retry_reminder` after a failed renewal, and `plan_expiry_warning` otherwise. Members whose Stripe plan renews by itself get neither while it does.
 - **Active-subscription status card** — Shows plan name, days remaining, and the exact valid-until date.
 - **Paginated billing history** — Lists transactions (10/page) with date, order ID, plan, price, and status/reason badges.
 - **Printable receipts** — Paid transactions expose a "Receipt" button showing a printable receipt with the site's branding.
@@ -413,6 +440,7 @@ Members earn commission on the customers they refer, for as long as those custom
 - **Buyer details** — Name, mobile number (any country, saved in international form) and email. The server requires a valid email; the browser also asks for the name and number.
 - **Extra fields** — The page's own fields (text, long text, email, number, or a list), checked on the server when required and saved with the order.
 - **Prices from the server** — Totals are always worked out on the server; amounts from the browser are never used.
+- **Discount codes** — An optional code field shows while a store code could be used. **Apply** asks `POST /store/coupon` for the new lines and total, and checkout checks the code again. See [Discount codes](#discount-codes).
 - **Payment methods** — The buyer picks from the methods the page takes (all, or the ones ticked) that are turned on and can charge their currency: Stripe, Bayarcash, or any added in `payments/`.
 - **Order numbers and links** — Each order gets an `ORD-######-YYMMDD` number and a random 32-character `token` for its thank-you page.
 - **Pending until confirmed** — Orders are saved as `pending` and become `paid` only when the payment is confirmed.
@@ -901,7 +929,7 @@ The full reference, with examples, is [API.md](API.md).
 - **Members' endpoints** — `/api/v1/me`: the account, subscription, payments, orders, notifications and support tickets (open a ticket, reply).
 - **Admin endpoints** — Statistics, users (list, create, change, delete), payments, orders, tickets and broadcast notifications, with an `admin` key, which stops working the moment its owner is no longer an admin, and acts as a write key while the site requires two-step sign-in for admins and its owner hasn't turned it on.
 - **Safe by default** — A key is shown once and only its SHA-256 hash is kept; requests are rate-limited per key (120 a minute by default); lists are paged; errors come back as JSON with a stable `code`. Admin > Developer lists the 200 most recently used keys with when and from where it was last used, and can revoke any.
-- **Webhooks** — Signed with HMAC-SHA256 (`X-LaunchX-Signature`), sent for sign-ups, deleted accounts, payments, refunds, expired subscriptions, store orders and new support tickets, and tried again 1 minute, 5 minutes, 30 minutes, 2 hours and 12 hours later when your address doesn't answer `2xx`. The last 25 deliveries are shown in the admin, and ones that weren't delivered can be sent again.
+- **Webhooks** — Signed with HMAC-SHA256 (`X-LaunchX-Signature`), sent for sign-ups, deleted accounts, payments, failed renewals, free trials, refunds, expired subscriptions, store orders and their refunds, and new support tickets, and tried again 1 minute, 5 minutes, 30 minutes, 2 hours and 12 hours later when your address doesn't answer `2xx`. The last 25 deliveries are shown in the admin, and ones that weren't delivered can be sent again.
 
 ## 15. Explore page
 

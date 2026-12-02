@@ -77,6 +77,8 @@ post('admin/users/two-step-reset/{id}', [TwoStepController::class, 'adminReset']
 // The developer API's pages (the API itself, /api/v1, is answered by ApiController before routing)
 post('user/api-keys', [DeveloperController::class, 'createKey'], ['authMiddleware']);
 post('user/timezone', [UserController::class, 'reportTimezone'], ['authMiddleware']);
+post('subscription/coupon', [SubscriptionController::class, 'applyCoupon'], ['authMiddleware']);
+post('subscription/trial', [SubscriptionController::class, 'startTrial'], ['authMiddleware']);
 post('user/api-keys/{id}/revoke', [DeveloperController::class, 'revokeKey'], ['authMiddleware']);
 get('admin/developer', [DeveloperController::class, 'admin'], ['authMiddleware', function () { roleMiddleware('Admin'); }]);
 post('admin/developer', [DeveloperController::class, 'save'], ['authMiddleware', function () { roleMiddleware('Admin'); }]);
@@ -813,6 +815,12 @@ get('admin/notifications', [AdminController::class, 'notifications'], ['authMidd
 post('admin/notifications/send', [AdminController::class, 'sendNotification'], ['authMiddleware', function() { roleMiddleware('Admin'); }]);
 post('admin/notifications/delete/{id}', [AdminController::class, 'deleteNotification'], ['authMiddleware', function() { roleMiddleware('Admin'); }]);
 get('admin/activity', [AdminController::class, 'activity'], ['authMiddleware', function() { roleMiddleware('Admin'); }]);
+get('admin/coupons', [CouponController::class, 'index'], ['authMiddleware', function() { roleMiddleware('Admin'); }]);
+get('admin/coupons/new', [CouponController::class, 'create'], ['authMiddleware', function() { roleMiddleware('Admin'); }]);
+post('admin/coupons/new', [CouponController::class, 'create'], ['authMiddleware', function() { roleMiddleware('Admin'); }]);
+get('admin/coupons/{id}', [CouponController::class, 'edit'], ['authMiddleware', function() { roleMiddleware('Admin'); }]);
+post('admin/coupons/{id}', [CouponController::class, 'edit'], ['authMiddleware', function() { roleMiddleware('Admin'); }]);
+post('admin/coupons/{id}/delete', [CouponController::class, 'delete'], ['authMiddleware', function() { roleMiddleware('Admin'); }]);
 get('admin/activity/export', [AdminController::class, 'exportActivity'], ['authMiddleware', function() { roleMiddleware('Admin'); }]);
 get('admin/transactions/export', [AdminController::class, 'exportPayments'], ['authMiddleware', function() { roleMiddleware('Admin'); }]);
 get('admin/payouts/export', [AdminController::class, 'exportPayouts'], ['authMiddleware', function() { roleMiddleware('Admin'); }]);
@@ -844,6 +852,7 @@ post('admin/store/settings', [StoreAdminController::class, 'settings'], $storeAd
 get('store', [StoreController::class, 'catalog']);
 post('store/set-currency', [StoreController::class, 'setCurrency']);
 post('store/checkout', [StoreController::class, 'checkout']);
+post('store/coupon', [StoreController::class, 'couponPreview']);
 get('store/return', [StoreController::class, 'stripeReturn']);
 get('store/callback', [StoreController::class, 'bayarcashReturn']);
 post('store/callback', [StoreController::class, 'bayarcashReturn']);

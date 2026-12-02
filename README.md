@@ -50,7 +50,7 @@ No framework, no Composer or npm packages, no build step. A request runs the cod
 | **0** | third-party packages to update, audit or lose |
 | **0** | scripts, fonts or trackers from other servers, out of the box |
 | **~1 MB** | to download, all of it code you can read |
-| **413** | end-to-end tests, run before every release |
+| **486** | end-to-end tests, run before every release |
 
 <details>
 <summary>Every page we measured</summary>
@@ -101,10 +101,12 @@ PHP 8.4 with OPcache on a desktop processor, database on the same machine, media
 
 **Billing**
 - Fixed plans, or pay by the day, with discounts and timed sales
+- Discount codes that work with every payment method
+- Free trials with no card, once per member
+- A failed renewal keeps access for a grace period; members update their card in Stripe's billing portal
 - Stripe (one-time or recurring) and Bayarcash (FPX, Malaysia) built in
 - Any other provider is one file in [`payments/`](payments/README.md)
 - Many currencies, set by where each customer signs up
-- Members manage their card through Stripe's own billing portal
 
 </td>
 <td valign="top">
@@ -112,7 +114,7 @@ PHP 8.4 with OPcache on a desktop processor, database on the same machine, media
 **Store**
 - Sales pages with a checkout built in; buyers need no account
 - Licence keys, downloads or a message, delivered after payment
-- Offers, badges, quantities, tax, shipping and payment fees
+- Offers, badges, quantities, discount codes, tax, shipping and payment fees
 - SEO settings and ad pixels for each page
 
 </td>
@@ -226,7 +228,7 @@ views/                  plain PHP templates
 payments/               add a payment provider: one file
 database/migrations/    numbered, applied by php migrate.php
 helpers.php             auth(), setting(), url(), format_currency()…
-tests/run.php           413 end-to-end tests
+tests/run.php           486 end-to-end tests
 AGENTS.md               the house rules, for people and coding agents
 ```
 
@@ -291,7 +293,7 @@ No. Out of the box no page loads anything from another server and nothing is rep
 <details>
 <summary><b>Is it ready for real customers?</b></summary>
 
-It runs end to end, and 413 automated tests drive it like a browser before every release. It hasn't had an outside security review yet: read the code that handles money, try your payment setup in sandbox mode first, and report anything you find privately (see [SECURITY.md](SECURITY.md)).
+It runs end to end, and 486 automated tests drive it like a browser before every release. It hasn't had an outside security review yet: read the code that handles money, try your payment setup in sandbox mode first, and report anything you find privately (see [SECURITY.md](SECURITY.md)).
 </details>
 
 ## Docs

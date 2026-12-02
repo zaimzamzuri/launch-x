@@ -16,6 +16,7 @@ $row = function ($l, $v) { echo '<div style="display:flex;justify-content:space-
         <?php $row('Status', '<span class="badge ' . ($o['status'] === 'paid' ? 'badge-green' : 'badge-gray') . '">' . htmlspecialchars(ucfirst((string) $o['status'])) . '</span>'); ?>
         <?php $row('Product', htmlspecialchars($o['product_name'])); ?>
         <?php $row('Subtotal', format_currency((float) $o['subtotal'], $cur)); ?>
+        <?php if (!empty($o['coupon_code'])) $row('Code ' . htmlspecialchars((string) $o['coupon_code']), '−' . format_currency((float) $o['discount_amount'], $cur)); ?>
         <?php if ((float) $o['tax_amount'] > 0) $row('Tax', format_currency((float) $o['tax_amount'], $cur)); ?>
         <?php if ((float) $o['shipping_amount'] > 0) $row('Shipping', format_currency((float) $o['shipping_amount'], $cur)); ?>
         <?php if ((float) $o['fee_amount'] > 0) $row('Fee', format_currency((float) $o['fee_amount'], $cur)); ?>

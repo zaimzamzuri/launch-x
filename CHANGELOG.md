@@ -2,6 +2,47 @@
 
 Every release of LaunchX, newest first. After updating, always run `php migrate.php`.
 
+## 1.2.0 (2026-12-03)
+
+Run `php migrate.php` after updating: it adds discount codes, free trials, and what failed renewals need. If you sell Stripe subscriptions, add three events to your Stripe webhook: `invoice.payment_failed`, `customer.subscription.updated` and `customer.subscription.deleted`.
+
+### New
+
+- **Discount codes** (Admin › Insights › Discount codes). They work with every payment method: Stripe, Bayarcash, and any added in `payments/`.
+  - A percentage, or an amount in each currency. A code works only in the currencies it has an amount for.
+  - For plans, for the store, or both, and only some plans or products if you like.
+  - A start and an end (in your time zone), a limit on uses in all and per person, and "first purchase only".
+  - Members type a code on their plan page, and every plan shows its price with it. Store buyers type one at checkout and see the new total before they pay. A link with `?code=SAVE20` puts it in for them.
+  - A code that takes off the whole price completes the order at once, with no payment page.
+  - A use counts when the order is paid, and is given back when Stripe refunds it. Each code's page lists the orders that used it.
+  - Payments, store orders, Admin › Transactions and the API show the code and what it took off.
+  - After ten wrong codes in ten minutes, one address can't try more for a while.
+  - Plans sold through a Stripe payment link are charged by Stripe, so the code must exist there too: make it in Stripe as a promotion code, tick "Also on Stripe subscription links", and LaunchX fills it in at Stripe's checkout.
+- **Free trials.** Set a number of trial days on each plan, or one for pay as you go (Settings › Pricing).
+  - New members start one from the plan page, with no card.
+  - Once per member, only after their email is verified, and not for anyone who has paid before.
+  - The plan page says it's a trial and when it ends. The member is emailed three days before it ends (the new `trial_ending` template).
+  - Paying for the same plan during the trial adds its days after the trial's. Choosing another plan ends the trial and starts that one.
+  - Starting one sends the `trial.started` webhook.
+- **Failed renewals** of Stripe subscriptions.
+  - When Stripe can't charge a renewal, the member keeps access for a grace period while Stripe tries again: 7 days by default (Settings › Pricing).
+  - They're emailed once how to pay, with Stripe's link to the invoice (`payment_failed`). Their plan page says so, with an **Update payment** button.
+  - A few days before the grace period ends, the cron job reminds them (`payment_retry_reminder`).
+  - Paid on a later try: the new period counts from the day paid access ended, not from the end of the grace period.
+  - If Stripe gives up and the subscription ends, the grace period ends with it.
+  - Each failed try is in the activity log and sends the `payment.failed` webhook.
+- **Stripe's billing page is followed.** When a member cancels or resumes their subscription there, their plan page says whether it renews by itself. Members whose plan renews by itself no longer get "your plan ends soon" emails.
+
+### Changed
+
+- Refunds and disputes of one-time Stripe payments are handled too. A plan paid once loses its days. A store order is marked refunded or disputed, and sends the new `order.refunded` webhook. Before, only recurring plans were.
+- Admin › Transactions shows each payment in its own currency, with that currency's decimals. Before, every amount had the main currency's symbol.
+- The plan page's button says "Choose this plan" to someone without a plan, and "Switch to this plan" only to someone who has one. During a free trial, switching skips the "no refunds" warning, since nothing was paid.
+- In the API, user objects have `renews`, `payment_failed` and `trial_used`, and payments and orders have `discount`. A free trial is a payment with status `trial` and an amount of 0.
+- The store's checkout sends the "started checkout" pixel event once, when the buyer goes to pay. Before, it was sent on every change in the box.
+- The built-in docs page (`/docs`) shows the release it documents, from `LAUNCHX_VERSION` in `helpers.php`. It said 1.0.0.
+- 486 end-to-end tests, with a new `billing` group of 73.
+
 ## 1.1.0 (2026-12-03)
 
 Run `php migrate.php` after updating: it adds the activity log and each member's time zone.

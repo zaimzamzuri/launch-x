@@ -15,6 +15,9 @@ $txStatusLabel = [
     'pending' => 'Pending',
     'failed' => 'Failed',
     'cancelled' => 'Cancelled',
+    'trial' => 'Free trial',
+    'refunded' => 'Refunded',
+    'disputed' => 'Disputed',
 ];
 ?>
 <style>
@@ -143,6 +146,8 @@ $txStatusLabel = [
     .status-pending { background: var(--warning-soft); color: var(--warning); }
     .status-failed { background: var(--error-soft); color: var(--error); }
     .status-cancelled { background: var(--surface-3); color: var(--text-2); }
+    .status-trial { background: var(--accent-soft); color: var(--accent-ink); }
+    .status-refunded, .status-disputed { background: var(--error-soft); color: var(--error); }
 
     .tx-more {
         width: 36px;
@@ -398,7 +403,10 @@ $txStatusLabel = [
                                     <div class="tx-sub" style="white-space: nowrap;"><?= $txDays ?> <?= $txDays === 1 ? 'day' : 'days' ?></div>
                                 </td>
                                 <td style="font-weight: 800; color: var(--text); font-size: 14px; white-space: nowrap;">
-                                    <?= htmlspecialchars(global_currency()['symbol']) ?> <?= number_format((float) $tx['amount'], 2) ?>
+                                    <?= htmlspecialchars(format_currency((float) $tx['amount'], ($tx['currency_code'] ?? '') ?: global_currency()['code'])) ?>
+                                    <?php if (!empty($tx['coupon_code'])): ?>
+                                        <div class="tx-sub" style="font-weight: 600;">Code <?= htmlspecialchars((string) $tx['coupon_code']) ?></div>
+                                    <?php endif; ?>
                                 </td>
                                 <td>
                                     <code style="font-size: 12px; background: var(--surface-2); padding: 4px 8px; border-radius: 6px; border: 1px solid var(--border);"><?= htmlspecialchars((string) $tx['order_number']) ?></code>

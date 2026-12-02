@@ -150,8 +150,11 @@ $hasFee = $feePct > 0 || $feeFixed > 0;
             <div style="color:var(--error);font-size:13px;margin:14px 0;">No payment method is available right now.</div>
         <?php endif; ?>
 
+        <?php require __DIR__ . '/_code.php'; ?>
+
         <div style="border-top:1px solid var(--border);margin-top:8px;padding-top:14px;">
             <div style="display:flex;justify-content:space-between;font-size:14px;color:var(--text-2);padding:3px 0;"><span>Subtotal</span><span id="ckSubtotal"><?= htmlspecialchars(currency_join($sym, $money(0))) ?></span></div>
+            <div id="ckDiscountRow" style="display:none;justify-content:space-between;font-size:14px;color:var(--text-2);padding:3px 0;"><span id="ckDiscountName">Code</span><span id="ckDiscount"></span></div>
             <?php if ($taxRate > 0): ?><div style="display:flex;justify-content:space-between;font-size:14px;color:var(--text-2);padding:3px 0;"><span>Tax (<?= rtrim(rtrim(number_format($taxRate, 2), '0'), '.') ?>%)</span><span id="ckTax"><?= htmlspecialchars(currency_join($sym, $money(0))) ?></span></div><?php endif; ?>
             <?php if ($hasFee): ?><div style="display:flex;justify-content:space-between;font-size:14px;color:var(--text-2);padding:3px 0;"><span>Payment fee</span><span id="ckFee"><?= htmlspecialchars(currency_join($sym, $money(0))) ?></span></div><?php endif; ?>
             <div style="display:flex;justify-content:space-between;font-weight:800;font-size:20px;margin-top:6px;"><span>Total</span><span id="ckTotal"><?= htmlspecialchars(currency_join($sym, $money(0))) ?></span></div>
@@ -195,18 +198,32 @@ $hasFee = $feePct > 0 || $feeFixed > 0;
                 if (d.avail) subtotal += line;
             });
             subtotal = r(subtotal);
-            var tax = r(subtotal * taxRate / 100);
-            var fee = subtotal > 0 && (feePct > 0 || feeFixed > 0) ? r((subtotal + tax) * feePct / 100 + feeFixed) : 0;
-            var total = r(subtotal + tax + fee);
+            // A discount code comes off before tax, as checkout takes it
+            var off = coupon ? (coupon.percent > 0 ? r(subtotal * coupon.percent / 100) : Math.min(coupon.amount, subtotal)) : 0;
+            var net = r(subtotal - off);
+            var tax = r(net * taxRate / 100);
+            var fee = net + tax > 0 && (feePct > 0 || feeFixed > 0) ? r((net + tax) * feePct / 100 + feeFixed) : 0;
+            var total = r(net + tax + fee);
             document.getElementById('ckSubtotal').textContent = fmt(subtotal);
+            var dr = document.getElementById('ckDiscountRow');
+            if (dr) {
+                dr.style.display = coupon ? 'flex' : 'none';
+                document.getElementById('ckDiscountName').textContent = coupon ? 'Code ' + coupon.code : '';
+                document.getElementById('ckDiscount').textContent = '−' + fmt(off);
+            }
             var te = document.getElementById('ckTax'); if (te) te.textContent = fmt(tax);
             var fe = document.getElementById('ckFee'); if (fe) fe.textContent = fmt(fee);
             document.getElementById('ckTotal').textContent = fmt(total);
-            try {
-                if (window.fbq) fbq('track', 'InitiateCheckout', { value: total, currency: code });
-                if (window.ttq) ttq.track('InitiateCheckout', { value: total, currency: code });
-            } catch (e) {}
+            lastTotal = total;
         }
+        var coupon = null, lastTotal = 0;
+        form.addEventListener('submit', function () {
+            try {
+                if (window.fbq) fbq('track', 'InitiateCheckout', { value: lastTotal, currency: code });
+                if (window.ttq) ttq.track('InitiateCheckout', { value: lastTotal, currency: code });
+            } catch (e) {}
+        });
+        LX_CODE(form, function (res) { coupon = res && res.ok ? res : null; recalc(); });
         form.addEventListener('click', function (e) {
             var b = e.target.closest('.ck-inc, .ck-dec'); if (!b) return;
             var el = form.querySelector('.ck-qty[data-i="' + b.dataset.i + '"]'); if (!el) return;

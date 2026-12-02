@@ -61,7 +61,7 @@ $isActive = function($path) use ($relativePath) {
     <div class="sidebar-section" style="margin-top: 20px; color: var(--accent-ink); font-weight: 800;">ADMIN</div>
 
     <!-- Insights & Analytics -->
-    <?php $groupActive = ($isActive('admin/statistics') || $isActive('admin/traffic') || $isActive('admin/transactions') || $isActive('admin/plans')); ?>
+    <?php $groupActive = ($isActive('admin/statistics') || $isActive('admin/traffic') || $isActive('admin/transactions') || $isActive('admin/plans') || $isActive('admin/coupons')); ?>
     <div class="sidebar-group <?= $groupActive ? 'expanded' : '' ?>" id="group-insights">
         <button type="button" class="sidebar-section collapsible" onclick="toggleSidebarGroup('insights')" aria-controls="links-insights" aria-expanded="<?= $groupActive ? 'true' : 'false' ?>">
             <span><i class="fas fa-chart-pie" style="margin-right: 4px; width: 16px;" aria-hidden="true"></i> Insights</span>
@@ -80,6 +80,11 @@ $isActive = function($path) use ($relativePath) {
             </a>
             <a href="<?= url('admin/plans') ?>" class="sidebar-link <?= $isActive('admin/plans') ? 'active' : '' ?>">
                 <i class="fas fa-tags"></i> <span>Plans</span>
+            </a>
+            <?php endif; ?>
+            <?php if (setting('billing_enabled', '1') === '1' || setting('store_enabled', '1') === '1'): ?>
+            <a href="<?= url('admin/coupons') ?>" class="sidebar-link <?= $isActive('admin/coupons') ? 'active' : '' ?>">
+                <i class="fas fa-ticket"></i> <span>Discount codes</span>
             </a>
             <?php endif; ?>
         </div>

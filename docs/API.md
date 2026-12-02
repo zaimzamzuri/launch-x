@@ -125,7 +125,7 @@ The key owner's. `read` scope unless marked `write`.
 ```json
 {"data": {"id": 42, "name": "Ana Silva", "email": "ana@example.com", "phone": "+351912345678", "role": "User",
           "email_verified": true, "plan_id": 2, "access_until": "2027-01-02T09:30:00+00:00", "active": true,
-          "currency": "EUR", "timezone": "Europe/Lisbon", "created_at": "2026-11-20T14:02:11+00:00",
+          "renews": true, "payment_failed": false, "trial_used": false, "currency": "EUR", "timezone": "Europe/Lisbon", "created_at": "2026-11-20T14:02:11+00:00",
           "subscription": {"active": true, "plan": {"id": 2, "name": "Pro"},
                            "access_until": "2027-01-02T09:30:00+00:00", "days_left": 30}}}
 ```
@@ -133,6 +133,8 @@ The key owner's. `read` scope unless marked `write`.
 #### `PATCH /api/v1/me` (write)
 
 Change `name`, `phone` and `timezone`. A phone in international form (`+14155550123`) always works; a national one is read for the site's country. `"phone": null` removes it. `timezone` is a name from the IANA list (`"Asia/Kuala_Lumpur"`), or `null` for automatic (the member's browser sets it). Answers with the profile, as `GET /me`.
+
+`renews` is true while their Stripe subscription renews by itself; `payment_failed` while a renewal has failed and they're in the grace period; `trial_used` once they've started a free trial.
 
 `timezone` in a user object is the zone their dates are shown in: theirs, or the site's when they have none yet. Times in the API are always ISO 8601 with their offset.
 
@@ -147,14 +149,15 @@ The owner's plan payments, newest first (a list).
 ```json
 {"id": 311, "order_number": "SUB-...", "user_id": 42, "plan": {"id": 2, "name": "Pro"},
  "price": {"amount": 15.0, "currency": "USD", "formatted": "$15.00"}, "days": 30,
- "status": "paid", "gateway": "stripe", "access_until": "2027-01-02T09:30:00+00:00", "created_at": "..."}
+ "status": "paid", "gateway": "stripe", "discount": {"code": "LAUNCH20", "amount": {"amount": 3.75, "currency": "USD", "formatted": "$3.75"}},
+ "access_until": "2027-01-02T09:30:00+00:00", "created_at": "..."}
 ```
 
-`status` is `pending`, `paid`, `failed`, `cancelled`, `refunded` or `disputed`.
+`status` is `pending`, `paid`, `failed`, `cancelled`, `refunded`, `disputed`, or `trial` (a free trial: amount 0, gateway `trial`). `discount` is the code used and what it took off, or `null`; `gateway` is `coupon` when a code took off the whole price.
 
 #### `GET /api/v1/me/orders`
 
-The owner's store orders (a list): `order_number`, `status`, `items` (`name`, `quantity`), `total`, `gateway`, `created_at`.
+The owner's store orders (a list): `order_number`, `status`, `items` (`name`, `quantity`), `total`, `discount` (as in payments), `gateway`, `created_at`.
 
 #### `GET /api/v1/me/notifications`
 
@@ -244,8 +247,11 @@ LaunchX POSTs an event to your address when something happens. Set it up in **Ad
 | `user.deleted` | A member deletes their own account (`source`: `self`), an admin deletes it (`admin`), or the API does (`api`) | The user, as it was |
 | `payment.succeeded` | A plan is paid for: a first payment or a renewal (`recurring`) | The payment, with `user` |
 | `payment.refunded` | A plan payment is refunded or disputed and its access taken back (`reason`: `refund` or `dispute`) | The payment, with `user` |
+| `payment.failed` | Stripe couldn't charge a renewal, on each try. The member is in the grace period | `user`, `plan`, `amount`, `attempt`, `next_attempt`, `invoice`, `pay_url` |
+| `trial.started` | A member starts a free trial | `user`, `plan` (`null` for pay as you go), `days` |
 | `subscription.expired` | A user's access runs out (checked by the cron job) | The user, with `plan_name` |
 | `order.paid` | A store order is paid | The order, as in `/admin/orders` |
+| `order.refunded` | A store order paid once with Stripe is refunded in full or disputed (`reason`: `refund` or `dispute`) | The order, as in `/admin/orders` |
 | `ticket.created` | A support ticket is opened | The ticket, with `email` and `name` |
 
 **Send a test event** on the Developer page sends a `ping`.

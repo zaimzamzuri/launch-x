@@ -122,9 +122,6 @@ class StoreController
         if (($product['delivery_type'] ?? '') === 'keys' && $this->keysLeft($product['id']) < 1) {
             redirect_with($backUrl, 'error', 'This item is sold out.');
         }
-        $gateway = (string) ($_POST['gateway'] ?? '');
-        $this->checkGateway($gateway, $source, $cur['code'], $backUrl);
-
         $buyerEmail = trim((string) ($_POST['buyer_email'] ?? ''));
         $buyerName = trim((string) ($_POST['buyer_name'] ?? ''));
         if (!filter_var($buyerEmail, FILTER_VALIDATE_EMAIL)) {
@@ -153,21 +150,31 @@ class StoreController
             }
         }
 
-        $t = $this->computeTotals($product, $cur);
+        $coupon = $this->couponFor((int) $product['id'], $cur['code'], $buyerEmail, $backUrl);
+        $t = $this->computeTotals($product, $cur, $coupon);
         $orderNumber = 'ORD-' . str_pad((string) random_int(0, 999999), 6, '0', STR_PAD_LEFT) . '-' . date('ymd');
         $token = bin2hex(random_bytes(16));
         $user = auth();
+        $free = $coupon && $t['total'] <= 0; // the code took off all of it
+        $gateway = (string) ($_POST['gateway'] ?? '');
+        if (!$free) {
+            $this->checkGateway($gateway, $source, $cur['code'], $backUrl);
+        }
 
-        db()->prepare("INSERT INTO orders (order_number, token, product_id, page_id, product_name, buyer_name, buyer_email, buyer_phone, currency_code, subtotal, tax_amount, shipping_amount, fee_amount, total, gateway, status, user_id, shipping, custom_fields) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?)")
+        db()->prepare("INSERT INTO orders (order_number, token, product_id, page_id, product_name, buyer_name, buyer_email, buyer_phone, currency_code, subtotal, tax_amount, shipping_amount, fee_amount, total, gateway, status, user_id, shipping, custom_fields, coupon_id, coupon_code, discount_amount) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?, ?, ?, ?)")
             ->execute([
                 $orderNumber, $token, $product['id'], $page['id'] ?? null, $product['name'], $buyerName, $buyerEmail,
                 $this->buyerPhone($backUrl), $cur['code'],
-                $t['subtotal'], $t['tax'], $t['shipping'], $t['fee'], $t['total'], $gateway,
+                $t['subtotal'], $t['tax'], $t['shipping'], $t['fee'], $t['total'], $free ? 'coupon' : $gateway,
                 $user['id'] ?? null,
                 $shipping ? json_encode($shipping) : null,
                 $custom ? json_encode($custom) : null,
+                $coupon['id'] ?? null, $coupon['code'] ?? null, $coupon ? $t['discount'] : null,
             ]);
 
+        if ($free) {
+            $this->finishFreeOrder($orderNumber);
+        }
         $this->dispatchGateway($gateway, $orderNumber, $t['total'], $cur['code'], $product['name'], $buyerEmail, $buyerName, $backUrl);
     }
 
@@ -178,9 +185,6 @@ class StoreController
         $backUrl = $this->pageUrl($page['slug']);
         $defs = $this->pageItems($page);
         $dp = currency_decimals($cur['code']);
-
-        $gateway = (string) ($_POST['gateway'] ?? '');
-        $this->checkGateway($gateway, $page, $cur['code'], $backUrl);
 
         $buyerEmail = trim((string) ($_POST['buyer_email'] ?? ''));
         $buyerName = trim((string) ($_POST['buyer_name'] ?? ''));
@@ -237,28 +241,48 @@ class StoreController
         }
 
         $subtotal = round($subtotal, $dp);
-        $tax = setting('store_tax_enabled', '0') === '1' ? round($subtotal * ((float) setting('store_tax_rate', '0')) / 100, $dp) : 0.0;
+        $coupon = $this->couponFor(0, $cur['code'], $buyerEmail, $backUrl);
+        $discount = $coupon ? Coupons::discount($coupon, $subtotal, $cur['code']) : 0.0;
+        $net = round($subtotal - $discount, $dp);
+        $tax = setting('store_tax_enabled', '0') === '1' ? round($net * ((float) setting('store_tax_rate', '0')) / 100, $dp) : 0.0;
         $fee = 0.0;
-        if (setting('store_fee_enabled', '0') === '1') {
-            $fee = round(($subtotal + $tax) * ((float) setting('store_fee_percent', '0')) / 100 + $this->perCurrencyAmount(setting('store_fee_fixed', ''), $cur['code']), $dp);
+        if (setting('store_fee_enabled', '0') === '1' && $net + $tax > 0) {
+            $fee = round(($net + $tax) * ((float) setting('store_fee_percent', '0')) / 100 + $this->perCurrencyAmount(setting('store_fee_fixed', ''), $cur['code']), $dp);
         }
-        $total = round($subtotal + $tax + $fee, $dp);
+        $total = round($net + $tax + $fee, $dp);
+        $free = $coupon && $total <= 0;
+        $gateway = (string) ($_POST['gateway'] ?? '');
+        if (!$free) {
+            $this->checkGateway($gateway, $page, $cur['code'], $backUrl);
+        }
 
         $orderNumber = 'ORD-' . str_pad((string) random_int(0, 999999), 6, '0', STR_PAD_LEFT) . '-' . date('ymd');
         $token = bin2hex(random_bytes(16));
         $user = auth();
         $productName = $lines[0]['name'] . (count($lines) > 1 ? ' +' . (count($lines) - 1) . ' more' : '');
 
-        db()->prepare("INSERT INTO orders (order_number, token, product_id, page_id, product_name, buyer_name, buyer_email, buyer_phone, currency_code, subtotal, tax_amount, shipping_amount, fee_amount, total, gateway, status, user_id, custom_fields, items) VALUES (?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, 'pending', ?, ?, ?)")
+        db()->prepare("INSERT INTO orders (order_number, token, product_id, page_id, product_name, buyer_name, buyer_email, buyer_phone, currency_code, subtotal, tax_amount, shipping_amount, fee_amount, total, gateway, status, user_id, custom_fields, items, coupon_id, coupon_code, discount_amount) VALUES (?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, 'pending', ?, ?, ?, ?, ?, ?)")
             ->execute([
                 $orderNumber, $token, $page['id'] ?? null, $productName, $buyerName, $buyerEmail, $buyerPhone, $cur['code'],
-                $subtotal, $tax, $fee, $total, $gateway,
+                $subtotal, $tax, $fee, $total, $free ? 'coupon' : $gateway,
                 $user['id'] ?? null,
                 $custom ? json_encode($custom) : null,
                 json_encode($lines),
+                $coupon['id'] ?? null, $coupon['code'] ?? null, $coupon ? $discount : null,
             ]);
 
+        if ($free) {
+            $this->finishFreeOrder($orderNumber);
+        }
         $this->dispatchGateway($gateway, $orderNumber, $total, $cur['code'], $productName, $buyerEmail, $buyerName, $backUrl);
+    }
+
+    // An order a discount code made free: delivered now, with nothing to pay
+    private function finishFreeOrder(string $orderNumber): void
+    {
+        db()->prepare("UPDATE orders SET tracking_ok = ? WHERE order_number = ?")->execute([tracking_allowed() ? 1 : 0, $orderNumber]);
+        $this->finalizeByOrderNumber($orderNumber, null, 'coupon');
+        redirect($this->afterPaymentUrl($this->orderByNumber($orderNumber)));
     }
 
     // The chosen payment method must be one this page takes, turned on, and able to charge $currency.
@@ -335,6 +359,7 @@ class StoreController
                 $session = (new StripeService())->getSession($sessionId);
                 if (($session['payment_status'] ?? '') === 'paid' && !empty($session['client_reference_id'])) {
                     $this->finalizeByOrderNumber($session['client_reference_id'], $session['id'] ?? null, 'stripe');
+                    SubscriptionController::keepPaymentIntent($session['client_reference_id'], $session['payment_intent'] ?? null);
                 }
                 $order = $this->orderByNumber($session['client_reference_id'] ?? '');
                 if ($order) {
@@ -629,8 +654,11 @@ class StoreController
             return;
         }
 
-        // After commit: email + server-side Purchase pixels (best-effort).
+        // After commit: the code counts as used, then email + server-side Purchase pixels (best-effort).
         $order = $this->orderByNumber($orderNumber);
+        if ($order && !empty($order['coupon_id'])) {
+            Coupons::redeem($order['coupon_id'], 'store', $orderNumber, $order['user_id'], $order['buyer_email'], (float) $order['discount_amount'], $order['currency_code']);
+        }
         // The page that sold the product owns the pixels; fall back to the product for standalone sales.
         $capiSource = $order && !empty($order['page_id'])
             ? $this->pageById($order['page_id'])
@@ -848,32 +876,141 @@ class StoreController
         return 0.0;
     }
 
-    private function computeTotals($product, $cur): array
+    // A product's price, with a discount code (taken off before tax), tax, shipping and the payment fee
+    public function computeTotals($product, $cur, ?array $coupon = null): array
     {
         $code = $cur['code'];
         $dp = currency_decimals($code);
         $subtotal = round((float) plan_price($product, $code), $dp);
+        $discount = $coupon ? Coupons::discount($coupon, $subtotal, $code) : 0.0;
+        $net = round($subtotal - $discount, $dp);
         $tax = 0.0;
         if (setting('store_tax_enabled', '0') === '1' && (int) $product['taxable'] === 1) {
-            $tax = round($subtotal * ((float) setting('store_tax_rate', '0')) / 100, $dp);
+            $tax = round($net * ((float) setting('store_tax_rate', '0')) / 100, $dp);
         }
         $shipping = 0.0;
         if ((int) $product['requires_shipping'] === 1) {
             $shipping = $this->perCurrencyAmount(setting('store_shipping_fee', ''), $code);
         }
         $fee = 0.0;
-        if (setting('store_fee_enabled', '0') === '1') {
+        if (setting('store_fee_enabled', '0') === '1' && $net + $tax + $shipping > 0) {
             $pct = (float) setting('store_fee_percent', '0');
             $fixed = $this->perCurrencyAmount(setting('store_fee_fixed', ''), $code);
-            $fee = round(($subtotal + $tax + $shipping) * $pct / 100 + $fixed, $dp);
+            $fee = round(($net + $tax + $shipping) * $pct / 100 + $fixed, $dp);
         }
         return [
             'subtotal' => $subtotal,
+            'discount' => $discount,
             'tax' => $tax,
             'shipping' => $shipping,
             'fee' => $fee,
-            'total' => round($subtotal + $tax + $shipping + $fee, $dp),
+            'total' => round($net + $tax + $shipping + $fee, $dp),
         ];
+    }
+
+    // The lines under a checkout: subtotal, the code, tax, shipping, fee and total
+    public static function breakdownHtml(array $t, array $cur, ?string $couponCode = null): string
+    {
+        $line = function ($l, $v, $minus = false) use ($cur) {
+            return '<div style="display:flex;justify-content:space-between;padding:3px 0;color:var(--text-2);"><span>' . $l . '</span><span>'
+                . ($minus ? '−' : '') . format_currency($v, $cur['code']) . '</span></div>';
+        };
+        $h = $line('Subtotal', $t['subtotal']);
+        if (($t['discount'] ?? 0) > 0) {
+            $h .= $line('Code ' . htmlspecialchars((string) $couponCode), $t['discount'], true);
+        }
+        if ($t['tax'] > 0) $h .= $line(htmlspecialchars(setting('store_tax_name', 'Tax')), $t['tax']);
+        if ($t['shipping'] > 0) $h .= $line('Shipping', $t['shipping']);
+        if ($t['fee'] > 0) $h .= $line(htmlspecialchars(setting('store_fee_label', 'Processing fee')), $t['fee']);
+        $h .= '<div style="display:flex;justify-content:space-between;padding:8px 0 0;font-weight:800;font-size:17px;"><span>Total</span><span style="color:var(--accent-ink);">' . format_currency($t['total'], $cur['code']) . '</span></div>';
+        return $h;
+    }
+
+    // The discount code typed at checkout, when there is one. A code that can't be used sends the
+    // buyer back to say why. $productId 0: a page's own items (a code for some products only is not for them).
+    private function couponFor(int $productId, string $currency, string $email, string $backUrl): ?array
+    {
+        $code = Coupons::normalize((string) ($_POST['coupon'] ?? ''));
+        if ($code === '') {
+            return null;
+        }
+        $c = Coupons::find($code);
+        if (!$c) {
+            rate_limit_hit('coupon:' . client_ip(), 10, 600);
+        }
+        $why = $c ? Coupons::problem($c, 'store', $productId, $currency, auth()['id'] ?? null, $email) : "There's no code $code. Check it and try again.";
+        if ($why !== null) {
+            redirect_with($backUrl, 'error', $why);
+        }
+        return $c;
+    }
+
+    // POST store/coupon: what a discount code takes off this checkout, shown before paying.
+    // For a page's own items: the percentage or amount (the page works out the lines). For products:
+    // each product's lines with the code.
+    public function couponPreview()
+    {
+        $this->ensureEnabled();
+        header('Content-Type: application/json');
+        header('Cache-Control: no-store');
+        $answer = function (array $a) {
+            echo json_encode($a);
+            exit;
+        };
+        $limitKey = 'coupon:' . client_ip();
+        if (rate_limited($limitKey, 10)) {
+            $answer(['ok' => false, 'message' => 'Too many codes tried. Please wait a few minutes.']);
+        }
+        $code = Coupons::normalize((string) ($_POST['coupon'] ?? ''));
+        $c = $code !== '' ? Coupons::find($code) : null;
+        if (!$c) {
+            if ($code !== '') {
+                rate_limit_hit($limitKey, 10, 600);
+            }
+            $answer(['ok' => false, 'message' => $code === '' ? 'Type a discount code.' : "There's no code $code. Check it and try again."]);
+        }
+        $cur = $this->storeCurrency();
+        $user = auth();
+        $email = trim((string) ($_POST['buyer_email'] ?? ''));
+        $email = filter_var($email, FILTER_VALIDATE_EMAIL) ? $email : ($user['email'] ?? null);
+        $page = !empty($_POST['page']) ? $this->activePage((string) $_POST['page']) : null;
+        $label = 'Code ' . $c['code'] . ': ' . Coupons::label($c, $cur['code']) . '.';
+
+        if ($page && !empty($this->pageItems($page))) {
+            $why = Coupons::problem($c, 'store', 0, $cur['code'], $user['id'] ?? null, $email);
+            if ($why !== null) {
+                $answer(['ok' => false, 'message' => $why]);
+            }
+            $answer(['ok' => true, 'code' => $c['code'], 'message' => $label,
+                'percent' => $c['kind'] === 'fixed' ? 0 : (float) $c['percent'],
+                'amount' => $c['kind'] === 'fixed' ? (float) Coupons::amountIn($c, $cur['code']) : 0]);
+        }
+
+        $products = $page
+            ? array_values(array_filter(array_map(fn($id) => $this->activeProductById($id), $this->pageProductIds($page))))
+            : array_values(array_filter([$this->activeProduct((string) ($_POST['slug'] ?? ''))]));
+        if (!$products) {
+            $answer(['ok' => false, 'message' => 'Checkout is unavailable.']);
+        }
+        $out = [];
+        $why = null;
+        foreach ($products as $p) {
+            $problem = Coupons::problem($c, 'store', (int) $p['id'], $cur['code'], $user['id'] ?? null, $email);
+            $why ??= $problem;
+            $t = $this->computeTotals($p, $cur, $problem === null ? $c : null);
+            $out[$p['slug']] = [
+                'applies' => $problem === null,
+                'requiresShipping' => (int) $p['requires_shipping'] === 1,
+                'subtotal' => format_currency($t['subtotal'], $cur['code']),
+                'total' => format_currency($t['total'], $cur['code']),
+                'totalRaw' => $t['total'],
+                'breakdown' => self::breakdownHtml($t, $cur, $c['code']),
+            ];
+        }
+        if (!array_filter(array_column($out, 'applies'))) {
+            $answer(['ok' => false, 'message' => $why]);
+        }
+        $answer(['ok' => true, 'code' => $c['code'], 'message' => $label, 'products' => $out]);
     }
 
     private function fieldsOf($product): array

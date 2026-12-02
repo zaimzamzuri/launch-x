@@ -9,7 +9,7 @@
         <form method="GET" action="<?= url('admin/store/orders') ?>" style="display:flex;gap:10px;flex-wrap:wrap;">
             <input type="search" name="q" class="form-input" style="flex:1;min-width:200px;" placeholder="Order number, email, name or product" aria-label="Search orders" value="<?= htmlspecialchars($search) ?>">
             <select name="status" class="form-input" style="width:auto;" aria-label="Status">
-                <?php foreach (['' => 'All statuses', 'paid' => 'Paid', 'pending' => 'Pending', 'failed' => 'Failed', 'cancelled' => 'Cancelled'] as $k => $lbl): ?>
+                <?php foreach (['' => 'All statuses', 'paid' => 'Paid', 'pending' => 'Pending', 'failed' => 'Failed', 'cancelled' => 'Cancelled', 'refunded' => 'Refunded', 'disputed' => 'Disputed'] as $k => $lbl): ?>
                     <option value="<?= $k ?>" <?= $status === $k ? 'selected' : '' ?>><?= $lbl ?></option>
                 <?php endforeach; ?>
             </select>
@@ -24,7 +24,7 @@
             <table style="width:100%;border-collapse:collapse;font-size:14px;">
                 <thead><tr style="background:var(--surface-2);text-align:left;"><th style="padding:12px 16px;">Order</th><th style="padding:12px 16px;">Buyer</th><th style="padding:12px 16px;">Product</th><th style="padding:12px 16px;">Total</th><th style="padding:12px 16px;">Status</th><th style="padding:12px 16px;">Date</th><th style="padding:12px 16px;"><span style="position:absolute;left:0;top:0;width:1px;height:1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;">Action</span></th></tr></thead>
                 <tbody>
-                    <?php $badge = ['paid' => 'badge-green', 'pending' => 'badge-gray', 'failed' => 'badge-danger', 'cancelled' => 'badge-danger']; ?>
+                    <?php $badge = ['paid' => 'badge-green', 'pending' => 'badge-gray', 'failed' => 'badge-danger', 'cancelled' => 'badge-danger', 'refunded' => 'badge-danger', 'disputed' => 'badge-danger']; ?>
                     <?php foreach ($orders as $o): ?>
                         <tr style="border-top:1px solid var(--border);">
                             <td style="padding:12px 16px;font-family:monospace;font-size:12px;"><?= htmlspecialchars($o['order_number']) ?></td>

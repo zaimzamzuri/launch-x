@@ -140,7 +140,7 @@
                                             </div>
                                             <div>
                                                 <div style="font-weight: 600; font-size: 13px; white-space: nowrap;"><?= (int) $plan['duration_days'] ?> <?= (int) $plan['duration_days'] === 1 ? 'day' : 'days' ?></div>
-                                                <div style="font-size: 11px; color: var(--text-2);">Access length</div>
+                                                <div style="font-size: 11px; color: var(--text-2);"><?= (int) ($plan['trial_days'] ?? 0) > 0 ? (int) $plan['trial_days'] . '-day free trial' : 'Access length' ?></div>
                                             </div>
                                         </div>
                                     </td>

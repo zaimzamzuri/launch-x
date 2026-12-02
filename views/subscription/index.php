@@ -78,6 +78,22 @@ if ($activeCampaign) {
         <div class="alert alert-error">Payment failed or was cancelled. Please try again.</div>
     <?php endif; ?>
 
+    <?php if (!empty($paymentFailed)): ?>
+        <div class="alert alert-error" role="alert" style="display: flex; align-items: center; gap: 12px; flex-wrap: wrap;">
+            <div style="flex: 1 1 260px; min-width: 0;">
+                <strong>Your last payment didn't go through.</strong>
+                Your access continues until <?= htmlspecialchars(local_date($expiresAt, 'M d, Y')) ?> while it's tried again.
+                Update your card to keep it after that.
+            </div>
+            <?php if (billing_portal_available(auth())): ?>
+                <form method="POST" action="<?= url('subscription/billing') ?>" style="margin: 0;">
+                    <?php csrf_field(); ?>
+                    <button type="submit" class="btn btn-primary" style="white-space: nowrap;">Update payment</button>
+                </form>
+            <?php endif; ?>
+        </div>
+    <?php endif; ?>
+
     <?php if (setting('payment_debug', '0') === '1' && isset($debugLogs)): ?>
         <div class="card" style="margin-bottom: 24px; border-left: 4px solid var(--accent);">
             <div class="card-header" style="cursor: pointer;"
@@ -111,6 +127,51 @@ if ($activeCampaign) {
         </div>
     <?php endif; ?>
 
+    <?php if (!empty($coupon) || !empty($couponsOffered)): ?>
+        <!-- A discount code, for every plan on this page -->
+        <div class="card" style="margin-bottom: 24px;">
+            <div class="card-body" style="padding: 14px 20px; display: flex; align-items: center; gap: 12px; flex-wrap: wrap;">
+                <?php if (!empty($coupon)): ?>
+                    <i class="fas fa-tags" aria-hidden="true" style="color: var(--success);"></i>
+                    <div style="flex: 1 1 220px; min-width: 0; color: var(--text-2); font-size: 14px;">
+                        <strong style="color: var(--text);">Code <?= htmlspecialchars($coupon['code']) ?></strong>:
+                        <?= htmlspecialchars(Coupons::label($coupon, current_currency_code())) ?>. The prices below include it.
+                    </div>
+                    <form method="POST" action="<?= url('subscription/coupon') ?>" style="margin: 0;">
+                        <?php csrf_field(); ?>
+                        <input type="hidden" name="remove" value="1">
+                        <button type="submit" class="btn btn-ghost" style="border: 1px solid var(--input-border);">Remove</button>
+                    </form>
+                <?php else: ?>
+                    <form method="POST" action="<?= url('subscription/coupon') ?>" style="margin: 0; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; flex: 1;">
+                        <?php csrf_field(); ?>
+                        <label for="f-coupon" style="font-weight: 700; font-size: 14px; color: var(--text);">Have a discount code?</label>
+                        <div style="display: flex; gap: 10px; flex: 1 1 240px; max-width: 360px; min-width: 0;">
+                            <input id="f-coupon" type="text" name="code" class="form-input" maxlength="40" required autocomplete="off"
+                                spellcheck="false" autocapitalize="characters" style="flex: 1; min-width: 0; text-transform: uppercase;">
+                            <button type="submit" class="btn btn-ghost" style="border: 1px solid var(--input-border); flex: none;">Apply</button>
+                        </div>
+                    </form>
+                <?php endif; ?>
+            </div>
+        </div>
+    <?php endif; ?>
+
+    <?php if (!empty($trialOpen) && setting('pricing_model', 'flexible') !== 'fixed' && $trialDays > 0): ?>
+        <div class="card" style="margin-bottom: 24px; border: 1px solid var(--accent-border); background: var(--accent-soft);">
+            <div class="card-body" style="padding: 20px 24px; display: flex; align-items: center; gap: 16px; flex-wrap: wrap;">
+                <div style="flex: 1 1 240px; min-width: 0;">
+                    <div style="font-weight: 800; font-size: 16px; color: var(--text);">Try it free for <?= (int) $trialDays ?> days</div>
+                    <div style="font-size: 13px; color: var(--text-2); margin-top: 2px;">Full access, and no card needed. Pay only if you stay.</div>
+                </div>
+                <form method="POST" action="<?= url('subscription/trial') ?>" style="margin: 0;">
+                    <?php csrf_field(); ?>
+                    <button type="submit" class="btn btn-primary">Start my free trial</button>
+                </form>
+            </div>
+        </div>
+    <?php endif; ?>
+
     <!-- Premium Subscription Status Card (also hosts the flexible pricing form for new/expired users) -->
     <?php if (($expiresAt && strtotime($expiresAt) > time()) || setting('pricing_model', 'flexible') !== 'fixed'): ?>
         <div class="card"
@@ -125,7 +186,7 @@ if ($activeCampaign) {
                     $planDisplayName = ($currentPlanName && setting('pricing_model', 'flexible') === 'fixed') ? $currentPlanName : 'Pro membership';
                     ?>
                     <div style="display: flex; align-items: center; gap: 8px; margin-bottom: 8px;">
-                        <div class="badge badge-accent">Active subscription</div>
+                        <div class="badge badge-accent"><?= !empty($inTrial) ? 'Free trial' : 'Active subscription' ?></div>
                         <div style="font-size: 13px; font-weight: 700; color: var(--success);">
                             <i class="fas fa-clock" style="margin-right: 4px;"></i> <?= $daysLeft ?> days left
                         </div>
@@ -133,8 +194,12 @@ if ($activeCampaign) {
                     <h2 class="card-title" style="font-size: 28px; margin: 0; color: var(--accent-ink);">
                         <?= htmlspecialchars($planDisplayName) ?>
                     </h2>
-                    <p style="color: var(--text-2); margin-top: 8px;">Your premium access is valid until <strong
-                            style="color: var(--text);"><?= local_date($expiresAt, 'M d, Y') ?></strong>.</p>
+                    <p style="color: var(--text-2); margin-top: 8px;">
+                        <?php if (!empty($inTrial)): ?>Your free trial ends on
+                        <?php elseif (!empty($paymentFailed)): ?>While the payment is tried again, your access continues until
+                        <?php elseif (!empty($renews)): ?>Your plan renews by itself on
+                        <?php else: ?>Your premium access is valid until<?php endif; ?>
+                        <strong style="color: var(--text);"><?= local_date($expiresAt, 'M d, Y') ?></strong>.</p>
                 </div>
             </div>
             <?php endif; ?>
@@ -239,6 +304,11 @@ if ($activeCampaign) {
                                         <span id="discount-pct">0</span>% off
                                     </span>
                                 </div>
+                                <?php if (!empty($coupon) && Coupons::problem($coupon, 'plan', 0, global_currency()['code']) === null): ?>
+                                    <div id="coupon-line" style="font-size: 13px; color: var(--text-2); margin-top: 4px;">
+                                        With the code <strong style="color: var(--text);"><?= htmlspecialchars($coupon['code']) ?></strong>: <span id="coupon-off"></span> off
+                                    </div>
+                                <?php endif; ?>
                             </div>
                             <div>
                                 <?php require __DIR__ . '/_gateways.php'; ?>
@@ -307,6 +377,10 @@ if ($activeCampaign) {
                         // If they are active but we don't have a plan record (e.g. manual promo), let them pick any plan.
                         // We allow switching now, but we'll show a modal if they do.
                         $isLocked = false;
+                        // With a free trial on offer, the trial is the first choice and paying the second
+                        $trialHere = !empty($trialOpen) && (int) ($plan['trial_days'] ?? 0) > 0;
+                        $payClass = $trialHere ? 'btn btn-ghost' : 'btn btn-primary';
+                        $payLook = $trialHere ? 'border: 1px solid var(--input-border);' : 'box-shadow: 0 4px 12px var(--accent-soft);';
                         ?>
                         <div class="card"
                             style="padding: 24px; display: flex; flex-direction: column; transition: transform 0.2s, box-shadow 0.2s; border: 1px solid var(--border); box-shadow: 0 4px 6px rgba(0,0,0,0.02); <?= $isLocked ? 'opacity: 0.7;' : '' ?>"
@@ -337,7 +411,14 @@ if ($activeCampaign) {
                                         <i class="fab fa-stripe"></i> Auto-renewing · billed via Stripe<?= $campaignPromo ? ' · campaign discount applied at checkout' : '' ?>
                                     </div>
                                 <?php else: ?>
-                                <?php $offer = plan_offer($plan); // in the visitor's currency, as checkout charges it ?>
+                                <?php $offer = plan_offer($plan); // in the visitor's currency, as checkout charges it
+                                // ...and the discount code applied on this page, when it's for this plan
+                                $codeOff = !empty($coupon) && Coupons::problem($coupon, 'plan', (int) $plan['id'], current_currency_code()) === null
+                                    ? Coupons::discount($coupon, (float) $offer['price'], current_currency_code()) : 0.0;
+                                if ($codeOff > 0) {
+                                    $offer['was'] = $offer['was'] ?? $offer['price'];
+                                    $offer['price'] = round($offer['price'] - $codeOff, currency_decimals(current_currency_code()));
+                                } ?>
                                 <?php if ($offer['was'] !== null): ?>
                                     <div
                                         style="font-size: 14px; color: var(--text-3); text-decoration: line-through; margin-bottom: 2px;">
@@ -354,6 +435,16 @@ if ($activeCampaign) {
                                         SALE <?= htmlspecialchars($offer['sale']) ?> OFF
                                     </div>
                                 <?php endif; ?>
+                                <?php if ($codeOff > 0): ?>
+                                    <div style="font-size: 12px; color: var(--success); font-weight: 700; margin-top: 4px;">
+                                        <i class="fas fa-tags" aria-hidden="true" style="margin-right: 4px;"></i> With the code <?= htmlspecialchars($coupon['code']) ?>
+                                    </div>
+                                <?php endif; ?>
+                                <?php endif; ?>
+                                <?php if (!empty($trialOpen) && (int) ($plan['trial_days'] ?? 0) > 0): ?>
+                                    <div style="font-size: 12px; color: var(--accent-ink); font-weight: 700; margin-top: 6px;">
+                                        <i class="fas fa-gift" aria-hidden="true" style="margin-right: 4px;"></i> Free for the first <?= (int) $plan['trial_days'] ?> days
+                                    </div>
                                 <?php endif; ?>
                             </div>
                             <div style="flex: 1;">
@@ -368,20 +459,41 @@ if ($activeCampaign) {
                                 <?php endforeach; ?>
                             </div>
 
+                            <?php if (!empty($trialOpen) && (int) ($plan['trial_days'] ?? 0) > 0): ?>
+                                <form action="<?= url('subscription/trial') ?>" method="POST" style="margin-top: 24px;">
+                                    <?php csrf_field(); ?>
+                                    <input type="hidden" name="plan_id" value="<?= (int) $plan['id'] ?>">
+                                    <button type="submit" class="btn btn-primary"
+                                        style="width: 100%; justify-content: center; padding: 12px; font-weight: 700;">
+                                        Start a <?= (int) $plan['trial_days'] ?>-day free trial
+                                    </button>
+                                    <div style="font-size: 12px; color: var(--text-2); text-align: center; margin-top: 6px;">No card needed. Or pay now:</div>
+                                </form>
+                            <?php endif; ?>
                             <?php if (!empty($plan['payment_link_url'])): ?>
                                 <?php
                                 $__pl = $plan['payment_link_url'];
                                 $__sep = (strpos($__pl, '?') !== false) ? '&' : '?';
                                 $__payUrl = $__pl . $__sep . 'prefilled_email=' . urlencode(auth()['email'] ?? '')
                                     . '&client_reference_id=' . urlencode((auth()['id'] ?? '') . ':' . $plan['id']);
-                                if (isCampaignActive() && !empty($plan['stripe_promo_code'])) {
+                                // A discount code also made in Stripe goes into Stripe's checkout; else the campaign's
+                                $__linkCode = !empty($coupon) && (int) $coupon['on_stripe_links'] === 1 && Coupons::problem($coupon, 'plan', (int) $plan['id']) === null
+                                    ? $coupon['code'] : null;
+                                if ($__linkCode !== null) {
+                                    $__payUrl .= '&prefilled_promo_code=' . urlencode($__linkCode);
+                                } elseif (isCampaignActive() && !empty($plan['stripe_promo_code'])) {
                                     $__payUrl .= '&prefilled_promo_code=' . urlencode($plan['stripe_promo_code']);
                                 }
                                 ?>
+                                <?php if ($__linkCode !== null): ?>
+                                    <div style="font-size: 12px; color: var(--success); font-weight: 700; margin-top: 16px;">
+                                        <i class="fas fa-tags" aria-hidden="true" style="margin-right: 4px;"></i> The code <?= htmlspecialchars($__linkCode) ?> is filled in at Stripe's checkout
+                                    </div>
+                                <?php endif; ?>
                                 <a href="<?= htmlspecialchars($__payUrl) ?>" target="_blank" rel="noopener"
-                                    class="btn btn-primary"
-                                    style="margin-top: 24px; width: 100%; justify-content: center; padding: 12px; font-weight: 700; box-shadow: 0 4px 12px var(--accent-soft);">
-                                    <i class="fab fa-stripe" style="margin-right: 6px;"></i> <?= $isCurrentPlan ? 'Manage or renew' : 'Subscribe' ?>
+                                    class="<?= $payClass ?>"
+                                    style="margin-top: <?= $trialHere ? '12px' : '24px' ?>; width: 100%; justify-content: center; padding: 12px; font-weight: 700; <?= $payLook ?>">
+                                    <i class="fab fa-stripe" style="margin-right: 6px;"></i> <?= $isCurrentPlan && empty($inTrial) ? 'Manage or renew' : 'Subscribe' ?>
                                 </a>
                             <?php else: ?>
                             <form action="<?= url('subscription/checkout') ?>" method="POST" style="margin-top: 24px;">
@@ -401,10 +513,15 @@ if ($activeCampaign) {
                                 <?php else: ?>
                                     <?php require __DIR__ . '/_gateways.php'; ?>
 
-                                    <button type="submit" class="btn btn-primary"
-                                        style="width: 100%; justify-content: center; padding: 12px; font-weight: 700; box-shadow: 0 4px 12px var(--accent-soft);">
-                                        <?= $isCurrentPlan ? 'Extend plan' : 'Switch to this plan' ?>
+                                    <button type="submit" class="<?= $payClass ?>"
+                                        style="width: 100%; justify-content: center; padding: 12px; font-weight: 700; <?= $payLook ?>">
+                                        <?= $isCurrentPlan ? (!empty($inTrial) ? 'Keep it after the trial' : 'Extend plan') : ($isUserActive ? 'Switch to this plan' : 'Choose this plan') ?>
                                     </button>
+                                    <?php if (!empty($inTrial)): ?>
+                                        <div style="font-size: 12px; color: var(--text-2); text-align: center; margin-top: 8px;">
+                                            <?= $isCurrentPlan ? "Your paid time starts when the trial ends." : 'Your free trial ends, and this plan starts now.' ?>
+                                        </div>
+                                    <?php endif; ?>
                                 <?php endif; ?>
                             </form>
                             <?php endif; ?>
@@ -456,14 +573,18 @@ if ($activeCampaign) {
                                         <?= htmlspecialchars($tx['order_number']) ?>
                                     </td>
                                     <td><span style="font-weight: 600;"><?= htmlspecialchars($tx['plan_name']) ?></span></td>
-                                    <td><?= format_currency($tx['amount']) ?></td>
+                                    <td><?= format_currency($tx['amount'], ($tx['currency_code'] ?? '') ?: global_currency()['code']) ?>
+                                        <?php if (!empty($tx['coupon_code'])): ?>
+                                            <div style="font-size: 11px; color: var(--text-2);">Code <?= htmlspecialchars($tx['coupon_code']) ?></div>
+                                        <?php endif; ?>
+                                    </td>
                                     <td>
                                         <div style="display:flex; flex-direction:column; gap:2px;">
                                             <span
-                                                class="badge <?= $tx['status'] === 'paid' ? 'badge-accent' : ($tx['status'] === 'pending' ? 'badge-gray' : 'badge-danger') ?>">
-                                                <?= ucfirst(htmlspecialchars($tx['status'])) ?>
+                                                class="badge <?= $tx['status'] === 'paid' ? 'badge-accent' : (in_array($tx['status'], ['pending', 'trial'], true) ? 'badge-gray' : 'badge-danger') ?>">
+                                                <?= $tx['status'] === 'trial' ? 'Free trial' : ucfirst(htmlspecialchars($tx['status'])) ?>
                                             </span>
-                                            <?php if (!empty($tx['status_description'])): ?>
+                                            <?php if (!empty($tx['status_description']) && !($tx['status'] === 'trial' && $tx['status_description'] === 'Free trial')): ?>
                                                 <span
                                                     style="font-size: 10px; color: var(--text-3);"><?= htmlspecialchars($tx['status_description']) ?></span>
                                             <?php endif; ?>
@@ -927,6 +1048,11 @@ if ($activeCampaign) {
             setTimeout(() => dayDisp.style.transform = 'scale(1)', 200);
         }
     }
+    <?php $flexCode = !empty($coupon) && Coupons::problem($coupon, 'plan', 0, global_currency()['code']) === null ? $coupon : null; ?>
+    const couponConfig = <?= json_encode($flexCode ? [
+        'percent' => $flexCode['kind'] === 'fixed' ? 0 : (float) $flexCode['percent'],
+        'amount' => $flexCode['kind'] === 'fixed' ? (float) Coupons::amountIn($flexCode, global_currency()['code']) : 0,
+    ] : null) ?>;
     const discountConfig = {
         enabled: <?= $enabled ? 'true' : 'false' ?>,
         dailyPrice: <?= (float) setting('daily_price', '1.00') ?>,
@@ -965,12 +1091,25 @@ if ($activeCampaign) {
 
         if (appliedDiscount > 0) {
             amount = originalAmount * (1 - (appliedDiscount / 100));
+        }
+        // The discount code, after the discount for the length (as checkout takes it off)
+        const unit = Math.pow(10, decimals);
+        amount = Math.round(amount * unit) / unit;
+        let codeOff = 0;
+        if (couponConfig) {
+            codeOff = couponConfig.percent > 0 ? Math.round(amount * couponConfig.percent / 100 * unit) / unit : Math.min(couponConfig.amount, amount);
+            amount = Math.max(0, Math.round((amount - codeOff) * unit) / unit);
+            const off = document.getElementById('coupon-off');
+            if (off) off.innerText = position === 'postfix' ? money(codeOff) + ' ' + symbol : symbol + (/\p{L}$/u.test(symbol) ? ' ' : '') + money(codeOff);
+        }
+
+        if (appliedDiscount > 0 || codeOff > 0) {
 
             const formattedOrig = position === 'postfix' ? money(originalAmount) + ' ' + symbol : symbol + (/\p{L}$/u.test(symbol) ? ' ' : '') + money(originalAmount);
             document.getElementById('original-price-display').innerText = formattedOrig;
             document.getElementById('original-price-display').style.display = 'inline-block';
 
-            document.getElementById('discount-badge').style.display = 'inline-block';
+            document.getElementById('discount-badge').style.display = appliedDiscount > 0 ? 'inline-block' : 'none';
             document.getElementById('discount-pct').innerText = appliedDiscount;
         } else {
             document.getElementById('original-price-display').style.display = 'none';
@@ -1061,6 +1200,7 @@ if ($activeCampaign) {
     let pendingPlanForm = null;
     const isUserActive = <?= ($expiresAt && strtotime($expiresAt) > time()) ? 'true' : 'false' ?>;
     const currentPlanId = <?= json_encode($currentPlanId) ?>;
+    const onTrial = <?= !empty($inTrial) ? 'true' : 'false' ?>; // nothing paid: switching just ends the trial
 
     function closePlanModal() {
         document.getElementById('plan-change-modal').style.display = 'none';
@@ -1098,7 +1238,13 @@ if ($activeCampaign) {
             if (isUserActive && planIdInput) {
                 const selectedPlanId = planIdInput.value;
                 // Switch if it's a different plan, OR if we are active but don't have a plan_id record yet
-                if (!currentPlanId || selectedPlanId != currentPlanId) {
+                if ((!currentPlanId || selectedPlanId != currentPlanId) && onTrial) {
+                    const input = document.createElement('input');
+                    input.type = 'hidden';
+                    input.name = 'agree_to_overwrite';
+                    input.value = '1';
+                    form.appendChild(input);
+                } else if (!currentPlanId || selectedPlanId != currentPlanId) {
                     e.preventDefault();
                     pendingPlanForm = form;
                     document.getElementById('plan-change-modal').style.display = 'flex';

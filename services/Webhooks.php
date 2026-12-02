@@ -14,8 +14,11 @@ final class Webhooks
         'user.deleted' => 'A member deleted their account, or an admin deleted it',
         'payment.succeeded' => 'A plan was paid for (a first payment or a renewal)',
         'payment.refunded' => 'A plan payment was refunded or disputed, and its access taken back',
+        'payment.failed' => 'A Stripe renewal failed; the member keeps access through the grace period while Stripe tries again',
+        'trial.started' => 'A member started a free trial',
         'subscription.expired' => "A user's plan ran out",
         'order.paid' => 'A store order was paid',
+        'order.refunded' => 'A store order paid with Stripe was refunded or disputed',
         'ticket.created' => 'A support ticket was opened',
     ];
     private const RETRY_AFTER = [60, 300, 1800, 7200, 43200];   // seconds, after each failed try
@@ -161,6 +164,9 @@ final class Webhooks
             'plan_id' => !empty($u['plan_id']) ? (int) $u['plan_id'] : null,
             'access_until' => !empty($u['expires_at']) ? gmdate('c', strtotime($u['expires_at'])) : null,
             'active' => !empty($u['expires_at']) && strtotime($u['expires_at']) > time(),
+            'renews' => (int) ($u['auto_renew'] ?? 0) === 1,
+            'payment_failed' => !empty($u['payment_failed_at']),
+            'trial_used' => !empty($u['trial_used_at']),
             'currency' => $u['currency_code'] ?? null,
             'timezone' => user_timezone($u),
             'created_at' => !empty($u['created_at']) ? gmdate('c', strtotime($u['created_at'])) : null,

@@ -847,7 +847,7 @@ if (file_exists($fullFavPath)) {
             <div class="logo-area" style="display: flex; justify-content: space-between; align-items: flex-start;">
                 <div>
                     <div class="logo-text"><?= htmlspecialchars((string) setting('app_name', 'LaunchX')) ?></div>
-                    <div style="font-size: 12px; color: var(--text-light); font-weight: 500;">v1.0.0 documentation</div>
+                    <div style="font-size: 12px; color: var(--text-light); font-weight: 500;">v<?= htmlspecialchars(defined('LAUNCHX_VERSION') ? LAUNCHX_VERSION : '') ?> documentation</div>
                 </div>
                 <button type="button" id="themeToggleBtn" class="theme-btn" onclick="toggleTheme()" aria-label="Dark mode" aria-pressed="false">
                     <i class="fas fa-moon" aria-hidden="true"></i>
@@ -885,6 +885,9 @@ if (file_exists($fullFavPath)) {
                     <div class="nav-title">Admin reference</div>
                     <a href="#settings" class="nav-link">Admin settings</a>
                     <a href="#billing" class="nav-link">Billing and plans</a>
+                    <a href="#discount-codes" class="nav-link">Discount codes</a>
+                    <a href="#free-trials" class="nav-link">Free trials</a>
+                    <a href="#failed-renewals" class="nav-link">Failed renewals</a>
                     <a href="#emails" class="nav-link">Email templates</a>
                 </div>
 
@@ -1605,9 +1608,11 @@ curl -I https://yoursite.com/config.php    # MUST be 403/404, never 200</pre>
                                 <code>sk_live_</code> keys.<br>
                                 4. Under <strong>Developers > Webhooks</strong>, add an endpoint with the
                                 <strong>Webhook endpoint URL</strong> shown on this card, for the events
-                                <code>checkout.session.completed</code> and <code>invoice.paid</code> (add
-                                <code>charge.refunded</code> and <code>charge.dispute.created</code> to take access back
-                                after a full refund or a dispute). Copy its signing secret (<code>whsec_</code>) into the
+                                <code>checkout.session.completed</code> and <code>invoice.paid</code>. For subscriptions,
+                                add <code>invoice.payment_failed</code>, <code>customer.subscription.updated</code> and
+                                <code>customer.subscription.deleted</code> (the grace period, and cancelling in Stripe's
+                                billing page). Add <code>charge.refunded</code> and <code>charge.dispute.created</code> to
+                                take access back after a full refund or a dispute. Copy its signing secret (<code>whsec_</code>) into the
                                 webhook secret field.
                             </p>
                             <p style="margin-top: 10px;"><strong>Test mode:</strong><br>
@@ -1831,6 +1836,9 @@ curl -I https://yoursite.com/config.php    # MUST be 403/404, never 200</pre>
                             a Stripe Payment Link, the plan's button sends buyers to Stripe, which charges them again
                             each period. Each paid renewal adds the plan's days.</li>
 
+                        <li style="margin-bottom: 12px;"><strong>Free trial (days):</strong> optional. New members can
+                            try the plan for this many days with no card (see <a href="#free-trials">Free trials</a>).</li>
+
                         <li><strong>Active:</strong> turning a plan off hides it from new buyers at once. Members on that
                             plan keep their access until it ends.</li>
                     </ul>
@@ -1894,6 +1902,69 @@ curl -I https://yoursite.com/config.php    # MUST be 403/404, never 200</pre>
                         </p>
                     </div>
                 </div>
+                <p>During a free trial there's no warning: nothing was paid, so the new plan simply replaces the
+                    trial.</p>
+            </section>
+
+            <section id="discount-codes">
+                <h2>Discount codes</h2>
+                <p>Make codes under <strong>Admin &gt; Insights &gt; Discount codes</strong>. Members type them on their
+                    plan page, and store buyers at checkout. The discount comes off the price before it goes to the
+                    payment method, so codes work with Stripe, Bayarcash and every method you add.</p>
+                <ul style="margin-top: 10px; margin-bottom: 20px;">
+                    <li style="margin-bottom: 12px;"><strong>What it takes off:</strong> a percentage, or an amount in
+                        each currency. A code works only in the currencies it has an amount for.</li>
+                    <li style="margin-bottom: 12px;"><strong>Where it works:</strong> plans, the store, or both, and only
+                        the plans or products you tick, if any.</li>
+                    <li style="margin-bottom: 12px;"><strong>When and how often:</strong> a start and an end in your time
+                        zone, uses in all, uses per person, and "first purchase only".</li>
+                    <li style="margin-bottom: 12px;"><strong>Links:</strong> <code>/subscription?code=SAVE20</code> puts
+                        the code on a member's plan page, and <code>?code=SAVE20</code> on any store product or page
+                        fills it in at checkout. A code's page shows both.</li>
+                    <li style="margin-bottom: 12px;"><strong>Free orders:</strong> a code that takes off the whole price
+                        completes the order at once, with no payment page.</li>
+                    <li><strong>Counting:</strong> a use counts once the order is paid, and is given back when Stripe
+                        refunds it. Deleting a code leaves it on the orders that used it.</li>
+                </ul>
+                <div class="info-box" style="margin-bottom: 30px;">
+                    <strong>Plans sold with a Stripe payment link:</strong>
+                    <p style="margin-top: 5px;">Stripe takes those payments, so the code has to exist in Stripe too.
+                        Make a promotion code with the same name in Stripe, turn on <em>Allow promotion codes</em> on the
+                        payment link, and tick <strong>Also on Stripe subscription links</strong> on the code. LaunchX
+                        fills it in at Stripe's checkout.</p>
+                </div>
+            </section>
+
+            <section id="free-trials">
+                <h2>Free trials</h2>
+                <p>Give a plan a number of <strong>Free trial (days)</strong> on its page, or, with pay as you go, set
+                    <strong>Free trial for pay as you go (days)</strong> in Settings &gt; Pricing.</p>
+                <ul style="margin-top: 10px; margin-bottom: 20px;">
+                    <li style="margin-bottom: 12px;">New members start it from the plan page, with no card.</li>
+                    <li style="margin-bottom: 12px;">Once per member, after their email is verified, and not for anyone
+                        who has paid before.</li>
+                    <li style="margin-bottom: 12px;">About 3 days before it ends, they get the "Trial ending" email.</li>
+                    <li>Paying for the same plan during the trial adds its days after the trial's. Choosing another plan
+                        ends the trial and starts that plan at once.</li>
+                </ul>
+            </section>
+
+            <section id="failed-renewals">
+                <h2>Failed renewals</h2>
+                <p>When Stripe can't charge a subscription's renewal, it tries again over the next days. Meanwhile:</p>
+                <ul style="margin-top: 10px; margin-bottom: 20px;">
+                    <li style="margin-bottom: 12px;"><strong>Access continues</strong> for the grace period: 7 days by
+                        default, set in Settings &gt; Pricing (0 turns it off).</li>
+                    <li style="margin-bottom: 12px;"><strong>The member is emailed once</strong> how to pay, with Stripe's
+                        invoice link, and their plan page shows an <strong>Update payment</strong> button. A few days
+                        before the grace period ends, they get a reminder.</li>
+                    <li style="margin-bottom: 12px;"><strong>Paid on a later try:</strong> the new period counts from the
+                        day their paid access ended, so the grace days aren't given twice.</li>
+                    <li><strong>Stripe gives up:</strong> when the subscription ends, the grace period ends with it.</li>
+                </ul>
+                <p>Every failed try is in the activity log and sends the <code>payment.failed</code> webhook. When a
+                    member cancels or resumes in Stripe's billing page, their plan page says whether it renews by
+                    itself. Members whose plan renews by itself don't get "plan ends soon" emails.</p>
             </section>
 
             <section id="emails">
@@ -1918,6 +1989,12 @@ curl -I https://yoursite.com/config.php    # MUST be 403/404, never 200</pre>
                             before</strong> a member's plan ends, with a link to the plan page so they can renew.</li>
                     <li style="margin-bottom: 12px;"><strong>Plan expired:</strong> sent by the scheduled job after a
                         plan has ended, with a link to choose a new plan.</li>
+                    <li style="margin-bottom: 12px;"><strong>Trial ending:</strong> sent about 3 days before a free trial
+                        ends, with a link to choose a plan.</li>
+                    <li style="margin-bottom: 12px;"><strong>Payment failed:</strong> sent once when Stripe can't charge a
+                        renewal, with the date access lasts until and a link to pay.</li>
+                    <li style="margin-bottom: 12px;"><strong>Payment retry reminder:</strong> sent a few days before the
+                        grace period after a failed renewal ends.</li>
                     <li style="margin-bottom: 12px;"><strong>Order confirmation:</strong> sent to a store buyer after
                         payment, with what they bought (a download link or a licence key, for example).</li>
                 </ul>

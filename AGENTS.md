@@ -29,6 +29,9 @@ Notes for anyone changing this code, people and coding agents alike. The rules i
 - `rate_limit_hit($key, $max, $seconds)`: true while still within the limit.
 - `store_uploaded_image(...)`: checks an upload by its contents and saves it under a name you choose, in `public/uploads/`. Never save uploads in `public/assets/`, which holds files that ship with the app.
 - `Webhooks::event($type, $data)` sends a webhook; add new event types to `Webhooks::EVENTS`.
+- Discount codes: [services/Coupons.php](services/Coupons.php). `Coupons::find($code)`, `Coupons::problem($coupon, 'plan'|'store', $itemId, $currency, $userId, $email)` (why it can't be used, or `null`), `Coupons::discount($coupon, $amount, $currency)`, then `Coupons::redeem(...)` once the order is paid and `Coupons::release($kind, $orderNumber)` on a refund. Take the discount off the amount before it goes to any payment method, and check the code again at checkout, never only when it's typed.
+- Free trials: `trial_days_for($plan)` and `trial_available($user)`. A trial is a `subscriptions` row with status `trial` and amount 0; code that asks "has this member paid?" must look for `paid`, not just any row.
+- Stripe renewals: `users.auto_renew`, `payment_failed_at` and `grace_from` (the paid-through date while in a grace period). Access is still just `expires_at`: the grace period extends it, so no access check needs to know about it.
 - `admin_log($action, [$type, $id, $label], $detail)`: every change an admin makes goes in the activity log. For edits, `admin_log_changes($before, $after)` gives the old and new values and leaves out secrets. Add a label for a new action in `admin_log_label()`.
 - `csv_download($filename, $header, $rows)` for any CSV: UTF-8 for Excel, and cells that start like a formula kept as text.
 - `local_date($value, $format)` for every date or time shown on a page: it uses the member's time zone. `iso_date()` for `<time datetime>` and files.
@@ -42,4 +45,4 @@ Notes for anyone changing this code, people and coding agents alike. The rules i
 - Pages must not scroll sideways on a 390 px phone.
 
 ## Tests
-End-to-end tests in [tests/run.php](tests/run.php) drive a running copy of the app like a browser. How to run them: [tests/README.md](tests/README.md). Run the groups your change touches (`auth`, `sso`, `payments`, `mail`, `admin`, `api`), and `php -l` every changed file.
+End-to-end tests in [tests/run.php](tests/run.php) drive a running copy of the app like a browser. How to run them: [tests/README.md](tests/README.md). Run the groups your change touches (`auth`, `sso`, `payments`, `mail`, `admin`, `api`, `billing`), and `php -l` every changed file.

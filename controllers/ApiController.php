@@ -434,6 +434,7 @@ final class ApiController
             'days' => (int) $s['duration_days'],
             'status' => $s['status'],
             'gateway' => $s['gateway'] ?? null,
+            'discount' => !empty($s['coupon_code']) ? ['code' => $s['coupon_code'], 'amount' => self::money($s['discount_amount'] ?? 0, $s['currency_code'])] : null,
             'access_until' => self::time($s['expires_at'] ?? null),
             'created_at' => self::time($s['created_at']),
         ];
@@ -454,6 +455,7 @@ final class ApiController
                 ? array_map(fn($i) => ['name' => $i['name'] ?? '', 'quantity' => (int) ($i['qty'] ?? $i['quantity'] ?? 1)], $items)
                 : [['name' => $o['product_name'], 'quantity' => 1]],
             'total' => self::money($o['total'], $o['currency_code']),
+            'discount' => !empty($o['coupon_code']) ? ['code' => $o['coupon_code'], 'amount' => self::money($o['discount_amount'] ?? 0, $o['currency_code'])] : null,
             'gateway' => $o['gateway'],
             'created_at' => self::time($o['created_at']),
         ];
