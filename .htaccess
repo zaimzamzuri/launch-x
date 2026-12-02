@@ -1,0 +1,12 @@
+# Deny ALL web access to the application root. This app is served ONLY from
+# public/ (front controller: public/index.php). Point the Document Root at
+# .../public, NEVER at this folder. public/.htaccess re-grants access.
+
+<IfModule mod_authz_core.c>
+    Require all denied
+</IfModule>
+<IfModule !mod_authz_core.c>
+    Order allow,deny
+    Deny from all
+</IfModule>
+Options -Indexes

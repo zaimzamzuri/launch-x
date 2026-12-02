@@ -1,0 +1,12 @@
+Require all granted
+
+RewriteEngine On
+
+# Pass the Authorization header on to PHP (API keys): some setups drop it
+<IfModule mod_setenvif.c>
+    SetEnvIf Authorization "(.+)" HTTP_AUTHORIZATION=$1
+</IfModule>
+
+RewriteCond %{REQUEST_FILENAME} !-f
+RewriteCond %{REQUEST_FILENAME} !-d
+RewriteRule ^(.*)$ index.php/$1 [L,QSA]

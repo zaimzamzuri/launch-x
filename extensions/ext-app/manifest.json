@@ -1,0 +1,20 @@
+{
+  "manifest_version": 3,
+  "name": "App",
+  "version": "1.0.0",
+  "description": "Sign in with your account to access the extension.",
+  "permissions": ["storage", "sidePanel"],
+  "host_permissions": [],
+  "action": {
+    "default_title": "Open extension"
+  },
+  "side_panel": {
+    "default_path": "sidebar.html"
+  },
+  "background": {
+    "service_worker": "background.js"
+  },
+  "icons": {
+    "128": "icon.png"
+  }
+}

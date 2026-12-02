@@ -1,0 +1,341 @@
+# LaunchX API
+
+A JSON API for your own apps, scripts and integrations, and webhooks that tell them when something happens. It needs nothing extra: it's part of LaunchX, in plain PHP like the rest.
+
+- [Turning it on](#turning-it-on)
+- [Keys and what they may do](#keys-and-what-they-may-do)
+- [Requests and answers](#requests-and-answers)
+- [Endpoints](#endpoints): [public](#public) · [your own data](#your-own-data) · [admin](#admin)
+- [Webhooks](#webhooks)
+- [Examples](#examples)
+
+## Turning it on
+
+**Admin › Developer**: turn the API on and set how many requests a key may make a minute (120 by default). Off, every API address answers `404` and keys can't be made.
+
+Then each user makes keys on their **profile page**, under **API keys**. A key is shown once, when it's made: copy it then. LaunchX keeps only its SHA-256 hash, so a copy of the database can't be used to sign in. Admin › Developer lists every key there is, with when and from where it was last used, and can revoke any of them.
+
+The base address is your site's address plus `/api/v1`:
+
+```
+https://your-app.example/api/v1
+```
+
+## Keys and what they may do
+
+Send the key in the `Authorization` header (or `X-Api-Key`):
+
+```
+Authorization: Bearer lx_3f9a0c...
+```
+
+Each key has a scope, chosen when it's made:
+
+| Scope | May |
+|---|---|
+| `read` | Read the owner's own data: profile, plan, payments, orders, notifications, tickets |
+| `write` | The above, and change it: profile, mark notifications read, open and answer tickets |
+| `admin` | Everything, including every user, payment and order. Only admins can make these, and a key stops managing the moment its owner is no longer an admin (or, when the site requires two-step sign-in for admins, while its owner has it off) |
+
+A key can expire in 30, 90 or 365 days, or never. Never put a key in a web page or an app you hand out: anyone who has it can do what it may.
+
+## Requests and answers
+
+- Send bodies as JSON (`Content-Type: application/json`). Form-encoded bodies work too.
+- Every answer is JSON. A success is `{"data": ...}`; a list adds `"meta"`.
+- Times are ISO 8601 in UTC, such as `2026-12-03T09:30:00+00:00`.
+- Money is `{"amount": 19.0, "currency": "USD", "formatted": "$19.00"}`, with as many decimals as the currency has (none for JPY, three for KWD).
+- IDs are numbers. Store orders are known by their order number.
+
+### Errors
+
+```json
+{"error": {"code": "invalid", "message": "Some fields need fixing.", "fields": {"phone": "Not a phone number..."}}}
+```
+
+| Status | `code` | Means |
+|---|---|---|
+| 400 | `bad_json` | The body isn't valid JSON |
+| 401 | `no_key`, `bad_key`, `key_expired` | No key, a key that doesn't exist (or was revoked), or an expired one |
+| 403 | `scope` | The key's scope doesn't allow this |
+| 404 | `not_found`, `api_off` | No such address or record, or the API is turned off |
+| 405 | `method_not_allowed` | The address exists but takes another method (see the `Allow` header) |
+| 409 | `own_account` | An admin key can't delete its own owner |
+| 422 | `invalid` | Fields need fixing: `fields` says which and why |
+| 429 | `rate_limited` | Too many requests this minute: wait `Retry-After` seconds |
+| 500 | `server_error` | Something broke on the server; it's in Admin › System Errors |
+| 503 | `maintenance` | The site is in maintenance mode (admin keys still work) |
+
+### Lists
+
+Lists take `page` (from 1) and `per_page` (1 to 100, 25 by default), and answer:
+
+```json
+{"data": [ ... ], "meta": {"page": 1, "per_page": 25, "total": 112, "pages": 5}}
+```
+
+Most admin lists also take `since` (a date or time: only records from then on).
+
+### Rate limit
+
+Each key may make the number of requests set in Admin › Developer per minute (120 by default). Every answer says where it stands:
+
+```
+X-RateLimit-Limit: 120
+X-RateLimit-Remaining: 117
+X-RateLimit-Reset: 1764754260      (Unix time the minute ends)
+```
+
+### From a browser
+
+The API sends CORS headers that let any site call it, because it trusts the key, never a cookie. It sets no session cookie.
+
+## Endpoints
+
+### Public
+
+These need no key.
+
+#### `GET /api/v1`
+
+What this API is, and who the key belongs to when one is sent.
+
+```json
+{"data": {"name": "LaunchX", "api": "v1", "docs": "https://github.com/zaimzamzuri/launch-x/blob/main/docs/API.md",
+          "signed_in": {"id": 42, "scope": "read"}, "time": "2026-12-03T09:30:00+00:00"}}
+```
+
+#### `GET /api/v1/plans`
+
+The plans on sale, with their price now (after a discount or a running campaign). `?currency=EUR` for another enabled currency; by default the key owner's, or the site's.
+
+```json
+{"data": [{"id": 2, "name": "Pro", "days": 30,
+           "price": {"amount": 15.0, "currency": "USD", "formatted": "$15.00"},
+           "was": {"amount": 19.0, "currency": "USD", "formatted": "$19.00"},
+           "sale": "20%", "features": ["Unlimited projects", "Priority support"]}]}
+```
+
+### Your own data
+
+The key owner's. `read` scope unless marked `write`.
+
+#### `GET /api/v1/me`
+
+```json
+{"data": {"id": 42, "name": "Ana Silva", "email": "ana@example.com", "phone": "+351912345678", "role": "User",
+          "email_verified": true, "plan_id": 2, "access_until": "2027-01-02T09:30:00+00:00", "active": true,
+          "currency": "EUR", "created_at": "2026-11-20T14:02:11+00:00",
+          "subscription": {"active": true, "plan": {"id": 2, "name": "Pro"},
+                           "access_until": "2027-01-02T09:30:00+00:00", "days_left": 30}}}
+```
+
+#### `PATCH /api/v1/me` (write)
+
+Change `name` and `phone`. A phone in international form (`+14155550123`) always works; a national one is read for the site's country. `"phone": null` removes it. Answers with the profile, as `GET /me`.
+
+#### `GET /api/v1/me/subscription`
+
+`{"active", "plan", "access_until", "days_left"}`, as inside `/me`.
+
+#### `GET /api/v1/me/payments`
+
+The owner's plan payments, newest first (a list).
+
+```json
+{"id": 311, "order_number": "SUB-...", "user_id": 42, "plan": {"id": 2, "name": "Pro"},
+ "price": {"amount": 15.0, "currency": "USD", "formatted": "$15.00"}, "days": 30,
+ "status": "paid", "gateway": "stripe", "access_until": "2027-01-02T09:30:00+00:00", "created_at": "..."}
+```
+
+`status` is `pending`, `paid`, `failed`, `cancelled`, `refunded` or `disputed`.
+
+#### `GET /api/v1/me/orders`
+
+The owner's store orders (a list): `order_number`, `status`, `items` (`name`, `quantity`), `total`, `gateway`, `created_at`.
+
+#### `GET /api/v1/me/notifications`
+
+The notifications the owner sees in the app (a list): `id`, `title`, `body`, `url`, `read`, `created_at`. Reading them here doesn't mark them read.
+
+#### `POST /api/v1/me/notifications/read` (write)
+
+Marks them read: all of them, or only `{"ids": [12, 15]}`. Answers `{"marked": 2}`.
+
+#### `GET /api/v1/me/tickets`, `GET /api/v1/me/tickets/{id}`
+
+Support tickets. The list gives `id`, `subject`, `status` (`open`, `processing`, `closed`), the number of `replies` and `created_at`. One ticket adds its `message` and the `replies` (`from`: `user` or `support`, `message`, `created_at`).
+
+#### `POST /api/v1/me/tickets` (write)
+
+Opens a ticket: `{"subject": "...", "message": "..."}`. Answers `201` with the ticket.
+
+#### `POST /api/v1/me/tickets/{id}/replies` (write)
+
+Adds a reply: `{"message": "..."}`. A closed ticket opens again. Answers `201` with the ticket.
+
+### Admin
+
+An `admin` key, whose owner is an admin.
+
+#### `GET /api/v1/admin/stats`
+
+```json
+{"data": {"users": {"total": 1204, "new_last_30_days": 87, "with_access": 311},
+          "this_month": {"since": "2026-12-01T00:00:00+00:00",
+                         "plan_payments": [{"amount": 4650.0, "currency": "USD", "formatted": "$4,650.00"}],
+                         "store_orders": [{"amount": 120000.0, "currency": "JPY", "formatted": "¥120,000"}]},
+          "open_tickets": 4}}
+```
+
+Sums are per currency: amounts in different currencies are never added together.
+
+#### `GET /api/v1/admin/users`
+
+A list of users, as in `/me`. Filters: `search` (name, email or phone), `role` (`User`, `Admin`), `active` (`true`: with access now; `false`: without), `since`.
+
+#### `GET /api/v1/admin/users/{id}`
+
+One user, with `subscription`.
+
+#### `POST /api/v1/admin/users`
+
+Adds a user, already verified. `name` and `email` are required; `phone`, `role`, `plan_id`, `access_until`, `add_days` and `password` (8+ characters) are optional. Without a password, they set one with **Forgot password**. Answers `201`, and sends the `user.created` webhook.
+
+#### `PATCH /api/v1/admin/users/{id}`
+
+Changes any of: `name`, `email`, `phone`, `role`, `plan_id`, `access_until` (a time, or `null` to end access now) and `add_days` (adds days to the access left, or from now when there's none; negative takes days away).
+
+```bash
+curl -X PATCH https://your-app.example/api/v1/admin/users/42 \
+  -H "Authorization: Bearer $LAUNCHX_KEY" -H "Content-Type: application/json" \
+  -d '{"add_days": 30, "plan_id": 2}'
+```
+
+#### `DELETE /api/v1/admin/users/{id}`
+
+Deletes a user, as Admin › Users does: their payments, affiliate records, keys and tickets go too; store orders stay without the link to the account; a Stripe subscription still running is cancelled. A key can't delete its own owner (`409`). Sends the `user.deleted` webhook.
+
+#### `GET /api/v1/admin/payments`
+
+All plan payments (a list, as in `/me/payments`). Filters: `status`, `user_id`, `since`.
+
+#### `GET /api/v1/admin/orders`, `GET /api/v1/admin/orders/{order_number}`
+
+Store orders, with the buyer (`name`, `email`, `phone`), `user_id`, `subtotal`, `tax`, `shipping`, `fee`, `total`, `shipping_address`, `custom_fields`, `delivered`, `payment_id`. Filters: `status`, `email`, `since`.
+
+#### `GET /api/v1/admin/tickets`
+
+Every support ticket, with its messages. Filters: `status`, `since`.
+
+#### `POST /api/v1/admin/notifications`
+
+Sends an in-app notification: `title` and `body` are required, `url` optional, and `audience` is `all` (default), `pro` (users with access), `free` (without), or `user` with a `user_id`. Answers `201`.
+
+## Webhooks
+
+LaunchX POSTs an event to your address when something happens. Set it up in **Admin › Developer**: turn webhooks on, give the address, and pick the events.
+
+| Event | When | `data` |
+|---|---|---|
+| `user.created` | Someone signs up (`source`: `signup`, or the sign-in provider such as `google`), an admin adds a user (`admin`), or the API does (`api`) | The user |
+| `user.deleted` | A member deletes their own account (`source`: `self`), an admin deletes it (`admin`), or the API does (`api`) | The user, as it was |
+| `payment.succeeded` | A plan is paid for: a first payment or a renewal (`recurring`) | The payment, with `user` |
+| `payment.refunded` | A plan payment is refunded or disputed and its access taken back (`reason`: `refund` or `dispute`) | The payment, with `user` |
+| `subscription.expired` | A user's access runs out (checked by the cron job) | The user, with `plan_name` |
+| `order.paid` | A store order is paid | The order, as in `/admin/orders` |
+| `ticket.created` | A support ticket is opened | The ticket, with `email` and `name` |
+
+**Send a test event** on the Developer page sends a `ping`.
+
+### What's sent
+
+```
+POST /your/address
+Content-Type: application/json
+User-Agent: LaunchX-Webhooks/1
+X-LaunchX-Event: order.paid
+X-LaunchX-Delivery: evt_6f1d2c0b9a8e7f6d5c4b3a29
+X-LaunchX-Signature: t=1764754200,v1=5257a869e7ecebeda32affa62cdca3fa51cad7e77a0e56ff536d0ce8e108d8bd
+
+{"id": "evt_6f1d2c0b9a8e7f6d5c4b3a29", "type": "order.paid", "created": "2026-12-03T09:30:00+00:00", "data": {...}}
+```
+
+Answer with any `2xx` status within 10 seconds. Anything else, or no answer, is tried again by the cron job, no sooner than 1 minute, 5 minutes, 30 minutes, 2 hours and 12 hours later, then given up. So retries come as often as the cron job runs: hourly in the setup guide, or every few minutes if you schedule it that way. The Developer page shows the last 25 deliveries with the answers they got, and can send one again. An event can arrive more than once (after a timeout, say): use `id` to handle each only once.
+
+### Checking the signature
+
+The signature is an HMAC-SHA256, with the signing secret from the Developer page, of the time, a dot and the body exactly as received. Check it, and refuse an old time, so nobody else can post to your address:
+
+PHP:
+
+```php
+$body = file_get_contents('php://input');
+parse_str(str_replace(',', '&', $_SERVER['HTTP_X_LAUNCHX_SIGNATURE'] ?? ''), $sig);
+$ok = isset($sig['t'], $sig['v1'])
+    && abs(time() - (int) $sig['t']) < 300
+    && hash_equals(hash_hmac('sha256', $sig['t'] . '.' . $body, getenv('LAUNCHX_WEBHOOK_SECRET')), $sig['v1']);
+if (!$ok) { http_response_code(400); exit; }
+$event = json_decode($body, true);
+```
+
+Node.js (Express, with the raw body):
+
+```js
+const crypto = require('crypto');
+app.post('/hooks/launchx', express.raw({ type: 'application/json' }), (req, res) => {
+  const sig = Object.fromEntries((req.get('X-LaunchX-Signature') || '').split(',').map(p => p.split('=')));
+  const mac = crypto.createHmac('sha256', process.env.LAUNCHX_WEBHOOK_SECRET).update(`${sig.t}.${req.body}`).digest('hex');
+  const ok = sig.v1 && Math.abs(Date.now() / 1000 - Number(sig.t)) < 300
+    && crypto.timingSafeEqual(Buffer.from(mac), Buffer.from(sig.v1));
+  if (!ok) return res.sendStatus(400);
+  const event = JSON.parse(req.body);
+  res.sendStatus(200);
+});
+```
+
+Python:
+
+```python
+import hmac, hashlib, time, os
+
+def verify(body: bytes, header: str) -> bool:
+    sig = dict(p.split("=", 1) for p in header.split(",") if "=" in p)
+    mac = hmac.new(os.environ["LAUNCHX_WEBHOOK_SECRET"].encode(), f"{sig.get('t')}.".encode() + body, hashlib.sha256).hexdigest()
+    return abs(time.time() - int(sig.get("t", 0))) < 300 and hmac.compare_digest(mac, sig.get("v1", ""))
+```
+
+## Examples
+
+Who am I?
+
+```bash
+curl https://your-app.example/api/v1/me -H "Authorization: Bearer $LAUNCHX_KEY"
+```
+
+Give a customer a year after a sale made elsewhere:
+
+```bash
+curl -X PATCH https://your-app.example/api/v1/admin/users/42 \
+  -H "Authorization: Bearer $LAUNCHX_ADMIN_KEY" -H "Content-Type: application/json" \
+  -d '{"add_days": 365}'
+```
+
+Every paid order since the start of the month, page by page:
+
+```bash
+curl "https://your-app.example/api/v1/admin/orders?status=paid&since=2026-12-01&per_page=100&page=1" \
+  -H "Authorization: Bearer $LAUNCHX_ADMIN_KEY"
+```
+
+Open a ticket from your own app:
+
+```bash
+curl -X POST https://your-app.example/api/v1/me/tickets \
+  -H "Authorization: Bearer $LAUNCHX_KEY" -H "Content-Type: application/json" \
+  -d '{"subject": "Export failed", "message": "The CSV export stops at 10,000 rows."}'
+```
+
+### Behind Apache
+
+Some Apache setups (PHP as CGI or FastCGI) drop the `Authorization` header before PHP sees it. `public/.htaccess` passes it on already. If every request still answers `no_key` (a server that ignores `.htaccess`, say), send the key as `X-Api-Key: lx_...` instead.

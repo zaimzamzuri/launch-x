@@ -1,0 +1,1923 @@
+<?php
+
+// End-to-end tests for LaunchX: they drive a running copy of the app the way a browser does
+// (cookies, redirects, forms) and check the database behind it. See tests/README.md.
+//
+//   php tests/run.php [app-url] [group ...]      e.g.  php tests/run.php http://127.0.0.1:8091 sso
+//
+// Groups: auth, sso, payments, mail, admin, api (default: all). Only run this against a TEST database: it deletes users
+// whose email ends in @example.test and rewrites the sign-in settings.
+
+if (PHP_SAPI !== 'cli') {
+    exit;
+}
+
+$APP = rtrim($argv[1] ?? 'http://127.0.0.1:8091', '/');
+$GROUPS = array_slice($argv, 2) ?: ['auth', 'sso', 'payments', 'mail', 'admin', 'api'];
+
+require __DIR__ . '/../config.php';
+require __DIR__ . '/../database.php';
+require __DIR__ . '/../helpers.php';
+
+if (!defined('SSO_TEST_BASE') || SSO_TEST_BASE === '') {
+    fwrite(STDERR, "config.php has no SSO_TEST_BASE: this is not a test install. See tests/README.md.\n");
+    exit(2);
+}
+$IDP = rtrim(SSO_TEST_BASE, '/');
+
+// ---- A tiny browser --------------------------------------------------------------------------
+
+class Browser
+{
+    public $jar;
+    public $last;
+
+    public function __construct()
+    {
+        $this->jar = tempnam(sys_get_temp_dir(), 'lxjar');
+    }
+
+    public function __destruct()
+    {
+        @unlink($this->jar);
+    }
+
+    // One request, no redirects followed. $cookies=false sends none and keeps none (a cross-site POST).
+    // It asks for a page, as a browser's address bar or form does, unless $headers says otherwise.
+    public function request($method, $url, $fields = null, array $headers = [], $cookies = true)
+    {
+        if (!preg_grep('/^accept:/i', $headers)) {
+            $headers[] = 'Accept: text/html,application/xhtml+xml,*/*;q=0.8';
+        }
+        $ch = curl_init($url);
+        $opts = [
+            CURLOPT_RETURNTRANSFER => true,
+            CURLOPT_HEADER => true,
+            CURLOPT_FOLLOWLOCATION => false,
+            CURLOPT_TIMEOUT => 30,
+            CURLOPT_HTTPHEADER => $headers,
+            CURLOPT_CUSTOMREQUEST => $method,
+        ];
+        if ($cookies) {
+            $opts[CURLOPT_COOKIEFILE] = $this->jar;
+            $opts[CURLOPT_COOKIEJAR] = $this->jar;
+        }
+        if ($fields !== null) {
+            // A form with a file in it goes as multipart, the way a browser sends an upload.
+            $upload = is_array($fields) && array_filter($fields, fn($v) => $v instanceof CURLFile);
+            $opts[CURLOPT_POSTFIELDS] = is_array($fields) && !$upload ? http_build_query($fields) : $fields;
+        }
+        curl_setopt_array($ch, $opts);
+        $raw = curl_exec($ch);
+        if ($raw === false) {
+            throw new RuntimeException("request to $url failed: " . curl_error($ch));
+        }
+        $status = curl_getinfo($ch, CURLINFO_RESPONSE_CODE);
+        $hsize = curl_getinfo($ch, CURLINFO_HEADER_SIZE);
+        curl_close($ch);
+        $head = substr($raw, 0, $hsize);
+        $hdrs = [];
+        foreach (preg_split('/\r?\n/', $head) as $line) {
+            if (strpos($line, ':') !== false) {
+                [$k, $v] = explode(':', $line, 2);
+                $hdrs[strtolower(trim($k))][] = trim($v);
+            }
+        }
+        return $this->last = ['status' => $status, 'headers' => $hdrs, 'body' => substr($raw, $hsize), 'url' => $url];
+    }
+
+    public function get($url)
+    {
+        return $this->follow($this->request('GET', $url));
+    }
+
+    public function post($url, array $fields)
+    {
+        return $this->follow($this->request('POST', $url, $fields));
+    }
+
+    // Follow redirects (and Apple-style auto-submitting forms) to the final page.
+    public function follow($r, $max = 12)
+    {
+        for ($i = 0; $i < $max; $i++) {
+            if (in_array($r['status'], [301, 302, 303, 307], true) && !empty($r['headers']['location'][0])) {
+                $r = $this->request('GET', self::resolve($r['url'], $r['headers']['location'][0]));
+                continue;
+            }
+            if ($r['status'] === 200 && preg_match('#<form method="post" action="([^"]+)">(.*?)</form><script>document\.forms\[0\]\.submit\(\)</script>#s', $r['body'], $m)) {
+                preg_match_all('#name="([^"]+)" value="([^"]*)"#', $m[2], $f, PREG_SET_ORDER);
+                $fields = [];
+                foreach ($f as $one) {
+                    $fields[html_entity_decode($one[1])] = html_entity_decode($one[2], ENT_QUOTES);
+                }
+                // A cross-site form POST: the browser sends no SameSite=Lax cookies with it.
+                $r = $this->request('POST', html_entity_decode($m[1]), $fields, [], false);
+                $GLOBALS['LAST_FORM_POST'] = $r;
+                continue;
+            }
+            return $r;
+        }
+        throw new RuntimeException('too many redirects');
+    }
+
+    public static function resolve($from, $loc)
+    {
+        if (preg_match('#^https?://#', $loc)) {
+            return $loc;
+        }
+        $p = parse_url($from);
+        $origin = $p['scheme'] . '://' . $p['host'] . (isset($p['port']) ? ':' . $p['port'] : '');
+        if ($loc[0] === '/') {
+            return $origin . $loc;
+        }
+        $dir = preg_replace('#/[^/]*$#', '/', $p['path'] ?? '/');
+        return $origin . $dir . $loc;
+    }
+
+    public function cookie($name)
+    {
+        foreach (file($this->jar) ?: [] as $line) {
+            $cols = explode("\t", trim($line));
+            if (count($cols) === 7 && $cols[5] === $name) {
+                return $cols[6];
+            }
+        }
+        return null;
+    }
+
+    public static function csrf($html)
+    {
+        return preg_match('/name="_csrf" value="([a-f0-9]+)"/', $html, $m) ? $m[1] : '';
+    }
+}
+
+// ---- Checks ----------------------------------------------------------------------------------
+
+$PASS = 0;
+$FAIL = 0;
+$FAILED = [];
+
+function check($name, $ok, $detail = '')
+{
+    global $PASS, $FAIL, $FAILED;
+    if ($ok) {
+        $PASS++;
+        echo "  PASS $name\n";
+    } else {
+        $FAIL++;
+        $FAILED[] = $name;
+        echo "  FAIL $name" . ($detail !== '' ? "  ($detail)" : '') . "\n";
+    }
+}
+
+function section($title)
+{
+    echo "\n-- $title\n";
+}
+
+function q($sql, array $params = [])
+{
+    $st = db()->prepare($sql);
+    $st->execute($params);
+    return $st;
+}
+
+function row($sql, array $params = [])
+{
+    return q($sql, $params)->fetch(PDO::FETCH_ASSOC) ?: null;
+}
+
+function path_of($r)
+{
+    return parse_url($r['url'], PHP_URL_PATH);
+}
+
+function body_has($r, $text)
+{
+    return strpos(html_entity_decode($r['body'], ENT_QUOTES), $text) !== false;
+}
+
+function make_user($email, array $fields = [])
+{
+    q("DELETE FROM users WHERE email = ?", [$email]);
+    $f = $fields + ['name' => 'Test User', 'password' => 'correct horse battery', 'role' => 'User', 'verified' => true];
+    q("INSERT INTO users (name, email, password, role, email_verified_at) VALUES (?, ?, ?, ?, " . ($f['verified'] ? 'NOW()' : 'NULL') . ")",
+        [$f['name'], $email, $f['password'] === null ? null : password_hash($f['password'], PASSWORD_DEFAULT), $f['role']]);
+    return (int) db()->lastInsertId();
+}
+
+function login(Browser $b, $email, $password, $remember = false)
+{
+    global $APP;
+    $page = $b->get("$APP/login");
+    $fields = ['_csrf' => Browser::csrf($page['body']), 'email' => $email, 'password' => $password];
+    if ($remember) {
+        $fields['remember'] = '1';
+    }
+    return $b->post("$APP/login", $fields);
+}
+
+function idp($path, $data = null)
+{
+    global $IDP;
+    $ch = curl_init("$IDP$path");
+    curl_setopt_array($ch, [CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 10]);
+    if ($data !== null) {
+        curl_setopt_array($ch, [CURLOPT_POST => true, CURLOPT_POSTFIELDS => json_encode($data), CURLOPT_HTTPHEADER => ['Content-Type: application/json']]);
+    }
+    $out = curl_exec($ch);
+    curl_close($ch);
+    return json_decode((string) $out, true);
+}
+
+// Sign in through a provider as $who; returns the final page.
+function sso(Browser $b, $provider, array $who, $start = null)
+{
+    global $APP;
+    idp('/_control/identity', ['provider' => $provider] + $who);
+    return $b->get($start ?? "$APP/auth/$provider");
+}
+
+function ident($provider, $subject)
+{
+    return row("SELECT * FROM user_identities WHERE provider = ? AND subject = ?", [$provider, (string) $subject]);
+}
+
+function fresh_limits()
+{
+    q("DELETE FROM rate_limits");
+}
+
+function set_setting($k, $v)
+{
+    q("INSERT INTO settings (`key`, `value`) VALUES (?, ?) ON DUPLICATE KEY UPDATE `value` = VALUES(`value`)", [$k, (string) $v]);
+}
+
+// ---- Set up ----------------------------------------------------------------------------------
+
+echo "LaunchX end-to-end tests against $APP (providers: $IDP)\n";
+q("DELETE FROM users WHERE email LIKE '%@example.test'");
+fresh_limits();
+set_setting('disable_email_verify', '0');
+set_setting('maintenance_enabled', '0');
+set_setting('turnstile_enabled', '0');
+set_setting('default_country', 'US');
+set_setting('signup_phone', 'optional');
+set_setting('consent_mode', 'eu');
+
+$ecKey = openssl_pkey_new(['private_key_type' => OPENSSL_KEYTYPE_EC, 'curve_name' => 'prime256v1']);
+openssl_pkey_export($ecKey, $applePem);
+$applePub = openssl_pkey_get_details($ecKey)['key'];
+
+idp('/_control/reset');
+idp('/_control/clients', [
+    'google' => ['client_id' => 'g-client.apps.example', 'secret' => 'g-secret'],
+    'github' => ['client_id' => 'gh-client', 'secret' => 'gh-secret'],
+    'microsoft' => ['client_id' => 'ms-client', 'secret' => 'ms-secret'],
+    'facebook' => ['client_id' => 'fb-app', 'secret' => 'fb-secret'],
+    'oidc' => ['client_id' => 'oidc-client', 'secret' => 'oidc secret:with/odd chars', 'auth' => 'basic'],
+    'apple' => ['client_id' => 'com.example.web', 'team_id' => 'TEAM123456', 'key_id' => 'KEY1234567', 'public_key' => $applePub],
+]);
+$ssoSettings = [
+    'sso_signup_enabled' => '1', 'sso_link_by_email' => '1',
+    'sso_google_enabled' => '1', 'sso_google_client_id' => 'g-client.apps.example', 'sso_google_client_secret' => 'g-secret',
+    'sso_github_enabled' => '1', 'sso_github_client_id' => 'gh-client', 'sso_github_client_secret' => 'gh-secret',
+    'sso_microsoft_enabled' => '1', 'sso_microsoft_client_id' => 'ms-client', 'sso_microsoft_client_secret' => 'ms-secret', 'sso_microsoft_tenant' => 'common',
+    'sso_facebook_enabled' => '1', 'sso_facebook_client_id' => 'fb-app', 'sso_facebook_client_secret' => 'fb-secret',
+    'sso_oidc_enabled' => '1', 'sso_oidc_client_id' => 'oidc-client', 'sso_oidc_client_secret' => 'oidc secret:with/odd chars',
+    'sso_oidc_issuer' => "$IDP/oidc", 'sso_oidc_label' => 'Acme SSO', 'sso_oidc_trust_email' => '0', 'sso_oidc_discovery' => '',
+    'sso_apple_enabled' => '1', 'sso_apple_client_id' => 'com.example.web', 'sso_apple_team_id' => 'TEAM123456',
+    'sso_apple_key_id' => 'KEY1234567', 'sso_apple_private_key' => $applePem,
+];
+foreach ($ssoSettings as $k => $v) {
+    set_setting($k, $v);
+}
+
+// ---- Auth ------------------------------------------------------------------------------------
+
+if (in_array('auth', $GROUPS, true)) {
+    section('password sign-in');
+    $uid = make_user('pat@example.test');
+    $b = new Browser();
+    $b->get("$APP/login");
+    $before = $b->cookie('PHPSESSID');
+    $r = login($b, 'pat@example.test', 'correct horse battery');
+    check('signs in and lands on the dashboard', path_of($r) === '/dashboard', path_of($r));
+    check('gets a new session id at sign-in (no session fixation)', $before && $b->cookie('PHPSESSID') && $before !== $b->cookie('PHPSESSID'));
+    check('email address is matched without regard to case', path_of(login(new Browser(), 'PAT@Example.TEST', 'correct horse battery')) === '/dashboard');
+    $r = (new Browser())->get("$APP/login?error=" . urlencode('<script>alert(1)</script>Call +1 555'));
+    check('the sign-in page does not print text from the address bar', !str_contains($r['body'], '<script>alert(1)') && !str_contains($r['body'], 'Call +1 555'));
+
+    section('sign-out');
+    $r = $b->request('GET', "$APP/logout");
+    check('a GET to /logout signs nobody out', $r['status'] === 404 && path_of($b->get("$APP/dashboard")) === '/dashboard');
+    $r = $b->request('POST', "$APP/logout", ['_csrf' => '']);
+    check('sign-out without the CSRF token is refused', $r['status'] === 419);
+    $dash = $b->get("$APP/dashboard");
+    $r = $b->post("$APP/logout", ['_csrf' => Browser::csrf($dash['body'])]);
+    check('sign-out with the token works', path_of($r) === '/login' && path_of($b->get("$APP/dashboard")) === '/login');
+
+    section('remember me');
+    $b = new Browser();
+    login($b, 'pat@example.test', 'correct horse battery', true);
+    $cookie = $b->cookie(REMEMBER_COOKIE);
+    check('the cookie is selector:validator', (bool) preg_match('/^[a-f0-9]{24}(%3A|:)[a-f0-9]{64}$/', (string) $cookie), (string) $cookie);
+    $cookie = urldecode((string) $cookie);
+    [$sel, $val] = array_pad(explode(':', $cookie, 2), 2, '');
+    $tok = row("SELECT * FROM remember_tokens WHERE selector = ?", [$sel]);
+    check('the database keeps only a hash of the validator', $tok && $tok['validator_hash'] === hash('sha256', $val) && !str_contains(json_encode($tok), $val));
+    $setCookie = implode("\n", $b->last['headers']['set-cookie'] ?? []);
+    $r = (new Browser())->request('GET', "$APP/dashboard", null, ['Cookie: ' . REMEMBER_COOKIE . '=' . rawurlencode($cookie)]);
+    check('the cookie alone signs in a new browser', $r['status'] === 200, (string) $r['status']);
+    $r = (new Browser())->request('GET', "$APP/dashboard", null, ['Cookie: ' . REMEMBER_COOKIE . '=' . rawurlencode($sel . ':' . str_repeat('0', 64))]);
+    check('a wrong validator is refused and the cookie cleared', $r['status'] === 302 && str_contains(implode("\n", $r['headers']['set-cookie'] ?? []), REMEMBER_COOKIE . '=deleted'));
+    $login = new Browser();
+    login($login, 'pat@example.test', 'correct horse battery', true);
+    $rawCookieHeader = '';
+    foreach ($login->last['headers']['set-cookie'] ?? [] as $c) {
+        if (str_starts_with($c, REMEMBER_COOKIE . '=')) {
+            $rawCookieHeader = $c;
+        }
+    }
+    check('the cookie is HttpOnly and SameSite=Lax', $rawCookieHeader === '' || (stripos($rawCookieHeader, 'httponly') !== false && stripos($rawCookieHeader, 'samesite=lax') !== false), $rawCookieHeader);
+    $dash = $b->get("$APP/dashboard");
+    $b->post("$APP/logout", ['_csrf' => Browser::csrf($dash['body'])]);
+    check('signing out forgets this device', !row("SELECT id FROM remember_tokens WHERE selector = ?", [$sel]));
+
+    section('rate limits');
+    fresh_limits();
+    $b = new Browser();
+    for ($i = 0; $i < 5; $i++) {
+        login($b, 'pat@example.test', 'wrong password ' . $i);
+    }
+    $r = login($b, 'pat@example.test', 'correct horse battery');
+    check('after 5 wrong passwords even the right one waits', path_of($r) === '/login' && body_has($r, 'Too many sign-in attempts'));
+    fresh_limits();
+    check('and works again once the window is over', path_of(login(new Browser(), 'pat@example.test', 'correct horse battery')) === '/dashboard');
+
+    section('profile');
+    fresh_limits();
+    $other = make_user('other@example.test', ['name' => 'Other Person']);
+    q("UPDATE users SET bank_account_number = '1234-SECRET' WHERE id = ?", [$other]);
+    $b = new Browser();
+    login($b, 'pat@example.test', 'correct horse battery');
+    $r = $b->get("$APP/user/" . hash_id($other));
+    check("another user's profile (bank details) is not shown", $r['status'] === 404 && !str_contains($r['body'], '1234-SECRET'), (string) $r['status']);
+    $page = $b->get("$APP/user/" . hash_id($uid));
+    check('your own profile opens', $page['status'] === 200 && str_contains($page['body'], 'Current password'));
+    $r = $b->post("$APP/user/" . hash_id($uid), ['_csrf' => Browser::csrf($page['body']), 'name' => 'Test User', 'password' => 'a brand new password']);
+    check('changing the password needs the current one', body_has($r, 'current password is not correct') && password_verify('correct horse battery', row("SELECT password FROM users WHERE id = ?", [$uid])['password']));
+    $keep = new Browser();
+    login($keep, 'pat@example.test', 'correct horse battery', true);
+    $r = $b->post("$APP/user/" . hash_id($uid), ['_csrf' => Browser::csrf($b->get("$APP/user/" . hash_id($uid))['body']), 'name' => 'Test User', 'current_password' => 'correct horse battery', 'password' => 'a brand new password']);
+    check('with it, the password changes', body_has($r, 'password updated') && password_verify('a brand new password', row("SELECT password FROM users WHERE id = ?", [$uid])['password']));
+    check('and every remembered device is signed out', (int) row("SELECT COUNT(*) n FROM remember_tokens WHERE user_id = ?", [$uid])['n'] === 0);
+    $r = (new Browser())->post("$APP/user/" . hash_id($uid), ['name' => 'x']);
+    check('a profile POST without the CSRF token is refused', $r['status'] === 419);
+
+    section('email verification code');
+    fresh_limits();
+    $b = new Browser();
+    $page = $b->get("$APP/register");
+    echo "  (waiting 6 s: the sign-up form refuses bots that answer in under 5 s)\n";
+    sleep(6);
+    $r = $b->post("$APP/register", ['_csrf' => Browser::csrf($page['body']), 'name' => 'Vera Code', 'email' => 'Vera@Example.test', 'phone_number_country' => 'US', 'phone_number' => '(555) 010-0' . random_int(100, 999), 'password' => 'long enough pass', 'website_url' => '']);
+    $u = row("SELECT * FROM users WHERE email = 'vera@example.test'");
+    check('signing up stores the email in lower case and asks for the code', $u && body_has($r, 'Check your email'));
+    check('the link token is stored hashed and the code expires', $u && strlen((string) $u['verification_token']) === 64 && !empty($u['verification_expires']) && strtotime($u['verification_expires']) > time() + 25 * 60);
+    $page = $r;
+    for ($i = 0; $i < 5; $i++) {
+        $wrong = str_pad((string) (((int) $u['verification_otp'] + 1 + $i) % 1000000), 6, '0', STR_PAD_LEFT);
+        $page = $b->post("$APP/verify-otp", ['_csrf' => Browser::csrf($page['body']), 'email' => 'vera@example.test', 'otp' => $wrong]);
+    }
+    $r = $b->post("$APP/verify-otp", ['_csrf' => Browser::csrf($page['body']), 'email' => 'vera@example.test', 'otp' => $u['verification_otp']]);
+    check('after 5 wrong codes, even the right code waits', body_has($r, 'Too many wrong codes') && row("SELECT email_verified_at FROM users WHERE id = ?", [$u['id']])['email_verified_at'] === null);
+    fresh_limits();
+    q("UPDATE users SET verification_expires = DATE_SUB(NOW(), INTERVAL 1 MINUTE) WHERE id = ?", [$u['id']]);
+    $r = $b->post("$APP/verify-otp", ['_csrf' => Browser::csrf($r['body']), 'email' => 'vera@example.test', 'otp' => $u['verification_otp']]);
+    check('an expired code is refused', body_has($r, 'expired'));
+    q("UPDATE users SET verification_expires = DATE_ADD(NOW(), INTERVAL 10 MINUTE) WHERE id = ?", [$u['id']]);
+    $r = $b->post("$APP/verify-otp", ['_csrf' => Browser::csrf($r['body']), 'email' => 'vera@example.test', 'otp' => $u['verification_otp']]);
+    check('the right code verifies and signs in', path_of($r) === '/dashboard' && row("SELECT email_verified_at FROM users WHERE id = ?", [$u['id']])['email_verified_at'] !== null);
+
+    section('phone numbers, from any country');
+    check('signing up saves the number in international form', preg_match('/^\+15550100\d{3}$/', (string) $u['phone']) === 1, (string) $u['phone']);
+    check('a national number loses its trunk 0', phone_e164('GB', '020 7946 0958') === '+442079460958' && phone_e164('MY', '012-345 6789') === '+60123456789');
+    check('an international one keeps its own country, with + or 00', phone_e164('US', '+44 20 7946 0958') === '+442079460958' && phone_e164('US', '0049 30 123456') === '+4930123456');
+    check('in Italy the 0 is part of the number', phone_e164('IT', '06 6982 1234') === '+390669821234');
+    check('words, too short and too long are refused', phone_e164('US', 'call me') === null && phone_e164('US', '12') === null && phone_e164('US', '+1 234 567 890 123 456') === null);
+    $_SERVER['HTTP_CF_IPCOUNTRY'] = 'CA';
+    check("a shared code shows the visitor's own country, else the main one",
+        phone_split('+14165550123') === ['CA', '4165550123'] && phone_split('+442079460958') === ['GB', '2079460958']);
+    unset($_SERVER['HTTP_CF_IPCOUNTRY']);
+    check('every country, by name', array_key_first(countries()) === 'AF' && count(countries()) > 200);
+    $page = (new Browser())->get("$APP/register");
+    check('the sign-up form asks for the country and the number, not needed', body_has($page, 'name="phone_number_country"') && body_has($page, 'value="US" data-short="US +1" selected') && !preg_match('/name="phone_number"[^>]*required/', $page['body']));
+    $cf = new Browser();
+    $page = $cf->follow($cf->request('GET', "$APP/register", null, ['CF-IPCountry: DE']));
+    check("behind Cloudflare it starts on the visitor's country", body_has($page, 'value="DE" data-short="DE +49" selected'));
+    set_setting('signup_phone', 'off');
+    check('the admin can leave it out', !body_has((new Browser())->get("$APP/register"), 'phone_number'));
+    set_setting('signup_phone', 'required');
+    check('or make it needed', (bool) preg_match('/name="phone_number"[^>]*required/', (new Browser())->get("$APP/register")['body']));
+    set_setting('signup_phone', 'optional');
+    $pid = make_user('phone@example.test', ['name' => 'Test User']);
+    $b = new Browser();
+    login($b, 'phone@example.test', 'correct horse battery');
+    q("UPDATE users SET phone = NULL WHERE email = 'other@example.test'");
+    $page = $b->get("$APP/user/" . hash_id($pid));
+    $b->post("$APP/user/" . hash_id($pid), ['_csrf' => Browser::csrf($page['body']), 'name' => 'Test User', 'phone' => '+44 (0)20 7946 0958x']);
+    check('the profile refuses a number with letters in it', row("SELECT phone FROM users WHERE id = ?", [$pid])['phone'] === null);
+    $page = $b->get("$APP/user/" . hash_id($pid));
+    $b->post("$APP/user/" . hash_id($pid), ['_csrf' => Browser::csrf($page['body']), 'name' => 'Test User', 'phone' => '+44 20 7946 0958']);
+    check('and saves one in international form', row("SELECT phone FROM users WHERE id = ?", [$pid])['phone'] === '+442079460958');
+    q("UPDATE users SET phone = NULL WHERE id = ?", [$pid]);
+    q("UPDATE users SET phone = '+442079460958' WHERE email = 'other@example.test'");
+    $page = $b->get("$APP/user/" . hash_id($pid));
+    $b->post("$APP/user/" . hash_id($pid), ['_csrf' => Browser::csrf($page['body']), 'name' => 'Test User', 'phone' => '0044 20 7946 0958']);
+    check("another user's number, however it's written, is refused", row("SELECT phone FROM users WHERE id = ?", [$pid])['phone'] === null);
+    q("UPDATE users SET phone = NULL WHERE email = 'other@example.test'");
+
+    section('password reset');
+    fresh_limits();
+    $b = new Browser();
+    $page = $b->get("$APP/forgot-password");
+    $r = $b->post("$APP/forgot-password", ['_csrf' => Browser::csrf($page['body']), 'email' => 'pat@example.test']);
+    $u = row("SELECT reset_token, reset_expires FROM users WHERE id = ?", [$uid]);
+    check('the reset token is stored hashed', $u && strlen((string) $u['reset_token']) === 64 && body_has($r, 'reset link has been sent'));
+    $r = $b->post("$APP/forgot-password", ['_csrf' => Browser::csrf($r['body']), 'email' => 'nobody@example.test']);
+    check('an unknown address gets the same answer', body_has($r, 'reset link has been sent'));
+    q("UPDATE users SET reset_token = ? WHERE id = ?", [hash('sha256', 'known-test-token'), $uid]);
+    login($keep = new Browser(), 'pat@example.test', 'a brand new password', true);
+    $page = $b->get("$APP/reset-password/known-test-token");
+    $r = $b->post("$APP/reset-password/known-test-token", ['_csrf' => Browser::csrf($page['body']), 'password' => 'reset to this one', 'password_confirmation' => 'reset to this one']);
+    check('the emailed link sets a new password', path_of($r) === '/login' && body_has($r, 'Password updated'));
+    check('which signs out remembered devices', (int) row("SELECT COUNT(*) n FROM remember_tokens WHERE user_id = ?", [$uid])['n'] === 0);
+    check('and works once only', path_of($b->get("$APP/reset-password/known-test-token")) === '/forgot-password');
+    check('the new password signs in', path_of(login(new Browser(), 'pat@example.test', 'reset to this one')) === '/dashboard');
+
+    section('two-step sign-in: turning it on');
+    fresh_limits();
+    set_setting('twofa_admins_required', '0');
+    $tid = make_user('tess@example.test', ['name' => 'Tess Two-Step']);
+    $b = new Browser();
+    login($b, 'tess@example.test', 'correct horse battery');
+    $me = "$APP/user/" . hash_id($tid);
+    $page = $b->get($me);
+    check('the profile page offers to set it up', body_has($page, 'Set up two-step sign-in'));
+    $r = $b->post("$APP/user/two-step/start", ['_csrf' => Browser::csrf($page['body'])]);
+    preg_match('#Enter this key in the app:\s*</div>\s*<code[^>]*>([A-Z2-7 ]+)</code>#', $r['body'], $m);
+    $secret = str_replace(' ', '', $m[1] ?? '');
+    check('it shows a QR code and the key to type in', strlen($secret) === 32 && str_contains($r['body'], 'aria-label="QR code for your authenticator app"'), $secret);
+    check('nothing is saved before a code from the app is given', row("SELECT totp_secret FROM users WHERE id = ?", [$tid])['totp_secret'] === null);
+    $now = intdiv(time(), 30);
+    $wrong = '000000';
+    foreach ([-1, 0, 1, 2] as $d) {
+        if (totp_code($secret, $now + $d) === $wrong) {
+            $wrong = '111111';
+        }
+    }
+    $r = $b->post("$APP/user/two-step/confirm", ['_csrf' => Browser::csrf($r['body']), 'code' => $wrong]);
+    check('a wrong code does not turn it on', body_has($r, "That code didn't work") && !row("SELECT totp_enabled_at FROM users WHERE id = ?", [$tid])['totp_enabled_at']);
+    $keepMe = new Browser();
+    login($keepMe, 'tess@example.test', 'correct horse battery', true);
+    $r = $b->post("$APP/user/two-step/confirm", ['_csrf' => Browser::csrf($r['body']), 'code' => totp_code($secret, $now - 1)]);
+    preg_match_all('#<li>([a-z2-7]{4}-[a-z2-7]{4})</li>#', $r['body'], $cm);
+    $codes = $cm[1];
+    $u = row("SELECT * FROM users WHERE id = ?", [$tid]);
+    check('the code from the app turns it on', $u['totp_enabled_at'] && $u['totp_secret'] === $secret && body_has($r, 'Two-step sign-in is on'));
+    check('and shows ten recovery codes', count($codes) === 10, (string) count($codes));
+    check('only once', !preg_match('#<li>[a-z2-7]{4}-[a-z2-7]{4}</li>#', $b->get($me)['body']));
+    $hashes = json_decode((string) $u['recovery_codes'], true) ?: [];
+    check('the database keeps only their hashes', $codes && !str_contains((string) $u['recovery_codes'], $codes[0]) && in_array(hash('sha256', str_replace('-', '', $codes[0])), $hashes, true));
+    check('devices that stayed signed in are signed out', (int) row("SELECT COUNT(*) n FROM remember_tokens WHERE user_id = ?", [$tid])['n'] === 0);
+
+    section('two-step sign-in: signing in');
+    $b2 = new Browser();
+    $r = login($b2, 'tess@example.test', 'correct horse battery', true);
+    check('the password now leads to the code page', path_of($r) === '/login/two-step' && body_has($r, 'Code from your app'));
+    check('and signs nobody in yet', path_of($b2->get("$APP/dashboard")) === '/login' && !$b2->cookie(REMEMBER_COOKIE));
+    $page = $b2->get("$APP/login/two-step");
+    $r = $b2->post("$APP/login/two-step", ['_csrf' => Browser::csrf($page['body']), 'code' => totp_code($secret, $now - 1)]);
+    check('a code that was used already is refused', path_of($r) === '/login/two-step' && body_has($r, "That code didn't work"));
+    $r = $b2->post("$APP/login/two-step", ['_csrf' => Browser::csrf($r['body']), 'code' => totp_code($secret, intdiv(time(), 30))]);
+    check('the code from the app signs in', path_of($r) === '/dashboard');
+    check('"Remember me" from the password step is kept', (bool) $b2->cookie(REMEMBER_COOKIE));
+    $b3 = new Browser();
+    login($b3, 'tess@example.test', 'correct horse battery');
+    $page = $b3->get("$APP/login/two-step");
+    $r = $b3->post("$APP/login/two-step", ['_csrf' => Browser::csrf($page['body']), 'code' => ' ' . strtoupper($codes[0]) . ' ']);
+    check('a recovery code signs in too, typed in any case', path_of($r) === '/dashboard' && body_has($r, 'You have 9 left'), path_of($r));
+    $b4 = new Browser();
+    login($b4, 'tess@example.test', 'correct horse battery');
+    $page = $b4->get("$APP/login/two-step");
+    $r = $b4->post("$APP/login/two-step", ['_csrf' => Browser::csrf($page['body']), 'code' => $codes[0]]);
+    check('but only once', path_of($r) === '/login/two-step');
+    $b5 = new Browser();
+    login($b5, 'tess@example.test', 'correct horse battery');
+    $r = $b5->get("$APP/login/two-step");
+    for ($i = 0; $i < 5; $i++) {
+        $r = $b5->post("$APP/login/two-step", ['_csrf' => Browser::csrf($r['body']), 'code' => 'zzzz-zzz' . $i]);
+    }
+    check('five wrong codes end the attempt', path_of($r) === '/login' && body_has($r, 'Too many wrong codes'), path_of($r));
+    check('and the code page is gone', path_of($b5->get("$APP/login/two-step")) === '/login');
+    check('without a password first there is no code page', path_of((new Browser())->get("$APP/login/two-step")) === '/login');
+    fresh_limits();
+    $r = (new Browser())->request('POST', "$APP/api/extension/login", ['email' => 'tess@example.test', 'password' => 'correct horse battery'], [], false);
+    $j = json_decode($r['body'], true) ?: [];
+    check('the browser extension asks for the code too', empty($j['success']) && !empty($j['two_step_required']) && empty($j['token']));
+    $r = (new Browser())->request('POST', "$APP/api/extension/login", ['email' => 'tess@example.test', 'password' => 'correct horse battery', 'code' => $codes[1]], [], false);
+    check('and signs in with it', !empty(json_decode($r['body'], true)['token']));
+
+    section('two-step sign-in: admins');
+    fresh_limits();
+    $aid = make_user('ada@example.test', ['name' => 'Ada Admin', 'role' => 'Admin']);
+    $ab = new Browser();
+    login($ab, 'ada@example.test', 'correct horse battery');
+    check('admins without it open the admin pages while it is not required', path_of($ab->get("$APP/admin/users")) === '/admin/users');
+    set_setting('twofa_admins_required', '1');
+    $r = $ab->get("$APP/admin/users");
+    check('once required, they are sent to their profile to set it up', path_of($r) === '/user/' . hash_id($aid) && body_has($r, 'asks admins to use two-step sign-in'), path_of($r));
+    $apiWas = setting_fresh('api_enabled');
+    set_setting('api_enabled', '1');
+    $tok = 'lx_' . bin2hex(random_bytes(20));
+    q("INSERT INTO api_keys (user_id, name, prefix, token_hash, scope) VALUES (?, 'Two-step test', ?, ?, 'admin')", [$aid, substr($tok, 0, 10), hash('sha256', $tok)]);
+    $r = (new Browser())->request('GET', "$APP/api/v1/admin/stats", null, ["Authorization: Bearer $tok"], false);
+    check('and their admin API keys stop working as admin keys', $r['status'] === 403, (string) $r['status']);
+    $page = $ab->get("$APP/user/" . hash_id($aid));
+    $r = $ab->post("$APP/user/two-step/start", ['_csrf' => Browser::csrf($page['body'])]);
+    preg_match('#Enter this key in the app:\s*</div>\s*<code[^>]*>([A-Z2-7 ]+)</code>#', $r['body'], $m);
+    $adaSecret = str_replace(' ', '', $m[1] ?? '');
+    $r = $ab->post("$APP/user/two-step/confirm", ['_csrf' => Browser::csrf($r['body']), 'code' => totp_code($adaSecret, intdiv(time(), 30))]);
+    preg_match_all('#<li>([a-z2-7]{4}-[a-z2-7]{4})</li>#', $r['body'], $cm);
+    $adaCodes = $cm[1];
+    check('with it on, the admin pages open', path_of($ab->get("$APP/admin/users")) === '/admin/users');
+    $r = (new Browser())->request('GET', "$APP/api/v1/admin/stats", null, ["Authorization: Bearer $tok"], false);
+    check('and so do admin API keys', $r['status'] === 200, (string) $r['status']);
+    set_setting('api_enabled', $apiWas ?? '0');
+    $page = $ab->get("$APP/user/" . hash_id($aid));
+    check('the profile page has no "Turn off" while it is required', body_has($page, 'asks admins to keep it on') && !body_has($page, 'user/two-step/disable'));
+    $r = $ab->post("$APP/user/two-step/disable", ['_csrf' => Browser::csrf($page['body']), 'code' => $adaCodes[0] ?? '']);
+    check('and it cannot be turned off', body_has($r, 'asks admins to keep two-step sign-in on') && row("SELECT totp_enabled_at FROM users WHERE id = ?", [$aid])['totp_enabled_at']);
+    set_setting('twofa_admins_required', '0');
+    $r = $ab->post("$APP/user/two-step/disable", ['_csrf' => Browser::csrf($r['body']), 'code' => 'nope-nope']);
+    check('turning it off needs a code', body_has($r, 'still on'));
+    $r = $ab->post("$APP/user/two-step/disable", ['_csrf' => Browser::csrf($r['body']), 'code' => $adaCodes[0] ?? '']);
+    check('a recovery code turns it off', body_has($r, 'Two-step sign-in is off') && !row("SELECT totp_enabled_at FROM users WHERE id = ?", [$aid])['totp_enabled_at']
+        && row("SELECT totp_secret FROM users WHERE id = ?", [$aid])['totp_secret'] === null);
+
+    $page = $ab->get("$APP/admin/users/edit/$tid");
+    check('Admin > Users > Edit shows it is on for a user', body_has($page, 'Two-step sign-in') && body_has($page, 'Turn it off'));
+    $r = $ab->post("$APP/admin/users/two-step-reset/$tid", ['_csrf' => Browser::csrf($page['body'])]);
+    check('an admin can turn it off for someone who lost their phone', body_has($r, 'Two-step sign-in is off for') && !row("SELECT totp_enabled_at FROM users WHERE id = ?", [$tid])['totp_enabled_at']);
+    check('then the password alone signs them in', path_of(login(new Browser(), 'tess@example.test', 'correct horse battery')) === '/dashboard');
+    $r = (new Browser())->post("$APP/admin/users/two-step-reset/$tid", ['_csrf' => '']);
+    check('the reset is a form with its token', $r['status'] === 419);
+
+    section('your data: download it');
+    fresh_limits();
+    $did = make_user('dana@example.test', ['name' => 'Dana Data']);
+    q("UPDATE users SET bank_account_number = '9988-7766', totp_secret = 'JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP', recovery_codes = '[\"abc\"]' WHERE id = ?", [$did]);
+    q("INSERT INTO support_tickets (user_id, name, email, subject, message, status) VALUES (?, 'Dana Data', 'dana@example.test', 'Data ticket', 'Where is my data?', 'open')", [$did]);
+    q("INSERT INTO subscriptions (user_id, plan_name, amount, currency_code, duration_days, status, order_number, gateway) VALUES (?, 'Pro', 30, 'USD', 30, 'paid', 'DATA-1', 'stripe')", [$did]);
+    $db = new Browser();
+    login($db, 'dana@example.test', 'correct horse battery');
+    $me = "$APP/user/" . hash_id($did);
+    $page = $db->get($me);
+    check('the profile page has a "Your data" card', body_has($page, 'Download your data') && body_has($page, 'Delete your account'));
+    $r = $db->post("$APP/user/data/download", ['_csrf' => Browser::csrf($page['body'])]);
+    $data = json_decode($r['body'], true);
+    check('"Download your data" gives a JSON file', $r['status'] === 200 && is_array($data)
+        && str_contains($r['headers']['content-disposition'][0] ?? '', 'attachment; filename="') && str_contains($r['headers']['content-disposition'][0] ?? '', '-my-data-'), substr($r['body'], 0, 200));
+    check('with the account, payout details, tickets and payments', ($data['account']['email'] ?? '') === 'dana@example.test'
+        && ($data['payout_details']['bank_account_number'] ?? '') === '9988-7766'
+        && ($data['support_tickets'][0]['subject'] ?? '') === 'Data ticket' && ($data['payments'][0]['order_number'] ?? '') === 'DATA-1');
+    $flat = strtolower($r['body']);
+    check('and no secrets: no password hash, two-step key or recovery codes', !str_contains($r['body'], '$2y$') && !str_contains($r['body'], 'JBSWY3DP')
+        && !str_contains($flat, '"password"') && !str_contains($flat, 'recovery_codes') && !str_contains($flat, 'totp_secret'));
+    $r = (new Browser())->post("$APP/user/data/download", []);
+    check('it needs the CSRF token', $r['status'] === 419);
+
+    section('your data: delete the account');
+    $was = ['webhooks_enabled' => setting_fresh('webhooks_enabled'), 'webhook_url' => setting_fresh('webhook_url'), 'webhook_events' => setting_fresh('webhook_events')];
+    set_setting('webhooks_enabled', '1');
+    set_setting('webhook_url', "$IDP/hooks");
+    set_setting('webhook_events', 'user.deleted');
+    $keep = new Browser();
+    login($keep, 'dana@example.test', 'correct horse battery', true);
+    $page = $db->get($me);
+    $r = $db->post("$APP/user/delete", ['_csrf' => Browser::csrf($page['body']), 'confirm_email' => 'someone@example.test', 'password' => 'correct horse battery']);
+    check('the email address has to be typed out', body_has($r, 'Type your email address') && row("SELECT id FROM users WHERE id = ?", [$did]));
+    $r = $db->post("$APP/user/delete", ['_csrf' => Browser::csrf($r['body']), 'confirm_email' => 'DANA@example.test', 'password' => 'wrong password']);
+    check('and the password has to be right', body_has($r, 'password is not correct') && row("SELECT id FROM users WHERE id = ?", [$did]));
+    q("UPDATE users SET totp_enabled_at = NOW(), totp_last_step = NULL WHERE id = ?", [$did]);
+    check('turning on two-step sign-in elsewhere signs this session out', path_of($db->get("$APP/dashboard")) === '/login');
+    login($db, 'dana@example.test', 'correct horse battery');
+    $page = $db->get("$APP/login/two-step");
+    $db->post("$APP/login/two-step", ['_csrf' => Browser::csrf($page['body']), 'code' => totp_code('JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP', intdiv(time(), 30) - 1)]);
+    $page = $db->get($me);
+    check('the delete form then asks for a code too', str_contains($page['body'], 'id="del-code"'));
+    $r = $db->post("$APP/user/delete", ['_csrf' => Browser::csrf($page['body']), 'confirm_email' => 'dana@example.test', 'password' => 'correct horse battery', 'code' => '000000']);
+    check('with two-step sign-in on, so does a code from the app', body_has($r, "That code didn't work") && row("SELECT id FROM users WHERE id = ?", [$did]));
+    $r = $db->post("$APP/user/delete", ['_csrf' => Browser::csrf($r['body']), 'confirm_email' => 'dana@example.test', 'password' => 'correct horse battery',
+        'code' => totp_code('JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP', intdiv(time(), 30))]);
+    check('with all of them the account is deleted', !row("SELECT id FROM users WHERE id = ?", [$did]) && path_of($r) === '/login' && body_has($r, 'Your account and its data have been deleted'));
+    check('with its tickets and payments', !row("SELECT id FROM support_tickets WHERE user_id = ?", [$did]) && !row("SELECT id FROM subscriptions WHERE user_id = ?", [$did]));
+    check('it is signed out here', path_of($db->get("$APP/dashboard")) === '/login');
+    check('and on the device that was remembered', path_of($keep->get("$APP/dashboard")) === '/login' && !row("SELECT id FROM remember_tokens WHERE user_id = ?", [$did]));
+    $hook = row("SELECT * FROM webhook_deliveries WHERE event = 'user.deleted' ORDER BY id DESC LIMIT 1");
+    $hp = json_decode($hook['payload'] ?? '', true);
+    check('other apps hear about it (user.deleted)', ($hp['data']['email'] ?? '') === 'dana@example.test' && ($hp['data']['source'] ?? '') === 'self', $hook['payload'] ?? 'none');
+    foreach ($was as $k => $v) {
+        set_setting($k, $v ?? '');
+    }
+
+    fresh_limits();
+    $solo = make_user('solo@example.test', ['name' => 'Solo Admin', 'role' => 'Admin']);
+    $sb = new Browser();
+    login($sb, 'solo@example.test', 'correct horse battery');
+    $sme = "$APP/user/" . hash_id($solo);
+    // For a moment, the only admin there is
+    $admins = array_column(q("SELECT id FROM users WHERE role = 'Admin' AND id <> ?", [$solo])->fetchAll(PDO::FETCH_ASSOC), 'id');
+    q("UPDATE users SET role = 'User' WHERE role = 'Admin' AND id <> ?", [$solo]);
+    $page = $sb->get($sme);
+    check('the only admin is told to make another admin first', body_has($page, "You're the only admin") && !str_contains($page['body'], 'id="del-email"'));
+    $r = $sb->post("$APP/user/delete", ['_csrf' => Browser::csrf($page['body']), 'confirm_email' => 'solo@example.test', 'password' => 'correct horse battery']);
+    check("and can't delete their account", body_has($r, "You're the only admin") && row("SELECT id FROM users WHERE id = ?", [$solo]));
+    foreach ($admins as $a) {
+        q("UPDATE users SET role = 'Admin' WHERE id = ?", [$a]);
+    }
+
+    section('signed-in sessions follow the account');
+    q("UPDATE users SET role = 'User' WHERE id = ?", [$solo]);
+    check('a new role applies at once, without signing in again', $sb->get("$APP/admin/users")['status'] === 403);
+    q("DELETE FROM users WHERE id = ?", [$solo]);
+    check('an account deleted by someone else is signed out on its next page', path_of($sb->get("$APP/dashboard")) === '/login');
+    fresh_limits();
+    $pid = make_user('pwchange@example.test', ['name' => 'Pat Change']);
+    $here = new Browser();
+    $there = new Browser();
+    login($here, 'pwchange@example.test', 'correct horse battery');
+    login($there, 'pwchange@example.test', 'correct horse battery');
+    $page = $here->get("$APP/user/" . hash_id($pid));
+    $here->post("$APP/user/" . hash_id($pid), ['_csrf' => Browser::csrf($page['body']), 'name' => 'Pat Change',
+        'current_password' => 'correct horse battery', 'password' => 'another new password']);
+    check('changing your password keeps you signed in where you changed it', path_of($here->get("$APP/dashboard")) === '/dashboard');
+    check('and signs you out everywhere else', path_of($there->get("$APP/dashboard")) === '/login');
+
+    section('your data: an account with no password');
+    fresh_limits();
+    $nop = make_user('nopass@example.test', ['name' => 'Provider Only', 'password' => null, 'verified' => false]);
+    q("UPDATE users SET verification_token = ?, verification_expires = DATE_ADD(NOW(), INTERVAL 10 MINUTE) WHERE id = ?", [hash('sha256', 'nopass-link'), $nop]);
+    $pb = new Browser();
+    $pb->get("$APP/verify/nopass-link");
+    $page = $pb->get("$APP/user/" . hash_id($nop));
+    check('it is not asked for a password', body_has($page, 'Delete your account') && str_contains($page['body'], 'id="del-email"') && !str_contains($page['body'], 'id="del-password"'));
+    $pb->post("$APP/user/delete", ['_csrf' => Browser::csrf($page['body']), 'confirm_email' => 'nopass@example.test']);
+    check('and is deleted with the email address typed out', !row("SELECT id FROM users WHERE id = ?", [$nop]));
+}
+
+// ---- Social & SSO sign-in ---------------------------------------------------------------------
+
+if (in_array('sso', $GROUPS, true)) {
+    fresh_limits();
+    section('buttons');
+    $r = (new Browser())->get("$APP/login");
+    foreach (['Google', 'GitHub', 'Microsoft', 'Apple', 'Facebook', 'Acme SSO'] as $label) {
+        check("the sign-in page offers Continue with $label", body_has($r, "Continue with $label"));
+    }
+    check('the sign-up page offers them too', body_has((new Browser())->get("$APP/register"), 'Continue with Google'));
+    set_setting('sso_facebook_enabled', '0');
+    $r = (new Browser())->get("$APP/login");
+    check('a provider switched off has no button', !body_has($r, 'Continue with Facebook'));
+    check('and its address answers 404', (new Browser())->request('GET', "$APP/auth/facebook")['status'] === 404);
+    set_setting('sso_facebook_enabled', '1');
+    set_setting('sso_github_client_secret', '');
+    check('a provider with keys missing has no button', !body_has((new Browser())->get("$APP/login"), 'Continue with GitHub'));
+    set_setting('sso_github_client_secret', 'gh-secret');
+
+    section('Google: a new user');
+    $b = new Browser();
+    $r = sso($b, 'google', ['sub' => 'g-1001', 'email' => 'Gina@Example.test', 'email_verified' => true, 'name' => 'Gina Google']);
+    $u = row("SELECT * FROM users WHERE email = 'gina@example.test'");
+    check('signs up and lands on the dashboard', path_of($r) === '/dashboard' && $u, path_of($r));
+    check('the account is verified, has no password and is a plain user', $u && $u['email_verified_at'] && $u['password'] === null && $u['role'] === 'User' && $u['name'] === 'Gina Google');
+    check('the Google account is connected to it', ($i = ident('google', 'g-1001')) && (int) $i['user_id'] === (int) $u['id']);
+    $log = idp('/_control/log');
+    $auth = null;
+    foreach (array_reverse($log) as $e) {
+        if ($e['at'] === 'authorize' && $e['p'] === 'google') {
+            $auth = $e['query'];
+            break;
+        }
+    }
+    check('Google was asked with state, nonce and PKCE (S256)', $auth && strlen($auth['state']) >= 40 && strlen($auth['nonce']) >= 40 && $auth['code_challenge_method'] === 'S256');
+    $r = sso(new Browser(), 'google', ['sub' => 'g-1001', 'email' => 'gina@example.test', 'email_verified' => true, 'name' => 'Gina G.']);
+    check('signing in again uses the same account', path_of($r) === '/dashboard' && (int) row("SELECT COUNT(*) n FROM users WHERE email = 'gina@example.test'")['n'] === 1);
+
+    section('state, nonce and token checks');
+    $b = new Browser();
+    idp('/_control/identity', ['provider' => 'google', 'sub' => 'g-1001', 'email' => 'gina@example.test', 'email_verified' => true]);
+    $start = $b->request('GET', "$APP/auth/google");
+    $atIdp = $b->request('GET', $start['headers']['location'][0]);
+    $callback = $atIdp['headers']['location'][0];
+    $r = $b->follow($b->request('GET', $callback));
+    check('the callback works once', path_of($r) === '/dashboard');
+    $b2 = new Browser();
+    $r = $b2->get($callback);
+    check('replayed in another browser it is refused', path_of($r) === '/login' && body_has($r, 'expired or was already used'));
+    $r = (new Browser())->get("$APP/auth/google/callback?code=abc&state=made-up");
+    check('a made-up state is refused', path_of($r) === '/login' && body_has($r, 'expired or was already used'));
+    $b = new Browser();
+    idp('/_control/identity', ['provider' => 'github', 'sub' => '1', 'emails' => []]);
+    $start = $b->request('GET', "$APP/auth/github");
+    parse_str(parse_url($start['headers']['location'][0], PHP_URL_QUERY), $gq);
+    $r = $b->get("$APP/auth/google/callback?code=x&state=" . urlencode($gq['state']));
+    check("a GitHub state can't finish a Google sign-in", path_of($r) === '/login' && body_has($r, 'expired or was already used'));
+    foreach (['bad_nonce' => 'couldn\'t be confirmed', 'bad_aud' => 'different app', 'bad_iss' => 'unexpected issuer', 'expired' => 'has expired'] as $flag => $msg) {
+        $r = sso(new Browser(), 'google', ['sub' => 'g-1001', 'email' => 'gina@example.test', 'email_verified' => true, $flag => true]);
+        check("an ID token with a $flag is refused", path_of($r) === '/login' && body_has($r, $msg), strip_tags(substr($r['body'], 0, 0)));
+    }
+    $r = sso(new Browser(), 'google', ['sub' => 'g-1001', 'deny' => true]);
+    check('pressing Cancel at Google comes back as cancelled', path_of($r) === '/login' && body_has($r, 'was cancelled'));
+    set_setting('sso_google_client_secret', 'wrong-secret');
+    $r = sso(new Browser(), 'google', ['sub' => 'g-1001', 'email' => 'gina@example.test', 'email_verified' => true]);
+    check('a wrong client secret is explained', path_of($r) === '/login' && body_has($r, 'client ID, secret and callback URL'));
+    set_setting('sso_google_client_secret', 'g-secret');
+    $r = sso(new Browser(), 'google', ['sub' => 'g-2002', 'email' => 'unverified@example.test', 'email_verified' => false]);
+    check('an unverified Google email is refused', path_of($r) === '/login' && body_has($r, "isn't verified") && !row("SELECT id FROM users WHERE email = 'unverified@example.test'"));
+
+    section('matching existing accounts');
+    $pw = make_user('paula@example.test', ['name' => 'Paula Password']);
+    $r = sso(new Browser(), 'google', ['sub' => 'g-3003', 'email' => 'paula@example.test', 'email_verified' => true]);
+    check('a verified email connects to the existing account', path_of($r) === '/dashboard' && ($i = ident('google', 'g-3003')) && (int) $i['user_id'] === $pw);
+    check('and keeps its password', password_verify('correct horse battery', row("SELECT password FROM users WHERE id = ?", [$pw])['password']));
+    q("UPDATE users SET totp_secret = 'JBSWY3DPEHPK3PXP', totp_enabled_at = NOW() WHERE id = ?", [$pw]);
+    $r = sso(new Browser(), 'google', ['sub' => 'g-3003', 'email' => 'paula@example.test', 'email_verified' => true]);
+    check('with two-step sign-in on, a provider leads to the code page, not in', path_of($r) === '/login/two-step');
+    q("UPDATE users SET totp_secret = NULL, totp_enabled_at = NULL WHERE id = ?", [$pw]);
+    $squat = make_user('victim@example.test', ['name' => 'Squatter', 'verified' => false, 'password' => 'attacker knows this']);
+    q("INSERT INTO remember_tokens (user_id, selector, validator_hash, expires_at) VALUES (?, ?, ?, DATE_ADD(NOW(), INTERVAL 1 DAY))", [$squat, bin2hex(random_bytes(12)), str_repeat('a', 64)]);
+    $r = sso(new Browser(), 'google', ['sub' => 'g-4004', 'email' => 'victim@example.test', 'email_verified' => true, 'name' => 'Real Owner']);
+    $u = row("SELECT * FROM users WHERE id = ?", [$squat]);
+    check('an account made by someone who never verified the address...', path_of($r) === '/dashboard' && (int) ident('google', 'g-4004')['user_id'] === $squat);
+    check('...loses that password and its remembered devices', $u['password'] === null && $u['email_verified_at'] && (int) row("SELECT COUNT(*) n FROM remember_tokens WHERE user_id = ?", [$squat])['n'] === 0);
+    $admin = make_user('boss@example.test', ['name' => 'Boss', 'role' => 'Admin']);
+    $r = sso(new Browser(), 'google', ['sub' => 'g-5005', 'email' => 'boss@example.test', 'email_verified' => true]);
+    check('an admin account is never matched by email', path_of($r) === '/login' && body_has($r, 'connect Google on your profile') && !ident('google', 'g-5005'));
+    set_setting('sso_link_by_email', '0');
+    make_user('nolink@example.test');
+    $r = sso(new Browser(), 'google', ['sub' => 'g-6006', 'email' => 'nolink@example.test', 'email_verified' => true]);
+    check('matching by email can be switched off', path_of($r) === '/login' && !ident('google', 'g-6006'));
+    set_setting('sso_link_by_email', '1');
+    set_setting('sso_signup_enabled', '0');
+    $r = sso(new Browser(), 'google', ['sub' => 'g-7007', 'email' => 'newbie@example.test', 'email_verified' => true]);
+    check('sign-ups through providers can be switched off', path_of($r) === '/login' && body_has($r, 'turned off') && !row("SELECT id FROM users WHERE email = 'newbie@example.test'"));
+    set_setting('sso_signup_enabled', '1');
+
+    section('GitHub');
+    $r = sso(new Browser(), 'github', ['sub' => '424242', 'login' => 'octo-dev', 'name' => null, 'emails' => [
+        ['email' => 'primary-unverified@example.test', 'primary' => true, 'verified' => false],
+        ['email' => '424242+octo@users.noreply.github.com', 'primary' => false, 'verified' => true],
+        ['email' => 'Octo@Example.test', 'primary' => false, 'verified' => true],
+    ]]);
+    $u = row("SELECT * FROM users WHERE email = 'octo@example.test'");
+    check('uses a verified address (not the unverified primary or the noreply one)', path_of($r) === '/dashboard' && $u && $u['name'] === 'octo-dev', path_of($r));
+    $r = sso(new Browser(), 'github', ['sub' => '515151', 'login' => 'nomail', 'emails' => [['email' => 'nope@example.test', 'primary' => true, 'verified' => false]]]);
+    check('no verified address: refused', path_of($r) === '/login' && body_has($r, "didn't share an email"));
+
+    section('Microsoft');
+    $r = sso(new Browser(), 'microsoft', ['sub' => 'ms-personal', 'email' => 'mia@example.test', 'name' => 'Mia Personal']);
+    check('a personal account (consumer tenant) signs up', path_of($r) === '/dashboard' && row("SELECT id FROM users WHERE email = 'mia@example.test'"));
+    make_user('wanda@example.test');
+    $r = sso(new Browser(), 'microsoft', ['sub' => 'ms-work-1', 'email' => 'wanda@example.test', 'tid' => '11111111-2222-3333-4444-555555555555']);
+    check('a work account without xms_edov is not trusted to match an email', path_of($r) === '/login' && !ident('microsoft', 'ms-work-1'));
+    $r = sso(new Browser(), 'microsoft', ['sub' => 'ms-work-2', 'email' => 'wanda@example.test', 'tid' => '11111111-2222-3333-4444-555555555555', 'xms_edov' => true]);
+    check('with xms_edov it is', path_of($r) === '/dashboard' && ident('microsoft', 'ms-work-2'));
+    $r = sso(new Browser(), 'microsoft', ['sub' => 'ms-info', 'email' => 'info@example.test', 'name' => 'Info Only', 'userinfo_only' => ['email', 'name']]);
+    check('an email only in userinfo is found', path_of($r) === '/dashboard' && row("SELECT id FROM users WHERE email = 'info@example.test' AND name = 'Info Only'"));
+    set_setting('sso_microsoft_tenant', '99999999-8888-7777-6666-555555555555');
+    $r = sso(new Browser(), 'microsoft', ['sub' => 'ms-outsider', 'email' => 'outsider@example.test', 'tid' => '11111111-2222-3333-4444-555555555555', 'xms_edov' => true]);
+    check('a single-organization setup refuses other organizations', path_of($r) === '/login' && body_has($r, 'different organization'));
+    set_setting('sso_microsoft_tenant', 'common');
+
+    section('Apple (form_post)');
+    $b = new Browser();
+    $GLOBALS['LAST_FORM_POST'] = null;
+    $r = sso($b, 'apple', ['sub' => '000123.apple', 'email' => 'abc123@privaterelay.appleid.com', 'email_verified' => 'true', 'apple_user' => ['name' => ['firstName' => 'Ada', 'lastName' => 'Apple']]]);
+    $post = $GLOBALS['LAST_FORM_POST'];
+    check("Apple's POST back is turned into a GET without touching the session", $post && $post['status'] === 303 && empty($post['headers']['set-cookie']) && str_starts_with($post['headers']['location'][0], 'callback?'));
+    $u = row("SELECT * FROM users WHERE email = 'abc123@privaterelay.appleid.com'");
+    check('signs up with the name Apple sends only the first time', path_of($r) === '/dashboard' && $u && $u['name'] === 'Ada Apple', path_of($r));
+    check('the signed client secret (ES256) was accepted by "Apple"', ident('apple', '000123.apple') !== null);
+    set_setting('sso_apple_private_key', "-----BEGIN PRIVATE KEY-----\nnot a key\n-----END PRIVATE KEY-----");
+    $r = sso(new Browser(), 'apple', ['sub' => '000999.apple', 'email' => 'x@example.test', 'email_verified' => true]);
+    check('an unreadable .p8 key is explained', path_of($r) === '/login' && body_has($r, 'private key'));
+    set_setting('sso_apple_private_key', $applePem);
+    q("DELETE FROM rate_limits");
+
+    section('Facebook');
+    $r = sso(new Browser(), 'facebook', ['sub' => '10223344', 'email' => 'fiona@example.test', 'name' => 'Fiona Facebook']);
+    check('signs up (token by GET, profile with appsecret_proof)', path_of($r) === '/dashboard' && row("SELECT id FROM users WHERE email = 'fiona@example.test'"));
+    $r = sso(new Browser(), 'facebook', ['sub' => '10229999', 'name' => 'No Email']);
+    check('no email shared: refused', path_of($r) === '/login' && body_has($r, "didn't share an email"));
+
+    section('OpenID Connect (any provider)');
+    $r = sso(new Browser(), 'oidc', ['sub' => 'oidc-77', 'email' => 'olga@example.test', 'email_verified' => true, 'given_name' => 'Olga', 'family_name' => 'Okta']);
+    check('signs up via discovery, client_secret_basic and PKCE', path_of($r) === '/dashboard' && row("SELECT id FROM users WHERE email = 'olga@example.test' AND name = 'Olga Okta'"), path_of($r));
+    $basic = false;
+    foreach (idp('/_control/log') as $e) {
+        if ($e['at'] === 'token' && $e['p'] === 'oidc') {
+            $basic = $e['basic'];
+        }
+    }
+    check('the client authenticated with HTTP Basic, as the provider asked', $basic === true);
+    $r = sso(new Browser(), 'oidc', ['sub' => 'oidc-78', 'email' => 'nover@example.test']);
+    check('no email_verified claim: refused by default', path_of($r) === '/login');
+    set_setting('sso_oidc_trust_email', '1');
+    $r = sso(new Browser(), 'oidc', ['sub' => 'oidc-78', 'email' => 'nover@example.test']);
+    check('unless the admin trusts that provider', path_of($r) === '/dashboard');
+    set_setting('sso_oidc_trust_email', '0');
+    $r = sso(new Browser(), 'oidc', ['sub' => 'oidc-79', 'email' => 'swap@example.test', 'email_verified' => true, 'userinfo_sub' => 'someone-else', 'userinfo_only' => ['email', 'email_verified']]);
+    check('userinfo for a different subject is ignored', path_of($r) === '/login' && !row("SELECT id FROM users WHERE email = 'swap@example.test'"));
+
+    section('connect and disconnect on the profile page');
+    fresh_limits();
+    $pid = make_user('linker@example.test', ['name' => 'Link Er']);
+    $b = new Browser();
+    login($b, 'linker@example.test', 'correct horse battery');
+    $page = $b->get("$APP/user/" . hash_id($pid));
+    check('the profile lists connected accounts', body_has($page, 'Connected accounts') && body_has($page, 'Not connected'));
+    idp('/_control/identity', ['provider' => 'github', 'sub' => '777001', 'login' => 'linker', 'emails' => [['email' => 'different@example.test', 'primary' => true, 'verified' => true]]]);
+    $r = $b->post("$APP/auth/github/link", ['_csrf' => Browser::csrf($page['body'])]);
+    check('Connect links GitHub (any email) to this account', body_has($r, 'GitHub is connected') && (int) ident('github', '777001')['user_id'] === $pid);
+    $gh = new Browser();
+    $r = sso($gh, 'github', ['sub' => '777001', 'login' => 'linker', 'emails' => [['email' => 'different@example.test', 'primary' => true, 'verified' => true]]]);
+    check('and then signs in to it', path_of($r) === '/dashboard' && $gh->request('GET', "$APP/user/" . hash_id($pid))['status'] === 200);
+    $other = new Browser();
+    login($other, 'paula@example.test', 'correct horse battery');
+    $op = $other->get("$APP/user/" . hash_id($pw));
+    idp('/_control/identity', ['provider' => 'github', 'sub' => '777001', 'emails' => []]);
+    $r = $other->post("$APP/auth/github/link", ['_csrf' => Browser::csrf($op['body'])]);
+    check("someone else's GitHub account can't be connected", body_has($r, 'already connected to another account') && (int) ident('github', '777001')['user_id'] === $pid);
+    $r = (new Browser())->request('POST', "$APP/auth/github/link", ['_csrf' => 'x']);
+    check('Connect without a CSRF token is refused', $r['status'] === 419);
+    $page = $b->get("$APP/user/" . hash_id($pid));
+    $r = $b->post("$APP/auth/github/unlink", ['_csrf' => Browser::csrf($page['body'])]);
+    check('Disconnect removes it', body_has($r, 'GitHub is disconnected') && !ident('github', '777001'));
+    $gina = row("SELECT id FROM users WHERE email = 'gina@example.test'")['id'];
+    $gb = new Browser();
+    sso($gb, 'google', ['sub' => 'g-1001', 'email' => 'gina@example.test', 'email_verified' => true]);
+    $gp = $gb->get("$APP/user/" . hash_id($gina));
+    check('an account without a password is offered "Set a password"', body_has($gp, 'Set a password') && !body_has($gp, 'Current password'));
+    $r = $gb->post("$APP/auth/google/unlink", ['_csrf' => Browser::csrf($gp['body'])]);
+    check("its only sign-in method can't be disconnected", body_has($r, 'Set a password first') && ident('google', 'g-1001'));
+    $r = $gb->post("$APP/user/" . hash_id($gina), ['_csrf' => Browser::csrf($r['body']), 'name' => 'Gina Google', 'password' => 'gina sets one now']);
+    check('it can set a password without knowing an old one', body_has($r, 'password updated') && path_of(login(new Browser(), 'gina@example.test', 'gina sets one now')) === '/dashboard');
+}
+
+// ---- Payments --------------------------------------------------------------------------------
+
+// A Bayarcash record signed the way Bayarcash signs it (with $secret).
+function bc_sign(array $f, $secret)
+{
+    $keys = ['record_type', 'transaction_id', 'exchange_reference_number', 'exchange_transaction_id', 'order_number', 'currency',
+        'amount', 'payer_name', 'payer_email', 'payer_bank_name', 'status', 'status_description'];
+    $p = [];
+    foreach ($keys as $k) {
+        if (isset($f[$k]) && (string) $f[$k] !== '') {
+            $p[$k] = (string) $f[$k];
+        }
+    }
+    ksort($p);
+    $f['checksum'] = hash_hmac('sha256', implode('|', $p), $secret);
+    return $f;
+}
+
+// What Bayarcash sends when an order is paid (status 3).
+function bc_paid($order, $amount, array $extra = [])
+{
+    return $extra + ['record_type' => 'transaction', 'transaction_id' => 'T' . substr(md5($order . $amount), 0, 10),
+        'order_number' => $order, 'currency' => 'MYR', 'amount' => number_format($amount, 2, '.', ''),
+        'payer_name' => 'Pay Er', 'payer_email' => 'payer@example.test', 'status' => '3', 'status_description' => 'Approved'];
+}
+
+function pending_sub($uid, $order, $amount, $days = 30)
+{
+    q("DELETE FROM subscriptions WHERE order_number = ?", [$order]);
+    q("INSERT INTO subscriptions (user_id, plan_name, amount, currency_code, duration_days, status, order_number) VALUES (?, ?, ?, 'MYR', ?, 'pending', ?)",
+        [$uid, "$days Days Access", $amount, $days, $order]);
+}
+
+function pending_order($order, $total)
+{
+    q("DELETE FROM orders WHERE order_number = ?", [$order]);
+    q("INSERT INTO orders (order_number, token, product_name, buyer_email, currency_code, subtotal, total, gateway, status) VALUES (?, ?, 'Test thing', 'payer@example.test', 'MYR', ?, ?, 'bayarcash', 'pending')",
+        [$order, bin2hex(random_bytes(16)), $total, $total]);
+}
+
+if (in_array('payments', $GROUPS, true)) {
+    section('payments: money in every currency');
+    check('each currency has its own decimals', currency_decimals('USD') === 2 && currency_decimals('jpy') === 0 && currency_decimals('KWD') === 3);
+    check('and its own step in a price box', currency_step('JPY') === '1' && currency_step('USD') === '0.01' && currency_step('KWD') === '0.001');
+    check('amounts show with them', str_contains(format_currency(1234.5, 'KWD'), '1,234.500') && str_contains(format_currency(2900, 'JPY'), '2,900') && !str_contains(format_currency(2900, 'JPY'), '.'));
+    check('and count in minor units the same way', money_to_minor(5.995, 'KWD') === 5995 && money_to_minor(2900, 'JPY') === 2900 && money_to_minor(49.9, 'USD') === 4990);
+    q("DELETE FROM orders WHERE order_number = 'ORD-TEST-KWD'");
+    q("INSERT INTO orders (order_number, token, product_name, buyer_email, currency_code, subtotal, total, gateway, status) VALUES ('ORD-TEST-KWD', 'tok', 'Kit', 'k@example.test', 'KWD', 5.995, 123456789.995, 'stripe', 'pending')");
+    $kwd = row("SELECT subtotal, total FROM orders WHERE order_number = 'ORD-TEST-KWD'");
+    check('an order keeps all three decimals, and large amounts', $kwd['subtotal'] === '5.995' && $kwd['total'] === '123456789.995', json_encode($kwd));
+    q("DELETE FROM orders WHERE order_number = 'ORD-TEST-KWD'");
+
+    section('payments: the prices on the home page are the real ones');
+    $plan = ['amount' => 99, 'prices' => json_encode(['USD' => '99', 'JPY' => '14800']), 'normal_discount_type' => 'percentage', 'normal_discount_value' => 20];
+    $o = plan_offer($plan, 'USD');
+    check("a plan's discount is worked out in one place, for every page and checkout", $o['price'] == 79.2 && $o['was'] == 99 && $o['sale'] === null);
+    check('in each currency, rounded to its decimals', plan_offer($plan, 'JPY')['price'] == 11840
+        && plan_offer(['amount' => 10, 'normal_discount_type' => 'percentage', 'normal_discount_value' => 33.333], 'USD')['price'] == 6.67);
+    $oldModel = setting_fresh('pricing_model');
+    $oldDaily = setting_fresh('daily_price');
+    set_setting('pricing_model', 'flexible');
+    set_setting('daily_price', '1.25');
+    $home = (new Browser())->get("$APP/");
+    check('pay as you go: the daily price', body_has($home, '1.25') && body_has($home, '/ day'));
+    set_setting('pricing_model', 'fixed');
+    q("INSERT INTO subscription_plans (name, amount, duration_days, features, is_active) VALUES ('Test Plan', 12.34, 30, ?, 1)", ["\u{2705} First thing\n- Second thing"]);
+    $tp = (int) db()->lastInsertId();
+    $home = (new Browser())->get("$APP/");
+    check('plans: each with its price, its period and its features (without their own bullets)',
+        body_has($home, 'Test Plan') && body_has($home, '12.34') && body_has($home, '/ month') && body_has($home, '</i> First thing</li>') && body_has($home, '</i> Second thing</li>'));
+    q("DELETE FROM subscription_plans WHERE id = ?", [$tp]);
+    set_setting('pricing_model', $oldModel ?? 'flexible');
+    set_setting('daily_price', $oldDaily ?? '1.00');
+
+    section('payments: Bayarcash callbacks');
+    fresh_limits();
+    $SECRET = 'bc-test-secret';
+    foreach ([
+        'billing_enabled' => '1', 'pricing_model' => 'flexible', 'daily_price' => '1.00', 'discount_enabled' => '0', 'campaign_enabled' => '0',
+        'gateway_bayarcash_enabled' => '1', 'gateway_stripe_enabled' => '0', 'bayarcash_sandbox' => '1',
+        'bayarcash_api_secret_sandbox' => '', 'bayarcash_api_token_sandbox' => '', 'bayarcash_base_uri_sandbox' => 'http://127.0.0.1:9/',
+        'payment_debug' => '0', 'affiliate_enabled' => '0', 'store_enabled' => '1',
+        'stripe_sandbox' => '1', 'stripe_webhook_secret_test' => 'whsec_test', 'stripe_sk_test' => '',
+    ] as $k => $v) {
+        set_setting($k, $v);
+    }
+    $buyer = make_user('buyer@example.test', ['name' => 'Bea Buyer']);
+    q("DELETE FROM subscriptions WHERE order_number LIKE 'TX-TEST-%'");
+    $hook = function ($fields) use ($APP) {
+        return (new Browser())->request('POST', "$APP/subscription/webhook", $fields);
+    };
+    $sub = function ($order) {
+        return row("SELECT * FROM subscriptions WHERE order_number = ?", [$order]);
+    };
+    $expiry = function () use ($buyer) {
+        return row("SELECT expires_at FROM users WHERE id = ?", [$buyer])['expires_at'];
+    };
+
+    pending_sub($buyer, 'TX-TEST-1', 30.00);
+    $r = $hook(bc_sign(bc_paid('TX-TEST-1', 30.00), ''));
+    check('with no API secret set, a "paid" callback is refused', $r['status'] === 503 && $sub('TX-TEST-1')['status'] === 'pending', $r['status']);
+    set_setting('bayarcash_api_secret_sandbox', $SECRET);
+    $r = $hook(bc_sign(bc_paid('TX-TEST-1', 30.00), 'not-the-secret'));
+    check('a callback signed with another secret is refused', $r['status'] === 400 && $sub('TX-TEST-1')['status'] === 'pending', $r['status']);
+    $hook(bc_sign(bc_paid('TX-TEST-1', 1.00), $SECRET));
+    check('a signed "paid" for a smaller amount grants nothing', $sub('TX-TEST-1')['status'] === 'failed' && $expiry() === null, $sub('TX-TEST-1')['status']);
+    pending_sub($buyer, 'TX-TEST-2', 30.00);
+    $hook(bc_sign(bc_paid('TX-TEST-2', 30.00, ['currency' => 'USD']), $SECRET));
+    check('...nor one in another currency', $sub('TX-TEST-2')['status'] === 'failed' && $expiry() === null);
+    pending_sub($buyer, 'TX-TEST-3', 30.00);
+    $r = $hook(bc_sign(bc_paid('TX-TEST-3', 30.00), $SECRET));
+    $e1 = $expiry();
+    check("a signed \"paid\" for the order's amount grants its 30 days", $r['status'] === 200 && $sub('TX-TEST-3')['status'] === 'paid' && $e1 && abs(strtotime($e1) - strtotime('+30 days')) < 300, "$r[status] $e1");
+    $hook(bc_sign(bc_paid('TX-TEST-3', 30.00), $SECRET));
+    check('the same callback again adds no more days', $expiry() === $e1);
+
+    section('payments: the address the buyer comes back to');
+    pending_sub($buyer, 'TX-TEST-4', 30.00);
+    $anon = new Browser();
+    $r = $anon->get("$APP/subscription/callback?" . http_build_query(bc_sign(bc_paid('TX-TEST-4', 30.00), $SECRET)));
+    check('it records the payment', $sub('TX-TEST-4')['status'] === 'paid');
+    check('but signs no one in (the address stays in browser history)', path_of($r) === '/login' && path_of($anon->get("$APP/dashboard")) === '/login', path_of($r));
+    $b = new Browser();
+    login($b, 'buyer@example.test', 'correct horse battery');
+    pending_sub($buyer, 'TX-TEST-5', 30.00);
+    $first = $b->request('POST', "$APP/subscription/callback", bc_sign(bc_paid('TX-TEST-5', 30.00), $SECRET), [], false);
+    check("a gateway's POST back is bounced to a GET before any session starts", $first['status'] === 303 && empty($first['headers']['set-cookie']), $first['status']);
+    $r = $b->follow($first);
+    check('so the buyer comes back still signed in, to their plan page', path_of($r) === '/subscription' && $sub('TX-TEST-5')['status'] === 'paid', path_of($r));
+    $keepPixel = ['meta_pixel_id_registered' => setting_fresh('meta_pixel_id_registered'), 'consent_mode' => setting_fresh('consent_mode')];
+    set_setting('meta_pixel_id_registered', '123456789012345');
+    set_setting('consent_mode', 'off');
+    pending_sub($buyer, 'TX-TEST-7', 30.00);
+    $r = $b->follow($b->request('POST', "$APP/subscription/callback", bc_sign(bc_paid('TX-TEST-7', 30.00), $SECRET), [], false));
+    check("there, the members' pixel reports the purchase, with the order number to count it once",
+        path_of($r) === '/subscription' && body_has($r, "fbq('track', 'Purchase'") && body_has($r, 'eventID: "TX-TEST-7"'));
+    $r = $b->get("$APP/subscription");
+    check('and only once', body_has($r, 'fbevents.js') && !body_has($r, "fbq('track', 'Purchase'"));
+    foreach ($keepPixel as $k => $v) {
+        set_setting($k, (string) $v);
+    }
+    set_setting('payment_debug', '1');
+    $expected = bc_sign(bc_paid('TX-TEST-6', 30.00), $SECRET)['checksum'];
+    $r = $b->get("$APP/subscription/callback?" . http_build_query(bc_paid('TX-TEST-6', 30.00) + ['checksum' => str_repeat('0', 64)]));
+    check('the payment debug panel never shows the checksum it expects', body_has($r, 'Payment debug info') && body_has($r, 'does not match') && !str_contains($r['body'], $expected));
+    set_setting('payment_debug', '0');
+
+    section('payments: checkout');
+    $page = $b->get("$APP/subscription");
+    $r = $b->post("$APP/subscription/checkout", ['_csrf' => Browser::csrf($page['body']), 'days' => '30', 'gateway' => 'stripe']);
+    check("a gateway the admin turned off can't be used", path_of($r) === '/subscription' && body_has($r, 'Please choose a payment method')
+        && !row("SELECT id FROM subscriptions WHERE user_id = ? AND status = 'pending'", [$buyer]), path_of($r));
+    $siteCurrency = [setting_fresh('currency_code'), setting_fresh('currency_symbol')];
+    set_setting('currency_code', 'USD');
+    set_setting('currency_symbol', '$');
+    $r = $b->post("$APP/subscription/checkout", ['_csrf' => Browser::csrf($r['body']), 'days' => '30', 'gateway' => 'bayarcash']);
+    check('Bayarcash (MYR only) is turned away for a site priced in USD', body_has($r, "Bayarcash can't take payments in USD"));
+    set_setting('currency_code', 'MYR');
+    set_setting('currency_symbol', 'RM');
+    $r = $b->post("$APP/subscription/checkout", ['_csrf' => Browser::csrf($r['body']), 'days' => '30', 'gateway' => 'bayarcash']);
+    check("a payment that can't start says so, without the gateway's error text", body_has($r, 'Could not start the payment') && !body_has($r, 'CURL') && !body_has($r, '127.0.0.1:9'));
+    check('...and leaves no pending order behind', !row("SELECT id FROM subscriptions WHERE user_id = ? AND status = 'pending'", [$buyer]));
+    set_setting('currency_code', $siteCurrency[0] ?? 'USD');
+    set_setting('currency_symbol', $siteCurrency[1] ?? '$');
+    $r = $b->get("$APP/subscription?error=" . urlencode('Call +1 555 to renew'));
+    check('the plan page does not print text from the address bar', !body_has($r, 'Call +1 555'));
+    $r = $b->post("$APP/subscription/redeem", ['_csrf' => Browser::csrf($r['body']), 'order_number' => 'BC-123']);
+    check('redeeming an order needs the Bayarcash API token set', body_has($r, 'Redeeming is not available'));
+    $keepRedeem = ['bayarcash_api_token_sandbox' => setting_fresh('bayarcash_api_token_sandbox'), 'bayarcash_redeem_portals' => setting_fresh('bayarcash_redeem_portals'), 'extension_enabled' => setting_fresh('extension_enabled')];
+    set_setting('bayarcash_api_token_sandbox', 'test-token');
+    set_setting('extension_enabled', '1');
+    set_setting('bayarcash_redeem_portals', '');
+    $r = $b->get("$APP/subscription");
+    $r2 = $b->post("$APP/subscription/redeem", ['_csrf' => Browser::csrf($r['body']), 'order_number' => 'BC-124']);
+    check('...and a payment link portal listed: with none, no box is shown and nothing can be redeemed',
+        !body_has($r, 'Already paid through a payment link?') && body_has($r2, 'Redeeming is not available'));
+    set_setting('bayarcash_redeem_portals', 'Lifetime Link');
+    pending_order('ORD-REDEEM-1', 5.00);
+    $r = $b->get("$APP/subscription");
+    $r2 = $b->post("$APP/subscription/redeem", ['_csrf' => Browser::csrf($r['body']), 'order_number' => 'ORD-REDEEM-1']);
+    check("with one, the box is offered, but an order from the site's own store can't be redeemed",
+        body_has($r, 'Already paid through a payment link?') && body_has($r2, 'not paid through a payment link')
+        && (int) row("SELECT extension FROM users WHERE id = ?", [$buyer])['extension'] === 0);
+    q("DELETE FROM orders WHERE order_number = 'ORD-REDEEM-1'");
+    foreach ($keepRedeem as $k => $v) {
+        set_setting($k, (string) $v);
+    }
+
+    section('payments: "Manage billing"');
+    $portalWas = setting_fresh('stripe_portal_url');
+    set_setting('stripe_portal_url', '');
+    $page = $b->get("$APP/subscription");
+    check('with no Stripe customer and no link set, there is no button', !str_contains($page['body'], 'subscription/billing'));
+    $r = $b->post("$APP/subscription/billing", ['_csrf' => Browser::csrf($page['body'])]);
+    check('and the address says so', path_of($r) === '/subscription' && body_has($r, "no billing page to open"));
+    set_setting('stripe_portal_url', 'https://billing.example.test/p/login/abc');
+    $page = $b->get("$APP/subscription");
+    check('with a link set in Settings, the plan page and dashboard have the button', str_contains($page['body'], 'subscription/billing') && body_has($page, 'Manage billing')
+        && str_contains($b->get("$APP/dashboard")['body'], 'subscription/billing'));
+    $r = $b->request('POST', "$APP/subscription/billing", ['_csrf' => Browser::csrf($page['body'])]);
+    check('it opens that link', $r['status'] === 303 && ($r['headers']['location'][0] ?? '') === 'https://billing.example.test/p/login/abc', (string) $r['status']);
+    set_setting('stripe_portal_url', 'javascript:alert(1)');
+    $r = $b->request('POST', "$APP/subscription/billing", ['_csrf' => Browser::csrf($page['body'])]);
+    check('only an https:// link', $r['status'] !== 303 || !str_starts_with($r['headers']['location'][0] ?? '', 'javascript'));
+    check('it is a form with its token', $b->request('POST', "$APP/subscription/billing", [])['status'] === 419);
+    set_setting('stripe_portal_url', $portalWas ?? '');
+
+    section('payments: Stripe webhooks');
+    $body = json_encode(['id' => 'evt_test', 'type' => 'test.ping', 'data' => ['object' => []]]);
+    $stripeSig = function ($t) use ($body) {
+        return 't=' . $t . ',v1=' . hash_hmac('sha256', $t . '.' . $body, 'whsec_test');
+    };
+    $stripeSend = function ($header) use ($APP, $body) {
+        return (new Browser())->request('POST', "$APP/subscription/stripe-webhook", $body, ['Content-Type: application/json', 'Stripe-Signature: ' . $header]);
+    };
+    check('an event signed now is accepted', $stripeSend($stripeSig(time()))['status'] === 200);
+    check('the same event signed 10 minutes ago is refused (no replays)', $stripeSend($stripeSig(time() - 600))['status'] === 400);
+    check('a wrong signature is refused', $stripeSend('t=' . time() . ',v1=' . str_repeat('a', 64))['status'] === 400);
+
+    section('payments: store orders');
+    $shook = function ($fields) use ($APP) {
+        return (new Browser())->request('POST', "$APP/store/webhook", $fields);
+    };
+    $ord = function ($n) {
+        return row("SELECT * FROM orders WHERE order_number = ?", [$n]);
+    };
+    pending_order('ORD-TEST-1', 50.00);
+    check('an unsigned store callback is refused', $shook(bc_paid('ORD-TEST-1', 50.00))['status'] === 400 && $ord('ORD-TEST-1')['status'] === 'pending');
+    $shook(bc_sign(bc_paid('ORD-TEST-1', 5.00), $SECRET));
+    check('a signed "paid" for less than the order delivers nothing', $ord('ORD-TEST-1')['status'] === 'failed');
+    pending_order('ORD-TEST-2', 50.00);
+    $shook(bc_sign(bc_paid('ORD-TEST-2', 50.00), $SECRET));
+    check('the right amount marks the order paid', $ord('ORD-TEST-2')['status'] === 'paid');
+
+    section('payments: store prices per currency, stock and products');
+    $keepStore = [];
+    foreach (['currency_map', 'store_currency_switcher', 'store_tax_enabled', 'store_tax_rate', 'store_fee_enabled', 'store_fee_percent', 'store_fee_fixed', 'pricing_model', 'store_page_prefix'] as $k) {
+        $keepStore[$k] = setting_fresh($k);
+    }
+    set_setting('currency_map', json_encode([['code' => 'MYR', 'symbol' => 'RM', 'enabled' => true, 'is_default' => true], ['code' => 'USD', 'symbol' => '$', 'enabled' => true]]));
+    set_setting('store_currency_switcher', '1');
+    set_setting('store_page_prefix', 'p');
+    foreach (['store_tax_enabled' => '1', 'store_tax_rate' => '10', 'store_fee_enabled' => '1', 'store_fee_percent' => '0', 'store_fee_fixed' => json_encode(['MYR' => '1'])] as $k => $v) {
+        set_setting($k, $v);
+    }
+    q("DELETE FROM orders WHERE buyer_email = 'shop@example.test' OR order_number IN ('ORD-STOCK-1', 'ORD-KEY-1')");
+    q("DELETE FROM custom_pages WHERE slug = 'lx-test-shop'");
+    q("INSERT INTO custom_pages (slug, title, content, is_active, checkout_items) VALUES ('lx-test-shop', 'Test shop', '<p>Shop</p>', 1, ?)", [json_encode([
+        ['name' => 'Sticker', 'prices' => ['MYR' => '20', 'USD' => '5'], 'stock_enabled' => true, 'stock_qty' => 5, 'qty_enabled' => true],
+        ['name' => 'Ebook', 'prices' => ['USD' => '9'], 'delivery_type' => 'text', 'delivery_content' => 'lx-ebook-link'],
+    ])]);
+    $shopId = (int) db()->lastInsertId();
+    $shop = new Browser();
+    $pg = $shop->get("$APP/p/lx-test-shop");
+    check("an item with no price in the shopper's currency says it isn't sold in it, never \"free\"",
+        $pg['status'] === 200 && body_has($pg, 'Not sold in MYR') && !body_has($pg, '>Free<'));
+    check('the box shows the tax and the payment fee that checkout adds', body_has($pg, 'Tax (10%)') && body_has($pg, 'Payment fee') && body_has($pg, 'taxRate = 10'));
+    $co1 = $shop->request('POST', "$APP/store/checkout", ['_csrf' => Browser::csrf($pg['body']), 'page' => 'lx-test-shop', 'gateway' => 'bayarcash',
+        'buyer_email' => 'shop@example.test', 'buyer_name' => 'Shop Per', 'item_qty' => [0 => 0, 1 => 1]]);
+    check('and checkout will not sell it in that currency', in_array($co1['status'], [302, 303], true) && !row("SELECT id FROM orders WHERE buyer_email = 'shop@example.test'"), $co1['status']);
+
+    q("INSERT INTO orders (order_number, token, page_id, product_name, buyer_email, currency_code, subtotal, total, gateway, status, items) VALUES ('ORD-STOCK-1', 'tok-stock-1', ?, 'Sticker', 'payer@example.test', 'MYR', 40, 40, 'bayarcash', 'pending', ?)",
+        [$shopId, json_encode([['index' => 0, 'name' => 'Sticker', 'unit' => 20, 'qty' => 2, 'total' => 40, 'delivery_type' => 'none', 'delivery_content' => '']])]);
+    $stockLeft = function () use ($shopId) {
+        return json_decode(row("SELECT checkout_items FROM custom_pages WHERE id = ?", [$shopId])['checkout_items'], true)[0]['stock_qty'] ?? null;
+    };
+    $shook(bc_sign(bc_paid('ORD-STOCK-1', 40.00), $SECRET));
+    check('a paid order takes its items off the stock count', $ord('ORD-STOCK-1')['status'] === 'paid' && $stockLeft() === 3, json_encode([$ord('ORD-STOCK-1')['status'], $stockLeft()]));
+    $shook(bc_sign(bc_paid('ORD-STOCK-1', 40.00), $SECRET));
+    check('...once, however often the payment service says so', $stockLeft() === 3);
+
+    $sa = new Browser();
+    make_user('storeadmin@example.test', ['name' => 'Store Admin', 'role' => 'Admin']);
+    login($sa, 'storeadmin@example.test', 'correct horse battery');
+    $list = $sa->get("$APP/admin/store/products");
+    $form = $sa->get("$APP/admin/store/products/create");
+    check('the admin has a Products page in the store menu', $list['status'] === 200 && body_has($list, 'admin/store/products/create') && $form['status'] === 200);
+    q("DELETE p, k FROM products p LEFT JOIN product_keys k ON k.product_id = p.id WHERE p.slug = 'lx-test-key'");
+    $sa->post("$APP/admin/store/products/create", ['_csrf' => Browser::csrf($form['body']), 'name' => 'LX test key', 'slug' => 'lx-test-key',
+        'prices' => ['MYR' => '30'], 'is_active' => '1', 'delivery_type' => 'keys', 'new_keys' => "KEY-AAA\nKEY-BBB"]);
+    $prod = row("SELECT * FROM products WHERE slug = 'lx-test-key'");
+    check('a product made there keeps its price and its licence keys', $prod && (float) $prod['amount'] == 30
+        && (int) row("SELECT COUNT(*) c FROM product_keys WHERE product_id = ?", [$prod['id'] ?? 0])['c'] === 2);
+    $cat = $shop->get("$APP/store");
+    check('it is in the store, at its price', body_has($cat, 'LX test key') && body_has($cat, '30.00'));
+    $sc = $shop->request('POST', "$APP/store/set-currency", ['_csrf' => Browser::csrf($cat['body']), 'currency' => 'USD', 'redirect' => "$APP/store"]);
+    $pp = $shop->get("$APP/store/lx-test-key");
+    check('in a currency it has no price in, it is not sold (not charged as 30 dollars)', body_has($pp, 'Not sold in USD') && !body_has($pp, 'name="buyer_email"'),
+        json_encode([body_has($pp, 'Not sold in USD'), body_has($pp, 'name="buyer_email"'), body_has($pp, 'Not sold in MYR'), $pp['status'], preg_match('/selected>([A-Z]{3})/', $pp['body'], $m) ? $m[1] : '']));
+    $co2 = $shop->request('POST', "$APP/store/checkout", ['_csrf' => Browser::csrf($pp['body']), 'slug' => 'lx-test-key', 'gateway' => 'bayarcash',
+        'buyer_email' => 'shop@example.test', 'buyer_name' => 'Shop Per']);
+    check('...even when checkout is asked directly', in_array($co2['status'], [302, 303], true) && !row("SELECT id FROM orders WHERE buyer_email = 'shop@example.test'"), $co2['status']);
+    q("INSERT INTO orders (order_number, token, product_id, product_name, buyer_email, currency_code, subtotal, total, gateway, status) VALUES ('ORD-KEY-1', 'tok-key-1', ?, 'LX test key', 'payer@example.test', 'MYR', 30, 30, 'bayarcash', 'pending')", [$prod['id'] ?? 0]);
+    $shook(bc_sign(bc_paid('ORD-KEY-1', 30.00), $SECRET));
+    check('a paid order gets the next licence key', ($ord('ORD-KEY-1')['delivered'] ?? '') === 'KEY-AAA'
+        && (int) row("SELECT COUNT(*) c FROM product_keys WHERE product_id = ? AND order_id IS NULL", [$prod['id'] ?? 0])['c'] === 1);
+    q("UPDATE product_keys SET order_id = 0 WHERE product_id = ? AND order_id IS NULL", [$prod['id'] ?? 0]);
+    $shop->request('POST', "$APP/store/set-currency", ['_csrf' => Browser::csrf($cat['body']), 'currency' => 'MYR', 'redirect' => "$APP/store"]);
+    check('with no keys left, it says it is sold out', body_has($shop->get("$APP/store/lx-test-key"), 'Sold out'));
+
+    set_setting('pricing_model', 'fixed');
+    q("DELETE FROM subscription_plans WHERE name = 'LX USD only'");
+    q("INSERT INTO subscription_plans (name, amount, prices, duration_days, is_active) VALUES ('LX USD only', 9, ?, 30, 1)", [json_encode(['USD' => '9'])]);
+    $usdPlan = (int) db()->lastInsertId();
+    $mu = make_user('myr@example.test', ['name' => 'Ringgit User']);
+    q("UPDATE users SET currency_code = 'MYR', currency_symbol = 'RM' WHERE id = ?", [$mu]);
+    $mb = new Browser();
+    login($mb, 'myr@example.test', 'correct horse battery');
+    $sp = $mb->get("$APP/subscription");
+    $r = $mb->post("$APP/subscription/checkout", ['_csrf' => Browser::csrf($sp['body']), 'plan_id' => $usdPlan, 'gateway' => 'bayarcash']);
+    check("a plan with no price in the member's currency is not offered, nor charged in it",
+        !body_has($sp, 'LX USD only') && body_has($r, 'no price in MYR') && !row("SELECT id FROM subscriptions WHERE user_id = ?", [$mu]));
+
+    q("DELETE FROM subscription_plans WHERE id = ?", [$usdPlan]);
+    q("DELETE p, k FROM products p LEFT JOIN product_keys k ON k.product_id = p.id WHERE p.slug = 'lx-test-key'");
+    q("DELETE FROM custom_pages WHERE id = ?", [$shopId]);
+    q("DELETE FROM orders WHERE buyer_email = 'shop@example.test' OR order_number IN ('ORD-STOCK-1', 'ORD-KEY-1')");
+    foreach ($keepStore as $k => $v) {
+        set_setting($k, (string) $v);
+    }
+
+    section('payments: a payment method added in payments/ (Example Pay)');
+    // The example gateway, run against the stand-in for its service in tests/fake-idp.php
+    $ROOT = dirname(__DIR__);
+    @mkdir("$ROOT/payments", 0755, true);
+    copy("$ROOT/payments/examples/ExampleGateway.php", "$ROOT/payments/ExampleGateway.php");
+    $WH = 'whsec_example';
+    idp('/_control/pay', ['secret_key' => 'sk_test_example']);
+    foreach (['gateway_example_enabled' => '0', 'pay_example_secret_key' => '', 'pay_example_webhook_secret' => '',
+        'pay_example_api_url' => "$IDP/pay/v1", 'currency_code' => 'USD', 'currency_symbol' => '$', 'currency_map' => '',
+        'gateway_bayarcash_enabled' => '0'] as $k => $v) {
+        set_setting($k, $v);
+    }
+    $adm = new Browser();
+    make_user('payadmin@example.test', ['name' => 'Pay Admin', 'role' => 'Admin']);
+    login($adm, 'payadmin@example.test', 'correct horse battery');
+    $page = $adm->get("$APP/admin/settings");
+    check('Settings shows a card for it, with its settings and its notification address',
+        body_has($page, 'Example Pay') && body_has($page, 'name="pay_example_secret_key"') && body_has($page, "$APP/pay/example/notify"));
+    check('the blueprint is on the page, with the base class and the example filled in',
+        body_has($page, 'abstract class PaymentGateway') && body_has($page, 'class ExampleGateway extends PaymentGateway')
+        && !body_has($page, '{{BASE_CLASS}}') && !body_has($page, 'TEMPLATE'));
+    $adm->post("$APP/admin/settings", ['_csrf' => Browser::csrf($page['body']), 'form_section' => 'gateways',
+        'gateway_example_enabled' => '1', 'pay_example_secret_key' => 'sk_test_example', 'pay_example_webhook_secret' => $WH,
+        'pay_example_api_url' => "$IDP/pay/v1", 'pay_example_not_a_field' => 'x']);
+    check('the admin turns it on and saves its settings (and nothing it did not ask for)',
+        setting_fresh('gateway_example_enabled') === '1' && setting_fresh('pay_example_secret_key') === 'sk_test_example'
+        && !row("SELECT 1 FROM settings WHERE `key` = 'pay_example_not_a_field'"));
+
+    $exHook = function ($order, $status, $amountMinor, $currency = 'USD', $when = null, $secret = null) use ($APP, $WH) {
+        $body = json_encode(['type' => 'checkout.updated', 'data' => ['id' => 'chk_' . substr(md5($order), 0, 12), 'reference' => $order,
+            'status' => $status, 'amount' => $amountMinor, 'currency' => $currency]]);
+        $t = (string) ($when ?? time());
+        $sig = 't=' . $t . ',v1=' . hash_hmac('sha256', $t . '.' . $body, $secret ?? $WH);
+        return (new Browser())->request('POST', "$APP/pay/example/notify", $body, ['Content-Type: application/json', 'Example-Signature: ' . $sig]);
+    };
+    $exOrder = function ($order, $amount, $gateway = 'example') use ($buyer) {
+        q("DELETE FROM subscriptions WHERE order_number = ?", [$order]);
+        q("INSERT INTO subscriptions (user_id, plan_name, amount, currency_code, duration_days, status, order_number, gateway) VALUES (?, '30 Days Access', ?, 'USD', 30, 'pending', ?, ?)",
+            [$buyer, $amount, $order, $gateway]);
+    };
+    q("UPDATE users SET expires_at = NULL WHERE id = ?", [$buyer]);
+
+    $page = $b->get("$APP/subscription");
+    check('the plan page offers it', body_has($page, 'Example Pay') && body_has($page, 'value="example"'));
+    $r = $b->request('POST', "$APP/subscription/checkout", ['_csrf' => Browser::csrf($page['body']), 'days' => '30', 'gateway' => 'example']);
+    $made = row("SELECT * FROM subscriptions WHERE user_id = ? AND gateway = 'example' ORDER BY id DESC LIMIT 1", [$buyer]);
+    $checkouts = idp('/_control/pay/checkouts') ?: [];
+    $chk = $made ? ($checkouts[$made['payment_id']] ?? null) : null;
+    check('checkout sends the buyer to its payment page', in_array($r['status'], [302, 303], true)
+        && str_starts_with($r['headers']['location'][0] ?? '', "$IDP/pay/checkout/chk_"), $r['status'] . ' ' . ($r['headers']['location'][0] ?? ''));
+    check('...for the order, in minor units, with the return and notification addresses', $chk
+        && $chk['reference'] === $made['order_number'] && $chk['amount'] === 3000 && $chk['currency'] === 'USD'
+        && $chk['notify_url'] === "$APP/pay/example/notify" && $chk['success_url'] === "$APP/pay/example/return?order=" . $made['order_number'],
+        json_encode($chk));
+
+    $exOrder('TX-TEST-EX1', 30.00);
+    $r = (new Browser())->request('POST', "$APP/pay/example/notify", json_encode(['type' => 'checkout.updated', 'data' => ['reference' => 'TX-TEST-EX1',
+        'status' => 'paid', 'amount' => 3000, 'currency' => 'USD']]), ['Content-Type: application/json']);
+    check('an unsigned "paid" notification is refused', $r['status'] === 400 && $sub('TX-TEST-EX1')['status'] === 'pending', $r['status']);
+    $r = $exHook('TX-TEST-EX1', 'paid', 3000, 'USD', null, 'whsec_wrong');
+    check('...and one signed with another secret', $r['status'] === 400 && $sub('TX-TEST-EX1')['status'] === 'pending');
+    $r = $exHook('TX-TEST-EX1', 'paid', 3000, 'USD', time() - 600);
+    check('...and a correctly signed one from 10 minutes ago (a replay)', $r['status'] === 400 && $sub('TX-TEST-EX1')['status'] === 'pending');
+    $r = $exHook('TX-TEST-EX1', 'paid', 100);
+    check('a signed "paid" for a smaller amount grants nothing', $r['status'] === 200 && $sub('TX-TEST-EX1')['status'] === 'failed' && $expiry() === null,
+        $r['status'] . ' ' . $sub('TX-TEST-EX1')['status']);
+    $exOrder('TX-TEST-EX2', 30.00);
+    $exHook('TX-TEST-EX2', 'paid', 3000, 'EUR');
+    check('...nor one in another currency', $sub('TX-TEST-EX2')['status'] === 'failed' && $expiry() === null);
+    $exOrder('TX-TEST-EX3', 30.00, 'bayarcash');
+    $exHook('TX-TEST-EX3', 'paid', 3000);
+    check('...nor one for an order started with another payment method', $sub('TX-TEST-EX3')['status'] === 'pending' && $expiry() === null);
+    $exOrder('TX-TEST-EX4', 30.00);
+    $r = $exHook('TX-TEST-EX4', 'paid', 3000);
+    $e1 = $expiry();
+    check("a signed \"paid\" for the order's amount grants its 30 days, and answers OK",
+        $r['status'] === 200 && trim($r['body']) === 'OK' && $sub('TX-TEST-EX4')['status'] === 'paid' && $e1 && abs(strtotime($e1) - strtotime('+30 days')) < 300,
+        $r['status'] . ' ' . $e1);
+    $exHook('TX-TEST-EX4', 'paid', 3000);
+    check('the same notification again adds no more days', $expiry() === $e1);
+    $exHook('TX-TEST-EX4', 'failed', 3000);
+    check('a later "failed" does not undo a paid order', $sub('TX-TEST-EX4')['status'] === 'paid');
+
+    // The buyer coming back: the gateway asks the service, whatever the address says
+    $page = $b->get("$APP/subscription");
+    $b->request('POST', "$APP/subscription/checkout", ['_csrf' => Browser::csrf($page['body']), 'days' => '30', 'gateway' => 'example']);
+    $made = row("SELECT * FROM subscriptions WHERE user_id = ? AND gateway = 'example' ORDER BY id DESC LIMIT 1", [$buyer]);
+    $r = $b->get("$APP/pay/example/return?order=" . urlencode($made['order_number']) . '&status=paid&amount=3000');
+    check("coming back with \"paid\" in the address grants nothing while the service says it's open",
+        path_of($r) === '/subscription' && $sub($made['order_number'])['status'] === 'pending' && body_has($r, 'still confirming'), path_of($r));
+    idp('/_control/pay/set', ['id' => $made['payment_id'], 'status' => 'paid']);
+    $first = $b->request('POST', "$APP/pay/example/return?order=" . urlencode($made['order_number']), ['checkout' => $made['payment_id']], [], false);
+    check("a POST back from the service is bounced to a GET before any session starts", $first['status'] === 303 && empty($first['headers']['set-cookie']), $first['status']);
+    $r = $b->follow($first);
+    check('once the service says paid, coming back grants it and shows the success window',
+        $sub($made['order_number'])['status'] === 'paid' && path_of($r) === '/subscription' && str_contains($r['url'], 'payment=success'), $r['url']);
+    $r = (new Browser())->get("$APP/pay/example/return?order=TX-NOT-THERE");
+    check('an unknown order on the return address changes nothing', $r['status'] === 200 && !row("SELECT 1 FROM subscriptions WHERE order_number = 'TX-NOT-THERE'"));
+
+    set_setting('currency_code', 'CHF');
+    $page = $b->get("$APP/subscription");
+    check('it is not offered for a currency it does not take', !body_has($page, 'value="example"'));
+    $r = $b->post("$APP/subscription/checkout", ['_csrf' => Browser::csrf($page['body']), 'days' => '30', 'gateway' => 'example']);
+    check('...and checkout says so', body_has($r, "Example Pay can't take payments in CHF"));
+    set_setting('currency_code', 'USD');
+
+    pending_order('ORD-TEST-EX1', 50.00);
+    q("UPDATE orders SET gateway = 'example', currency_code = 'USD' WHERE order_number = 'ORD-TEST-EX1'");
+    $exHook('ORD-TEST-EX1', 'paid', 5000);
+    check('a store order paid through it is marked paid', $ord('ORD-TEST-EX1')['status'] === 'paid');
+
+    set_setting('gateway_example_enabled', '0');
+    $exOrder('TX-TEST-EX5', 30.00);
+    $r = $exHook('TX-TEST-EX5', 'paid', 3000);
+    check('turned off, it no longer listens', $r['status'] === 404 && $sub('TX-TEST-EX5')['status'] === 'pending', $r['status']);
+    $page = $b->get("$APP/subscription");
+    $r = $b->post("$APP/subscription/checkout", ['_csrf' => Browser::csrf($page['body']), 'days' => '30', 'gateway' => 'example']);
+    check('...and checkout refuses it', body_has($r, 'Please choose a payment method'));
+
+    // Broken files: one PHP can't parse, one that stops PHP while loading (a signature that doesn't
+    // match the base class). Neither may take the site down for good.
+    file_put_contents("$ROOT/payments/TypoGateway.php", "<?php\nclass TypoGateway extends PaymentGateway {\n    public function id(): string { return 'typo' }\n}\n");
+    file_put_contents("$ROOT/payments/CrashGateway.php", "<?php\nclass CrashGateway extends PaymentGateway {\n    public function id(): string { return 'crash'; }\n    public function name(): string { return 'Crash'; }\n    public function start(\$payment) { return []; }\n    public function confirm(array \$request): ?array { return null; }\n}\n");
+    $r = $adm->request('GET', "$APP/admin/settings");
+    check('a file that stops PHP breaks the page that loads it, once', $r['status'] === 500 || !body_has($r, 'Payment gateways'), $r['status']);
+    @touch("$ROOT/tmp/payments/CrashGateway.loading", time() - 60);
+    $page = $adm->get("$APP/admin/settings");
+    check('...then it is switched off, and Settings says why', $page['status'] === 200 && body_has($page, 'payments/CrashGateway.php is turned off'), $page['status']);
+    check('a file PHP cannot read is skipped, and Settings says why', body_has($page, 'payments/TypoGateway.php is not used'));
+    check('the plan page still works', $b->get("$APP/subscription")['status'] === 200);
+
+    unlink("$ROOT/payments/TypoGateway.php");
+    unlink("$ROOT/payments/CrashGateway.php");
+    @unlink("$ROOT/tmp/payments/CrashGateway.loading");
+    unlink("$ROOT/payments/ExampleGateway.php");
+    q("DELETE FROM users WHERE email = 'payadmin@example.test'");
+    q("DELETE FROM orders WHERE order_number LIKE 'ORD-TEST-%'");
+    q("DELETE FROM subscriptions WHERE order_number LIKE 'TX-TEST-%' OR (user_id = ? AND gateway = 'example')", [$buyer]);
+}
+
+// ---- Email -----------------------------------------------------------------------------------
+
+$MAILDIR = getenv('LX_MAIL_DIR') ?: '/tmp/lx-mail';
+
+// The first message the stand-in mail server (tests/fake-smtp.php) took for $addr, waiting for it.
+function wait_mail_to($addr, $seconds = 15)
+{
+    global $MAILDIR;
+    $end = microtime(true) + $seconds;
+    do {
+        foreach (glob("$MAILDIR/*.eml") ?: [] as $f) {
+            $t = (string) file_get_contents($f);
+            if (stripos($t, "X-Envelope-To: <$addr>") !== false) {
+                return $t;
+            }
+        }
+        usleep(250000);
+    } while (microtime(true) < $end);
+    return null;
+}
+
+function mail_header($msg, $name)
+{
+    if (!preg_match('/^' . preg_quote($name, '/') . ': ([^\r\n]*(?:\r?\n[ \t][^\r\n]*)*)/mi', (string) $msg, $m)) {
+        return null;
+    }
+    return trim(preg_replace('/\r?\n[ \t]/', ' ', $m[1]));
+}
+
+if (in_array('mail', $GROUPS, true)) {
+    section('email');
+    fresh_limits();
+    foreach (glob("$MAILDIR/*.eml") ?: [] as $f) {
+        unlink($f);
+    }
+    $mailSettings = [];
+    foreach (['mail_mailer' => 'smtp', 'mail_host' => '127.0.0.1', 'mail_port' => '2525', 'mail_encryption' => 'none', 'mail_username' => '',
+        'mail_password' => '', 'mail_from_address' => 'hello@example.test', 'mail_from_name' => 'Ünïcode Shop, Inc.'] as $k => $v) {
+        $mailSettings[$k] = setting_fresh($k);
+        set_setting($k, $v);
+    }
+    $oldSubject = row("SELECT subject FROM email_templates WHERE slug = 'email_verification'")['subject'] ?? null;
+    q("UPDATE email_templates SET subject = ? WHERE slug = 'email_verification'", ['Welcome {{name}} — vérifiez votre adresse']);
+    @unlink('/tmp/lx-pwned');
+    $evil = 'Mallory $(touch /tmp/lx-pwned) `touch /tmp/lx-pwned`';
+    make_user('mallory@example.test', ['name' => $evil, 'verified' => false]);
+    make_user('nina@example.test', ['name' => "Nina\r\nBcc: spy@example.test", 'verified' => false]);
+    $b = new Browser();
+    $page = $b->get("$APP/login");
+    $b->post("$APP/resend-verification", ['_csrf' => Browser::csrf($page['body']), 'email' => 'mallory@example.test']);
+    $msg = wait_mail_to('mallory@example.test');
+    check('the verification email goes out over SMTP, in the background', $msg !== null);
+    usleep(500000);
+    check('a name with shell commands in it runs nothing on the server', !file_exists('/tmp/lx-pwned'));
+    $rawSubject = (string) mail_header($msg, 'Subject');
+    $subject = mb_decode_mimeheader($rawSubject);
+    check('the subject keeps its accents, encoded for every mail program', str_contains($rawSubject, '=?UTF-8?B?') && !preg_match('/[^\x20-\x7E]/', $rawSubject)
+        && $subject === "Welcome $evil — vérifiez votre adresse", $subject);
+    check('so does the sender name', mb_decode_mimeheader((string) mail_header($msg, 'From')) === 'Ünïcode Shop, Inc. <hello@example.test>');
+    check('it has a Message-ID, and a base64 body with short lines', preg_match('/^Message-ID: <[a-f0-9]{32}@example\.test>/mi', $msg) === 1
+        && mail_header($msg, 'Content-Transfer-Encoding') === 'base64' && max(array_map('strlen', explode("\n", $msg))) <= 200);
+    check('the job file it used is gone', !glob(ROOT_PATH . '/tmp/mail_*.json'));
+    $page = $b->get("$APP/login");
+    $b->post("$APP/resend-verification", ['_csrf' => Browser::csrf($page['body']), 'email' => 'nina@example.test']);
+    $msg = wait_mail_to('nina@example.test');
+    check('a line break in a name adds no header of its own', $msg !== null && !preg_match('/^Bcc:/mi', $msg)
+        && mail_header($msg, 'X-Envelope-To') === '<nina@example.test>');
+    set_setting('mail_mailer', 'mail');
+    foreach (glob("$MAILDIR/*.eml") ?: [] as $f) {
+        unlink($f);
+    }
+    $page = $b->get("$APP/login");
+    $b->post("$APP/resend-verification", ['_csrf' => Browser::csrf($page['body']), 'email' => 'nina@example.test']);
+    sleep(3);
+    $log = row("SELECT status, error_message FROM email_logs WHERE recipient = 'nina@example.test' ORDER BY id DESC LIMIT 1");
+    check('set to PHP mail(), it does not also try SMTP', wait_mail_to('nina@example.test', 1) === null
+        && ($log['status'] === 'success' || $log['error_message'] === 'PHP mail() failed.'), json_encode($log));
+
+    foreach ($mailSettings as $k => $v) {
+        set_setting($k, $v ?? '');
+    }
+    if ($oldSubject !== null) {
+        q("UPDATE email_templates SET subject = ? WHERE slug = 'email_verification'", [$oldSubject]);
+    }
+}
+
+// ---- Admin settings --------------------------------------------------------------------------
+
+if (in_array('admin', $GROUPS, true)) {
+    section('admin: sign-in settings');
+    fresh_limits();
+    $aid = make_user('admin@example.test', ['name' => 'Site Admin', 'role' => 'Admin']);
+    $b = new Browser();
+    login($b, 'admin@example.test', 'correct horse battery');
+    $page = $b->get("$APP/admin/settings");
+    check('the settings page has the Social & SSO card', body_has($page, 'Social and SSO sign-in'));
+    $b->post("$APP/admin/settings", ['_csrf' => Browser::csrf($page['body']), 'form_section' => 'general', 'default_country' => 'gb', 'signup_phone' => 'required']);
+    check('the default country and the phone at sign-up are saved', setting_fresh('default_country') === 'GB' && setting_fresh('signup_phone') === 'required');
+    $page = $b->get("$APP/admin/settings");
+    $b->post("$APP/admin/settings", ['_csrf' => Browser::csrf($page['body']), 'form_section' => 'general', 'default_country' => 'XX', 'signup_phone' => 'sometimes']);
+    check('a country or a choice that does not exist is not', setting_fresh('default_country') === 'GB' && setting_fresh('signup_phone') === 'required');
+    set_setting('default_country', 'US');
+    set_setting('signup_phone', 'optional');
+    $page = $b->get("$APP/admin/settings");
+    check('it shows each callback URL to register', body_has($page, "$APP/auth/google/callback") && body_has($page, "$APP/auth/apple/callback"));
+    $form = ['_csrf' => Browser::csrf($page['body']), 'form_section' => 'sso', 'sso_oidc_enabled' => '1', 'sso_oidc_issuer' => "$IDP/nowhere/", 'sso_oidc_client_id' => 'oidc-client', 'sso_oidc_client_secret' => 'oidc secret:with/odd chars'];
+    $r = $b->post("$APP/admin/settings", $form);
+    check('a wrong issuer is reported when saving', body_has($r, "Couldn't load the OpenID Connect settings") && setting_fresh('sso_oidc_issuer') === "$IDP/nowhere");
+    $form['_csrf'] = Browser::csrf($r['body']);
+    $form['sso_oidc_issuer'] = "$IDP/oidc";
+    $r = $b->post("$APP/admin/settings", $form);
+    check('the right one saves without a warning', !body_has($r, "Couldn't load") && setting_fresh('sso_oidc_issuer') === "$IDP/oidc");
+    $r = (new Browser())->get("$APP/admin/settings");
+    check('the settings page needs an admin', path_of($r) === '/login');
+    $paula = row("SELECT id FROM users WHERE email = 'paula@example.test'")['id'] ?? make_user('paula@example.test', ['name' => 'Paula Plain']);
+    $u = new Browser();
+    login($u, 'paula@example.test', 'correct horse battery');
+    check('a plain user gets 403 there', $u->request('GET', "$APP/admin/settings")['status'] === 403);
+
+    section('admin: actions that change something are forms, not links');
+    $other = make_user('admin2@example.test', ['name' => 'Other Admin', 'role' => 'Admin']);
+    check('opening a user as them is not a link (a page elsewhere could follow it)', $b->request('GET', "$APP/admin/impersonate/$paula")['status'] === 404);
+    check('nor is deleting a backup', $b->request('GET', "$APP/admin/backups/delete?type=db&file=x.sql")['status'] === 404);
+    $page = $b->get("$APP/admin/users");
+    $r = $b->post("$APP/admin/impersonate/$other", ['_csrf' => Browser::csrf($page['body'])]);
+    check("another admin can't be opened as them", path_of($r) === '/admin/users' && body_has($r, "can't be opened as its user"));
+    $r = $b->post("$APP/admin/impersonate/$paula", ['_csrf' => Browser::csrf($r['body'])]);
+    check('a user can, with the form', path_of($r) === '/dashboard' && body_has($r, 'You are currently impersonating'));
+    $r = $b->post("$APP/admin/stop-impersonating", ['_csrf' => Browser::csrf($r['body'])]);
+    check('and "Back to Admin" is a form too', path_of($r) === '/admin/users' && !body_has($r, 'You are currently impersonating'));
+
+    section('admin: uploaded images');
+    $keepFavicon = setting_fresh('app_favicon');
+    $keepIcon512 = setting_fresh('pwa_icon_512');
+    $assets = ROOT_PATH . '/public/uploads/brand';
+    $tmp = sys_get_temp_dir() . '/lx-upload-' . bin2hex(random_bytes(4));
+    @mkdir($tmp);
+    file_put_contents("$tmp/dot.png", base64_decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=='));
+    file_put_contents("$tmp/evil.svg", '<svg xmlns="http://www.w3.org/2000/svg"><script>alert(document.domain)</script></svg>');
+    file_put_contents("$tmp/page.html", '<html><script>alert(1)</script></html>');
+    $send = function ($field, $path, $name, $type) use ($b, $APP) {
+        $page = $b->get("$APP/admin/settings?section=general");
+        return $b->post("$APP/admin/settings", ['_csrf' => Browser::csrf($page['body']), 'form_section' => 'general', $field => new CURLFile($path, $type, $name)]);
+    };
+    @unlink("$assets/favicon.png");
+    $r = $send('favicon', "$tmp/evil.svg", 'icon.svg', 'image/svg+xml');
+    check('an SVG favicon is refused, with a reason', body_has($r, "The favicon wasn't saved"));
+    check('...and nothing was written', !glob("$assets/favicon.svg") && setting_fresh('app_favicon') === $keepFavicon);
+    $r = $send('favicon', "$tmp/page.html", 'icon.png', 'image/png');
+    check('a page renamed .png is refused too', setting_fresh('app_favicon') === $keepFavicon && !is_file("$assets/favicon.png"));
+    $r = $send('favicon', "$tmp/dot.png", 'shell.php', 'application/x-php');
+    check("a real PNG is saved under the site's own name, whatever it was called", setting_fresh('app_favicon') === 'uploads/brand/favicon.png'
+        && is_file("$assets/favicon.png") && !glob("$assets/*.php"));
+    check("...in public/uploads, not over the files that ship in public/assets", !is_file(ROOT_PATH . '/public/assets/favicon.png'));
+    check('...and the page says so', body_has($r, 'Settings saved successfully'));
+    $r = $send('pwa_icon_512', "$tmp/evil.svg", 'icon_512.png', 'image/png');
+    check('the app icons take only PNG', setting_fresh('pwa_icon_512') === $keepIcon512 && body_has($r, '512 px app icon'));
+    foreach (glob("$tmp/*") as $f) {
+        unlink($f);
+    }
+    @rmdir($tmp);
+    @unlink("$assets/favicon.png");
+    set_setting('app_favicon', $keepFavicon);
+
+    section('admin: text from the address bar and from users stays text');
+    $evil = '"><script>lx_xss()</script>';
+    $r = $b->get("$APP/admin/statistics?from=" . urlencode($evil) . '&to=' . urlencode($evil));
+    check('the report dates from the address bar', $r['status'] === 200 && strpos($r['body'], '<script>lx_xss()') === false);
+    $r = $b->get("$APP/admin/traffic?from=" . urlencode($evil));
+    check('...on the traffic page too', $r['status'] === 200 && strpos($r['body'], '<script>lx_xss()') === false);
+    $r = $b->request('GET', "$APP/login", null, ['Host: evil.example"><script>lx_xss()</script>']);
+    check('a made-up Host header gets into no link', strpos($r['body'], 'lx_xss') === false && strpos($r['body'], 'evil.example') === false);
+    $odd = make_user('odd@example.test', ['name' => "O'Brien</script><b>lx_bold</b>"]);
+    $r = $b->get("$APP/admin/users");
+    check("a user's name in the admin's buttons", body_has($r, 'odd@example.test') && strpos($r['body'], '<b>lx_bold</b>') === false && strpos($r['body'], "O'Brien</script>") === false);
+    check('an ID that was never made opens nothing', $b->request('GET', "$APP/user/" . rtrim(strtr(base64_encode('id:1 OR 1'), '+/', '-_'), '='))['status'] === 404
+        && decode_id(hash_id(42)) === 42 && decode_id('bm9wZQ') === null);
+
+    section('traffic: the country of a home page visit');
+    $keepIpinfo = setting_fresh('ipinfo_token');
+    set_setting('ipinfo_token', '');
+    q("DELETE FROM traffic_logs WHERE user_agent LIKE 'lx-test-agent%'");
+    (new Browser())->request('GET', "$APP/", null, ['User-Agent: lx-test-agent-cf', 'CF-IPCountry: MY']);
+    $c = row("SELECT country FROM traffic_logs WHERE user_agent = 'lx-test-agent-cf'")['country'] ?? null;
+    check("behind Cloudflare, it comes from Cloudflare's header", in_array($c, ['Malaysia', 'MY'], true), (string) $c);
+    (new Browser())->request('GET', "$APP/", null, ['User-Agent: lx-test-agent-plain']);
+    $c = row("SELECT country FROM traffic_logs WHERE user_agent = 'lx-test-agent-plain'")['country'] ?? null;
+    check('without Cloudflare or an IPinfo token, no lookup is made: Unknown', $c === 'Unknown', (string) $c);
+    q("DELETE FROM traffic_logs WHERE user_agent LIKE 'lx-test-agent%'");
+    set_setting('ipinfo_token', (string) $keepIpinfo);
+
+    section('admin: ads and analytics only with consent');
+    $was = ['meta_pixel_id_cold' => setting_fresh('meta_pixel_id_cold'), 'custom_script_cold' => setting_fresh('custom_script_cold'), 'consent_mode' => setting_fresh('consent_mode')];
+    set_setting('meta_pixel_id_cold', '123456789012345');
+    set_setting('custom_script_cold', '<script>window.__lxCustom = 1;</script>');
+    set_setting('consent_mode', 'eu');
+    $visit = function (array $headers) use ($APP) {
+        $v = new Browser();
+        return $v->request('GET', "$APP/", null, $headers);
+    };
+    $eu = $visit(['CF-IPCountry: DE']);
+    check('a visitor from the EU is asked first, and nothing tracks them yet',
+        body_has($eu, 'class="consent-bar"') && !body_has($eu, 'fbevents.js') && !body_has($eu, '__lxCustom'));
+    $unknown = $visit([]);
+    check('so is a visitor whose country is not known', body_has($unknown, 'class="consent-bar"') && !body_has($unknown, 'fbevents.js'));
+    $us = $visit(['CF-IPCountry: US']);
+    check('elsewhere the pixels load, with no banner', !body_has($us, 'class="consent-bar"') && body_has($us, 'fbevents.js') && body_has($us, '__lxCustom'));
+    $yes = $visit(['CF-IPCountry: FR', 'Cookie: lx_consent=yes']);
+    check('after a yes they load', !body_has($yes, 'class="consent-bar"') && body_has($yes, 'fbevents.js'));
+    $no = $visit(['CF-IPCountry: FR', 'Cookie: lx_consent=no']);
+    check('after a no they never do, and the question is not asked again', !body_has($no, 'class="consent-bar"') && !body_has($no, 'fbevents.js') && !body_has($no, '__lxCustom'));
+    set_setting('consent_mode', 'all');
+    check('the admin can ask everyone', body_has($visit(['CF-IPCountry: US']), 'class="consent-bar"'));
+    set_setting('consent_mode', 'off');
+    check('or no one', body_has($r = $visit(['CF-IPCountry: DE']), 'fbevents.js') && !body_has($r, 'class="consent-bar"'));
+    set_setting('consent_mode', 'eu');
+    set_setting('meta_pixel_id_cold', '');
+    set_setting('custom_script_cold', '');
+    check('with nothing to track, nobody is asked', !body_has($visit(['CF-IPCountry: DE']), 'class="consent-bar"'));
+    set_setting('meta_pixel_id_cold', '123456789012345');
+
+    $v = new Browser();
+    $page = $v->request('GET', "$APP/", null, ['CF-IPCountry: DE']);
+    $r = $v->request('POST', "$APP/consent", ['_csrf' => Browser::csrf($page['body']), 'answer' => 'no', 'back' => '/?from=banner']);
+    check('answering keeps the answer and goes back to the page', $v->cookie('lx_consent') === 'no' && ($r['headers']['location'][0] ?? '') === '/?from=banner',
+        json_encode([$v->cookie('lx_consent'), $r['status'], $r['headers']['location'][0] ?? '']));
+    $r = $v->request('POST', "$APP/consent", ['_csrf' => Browser::csrf($page['body']), 'answer' => 'yes', 'back' => '//evil.example/']);
+    $r2 = $v->request('POST', "$APP/consent", ['_csrf' => Browser::csrf($page['body']), 'answer' => 'yes', 'back' => '/\evil.example/']);
+    check('only to a page of this site', $v->cookie('lx_consent') === 'yes' && !str_contains($r['headers']['location'][0] ?? 'x', 'evil') && !str_contains($r2['headers']['location'][0] ?? 'x', 'evil'),
+        ($r['headers']['location'][0] ?? '') . ' ' . ($r2['headers']['location'][0] ?? ''));
+    check('without the form token, no answer is taken', (new Browser())->request('POST', "$APP/consent", ['answer' => 'yes'])['status'] === 419);
+
+    $cu = make_user('consent@example.test', ['name' => 'Consent User']);
+    $cb = new Browser();
+    login($cb, 'consent@example.test', 'correct horse battery');
+    $page = $cb->get("$APP/user/" . hash_id($cu));
+    $cb->post("$APP/consent", ['_csrf' => Browser::csrf($page['body']), 'answer' => 'no', 'back' => '/']);
+    check("a signed-in user's answer is kept with the account, for purchases reported from the server",
+        (string) row("SELECT tracking_ok FROM users WHERE id = ?", [$cu])['tracking_ok'] === '0');
+    $cb->post("$APP/consent", ['_csrf' => Browser::csrf($page['body']), 'answer' => 'yes', 'back' => '/']);
+    check('and changed there too', (string) row("SELECT tracking_ok FROM users WHERE id = ?", [$cu])['tracking_ok'] === '1');
+    foreach ($was as $k => $val) {
+        set_setting($k, $val ?? '');
+    }
+
+    section('long lists come a page at a time');
+    $fcmWas = setting_fresh('fcm_enabled');
+    set_setting('fcm_enabled', '1');
+    q("DELETE FROM notifications WHERE title LIKE 'Paging test %'");
+    for ($i = 1; $i <= 35; $i++) {
+        q("INSERT INTO notifications (target_type, title, body, created_at) VALUES ('all', ?, 'x', DATE_ADD(NOW(), INTERVAL ? SECOND))", ["Paging test $i", $i]);
+    }
+    $nu = make_user('pages@example.test', ['name' => 'Page Reader']);
+    q("UPDATE users SET email_verified_at = DATE_SUB(NOW(), INTERVAL 1 HOUR), created_at = DATE_SUB(NOW(), INTERVAL 1 HOUR) WHERE id = ?", [$nu]);
+    $nb = new Browser();
+    login($nb, 'pages@example.test', 'correct horse battery');
+    $p1 = $nb->get("$APP/notifications");
+    $p2 = $nb->get("$APP/notifications?page=2");
+    $ids = array_column(q("SELECT id FROM notifications WHERE title LIKE 'Paging test %'")->fetchAll(PDO::FETCH_ASSOC), 'id');
+    $marks = row("SELECT COUNT(*) n FROM notification_reads WHERE user_id = ? AND notification_id IN (" . implode(',', array_map('intval', $ids)) . ")", [$nu])['n'];
+    check('notifications: 30 a page, newest first, with page links',
+        substr_count($p1['body'], 'data-title="Paging test ') === 30 && body_has($p1, 'data-title="Paging test 35"') && !body_has($p1, 'data-title="Paging test 5"') && body_has($p1, 'aria-label="Pages"'),
+        (string) substr_count($p1['body'], 'data-title="Paging test '));
+    check('the rest on the next page, and each is marked read once seen', substr_count($p2['body'], 'data-title="Paging test ') === 5 && (int) $marks === 35, (string) $marks);
+    q("DELETE FROM notifications WHERE title LIKE 'Paging test %'");
+    set_setting('fcm_enabled', $fcmWas ?? '0');
+
+    section('admin: File Manager and SQLite Explorer');
+    if (!admin_file_tools_enabled()) {
+        $r = $b->request('GET', "$APP/admin/file-manager");
+        check('they are off unless config.php turns them on', $r['status'] === 403 && body_has($r, "define('ADMIN_FILE_TOOLS', true)"));
+        check('the SQLite Explorer too', $b->request('GET', "$APP/admin/sqlite-explorer")['status'] === 403);
+    } else {
+        $r = $b->get("$APP/admin/file-manager");
+        check('turned on, they first ask the admin for their password', path_of($r) === '/admin/confirm-password');
+        $bg = $b->request('GET', "$APP/admin/file-manager/folder-size?path=views", null, ['Accept: */*']);
+        check("...and their background requests answer 401 until then", $bg['status'] === 401);
+        $r = $b->post("$APP/admin/confirm-password", ['_csrf' => Browser::csrf($r['body']), 'next' => '/admin/file-manager', 'password' => 'not my password']);
+        check('a wrong password is refused', path_of($r) === '/admin/confirm-password' && body_has($r, "isn't right"));
+        $r = $b->post("$APP/admin/confirm-password", ['_csrf' => Browser::csrf($r['body']), 'next' => '/admin/file-manager', 'password' => 'correct horse battery']);
+        check('the right one opens the File Manager', path_of($r) === '/admin/file-manager' && $r['status'] === 200);
+        $r = $b->get("$APP/admin/confirm-password?next=" . urlencode('https://elsewhere.example/'));
+        check('it only sends the admin on inside the tools', path_of($r) === '/admin/file-manager');
+        $sibling = dirname(ROOT_PATH) . '/' . basename(ROOT_PATH) . '-sibling-test';
+        @mkdir($sibling);
+        file_put_contents("$sibling/secret.txt", 'outside the app');
+        $r = $b->get("$APP/admin/file-manager/edit?path=" . urlencode('../' . basename($sibling) . '/secret.txt'));
+        check('a folder beside the app whose name starts the same stays out of reach', !body_has($r, 'outside the app'));
+        @unlink("$sibling/secret.txt");
+        @rmdir($sibling);
+
+        $dir = ROOT_PATH . '/lx-edit-test';
+        @mkdir($dir);
+        file_put_contents("$dir/note.txt", "hello\n    indented\n");
+        file_put_contents("$dir/cut.txt", str_repeat('a', 8191) . "\u{e9} and more");
+        $png = "\x89PNG\r\n\x1a\n\0\0\0\rIHDR" . str_repeat("\0", 20);
+        file_put_contents("$dir/pic.png", $png);
+        file_put_contents("$dir/big.txt", str_repeat("line of text\n", 170000));
+        $r = $b->get("$APP/admin/file-manager/edit?path=lx-edit-test/note.txt");
+        check('a text file opens in the editor', $r['status'] === 200 && str_contains($r['body'], 'id="contentInput"') && body_has($r, '    indented'));
+        check('the editor loads no script from another site', !str_contains($r['body'], 'cdnjs') && !str_contains($r['body'], 'ace.js'));
+        $r = $b->post("$APP/admin/file-manager/edit", ['_csrf' => Browser::csrf($r['body']), 'path' => 'lx-edit-test/note.txt', 'content' => "saved\n"]);
+        check('and saves', file_get_contents("$dir/note.txt") === "saved\n" && body_has($r, 'File saved'));
+        check('a character cut in two at 8 KB is still text', str_contains($b->get("$APP/admin/file-manager/edit?path=lx-edit-test/cut.txt")['body'], 'id="contentInput"'));
+        $r = $b->get("$APP/admin/file-manager/edit?path=lx-edit-test/pic.png");
+        check("a picture doesn't open as text", !str_contains($r['body'], 'id="contentInput"') && body_has($r, "isn't a text file"));
+        $r = $b->post("$APP/admin/file-manager/edit", ['_csrf' => Browser::csrf($r['body']), 'path' => 'lx-edit-test/pic.png', 'content' => 'oops']);
+        check("and can't be saved over from the editor", file_get_contents("$dir/pic.png") === $png);
+        $r = $b->get("$APP/admin/file-manager/edit?path=lx-edit-test/big.txt");
+        check('nor does a file over 2 MB', !str_contains($r['body'], 'id="contentInput"') && body_has($r, 'too big to edit here'));
+        foreach (glob("$dir/*") as $f) {
+            unlink($f);
+        }
+        @rmdir($dir);
+
+        $b2 = new Browser();
+        login($b2, 'admin@example.test', 'correct horse battery');
+        check('a new sign-in asks again', path_of($b2->get("$APP/admin/sqlite-explorer")) === '/admin/confirm-password');
+    }
+}
+
+// ---- The developer API and webhooks --------------------------------------------------------------
+
+function api($method, $path, $key = null, $body = null)
+{
+    global $APP;
+    $h = ['Accept: application/json'];
+    if ($key !== null) {
+        $h[] = "Authorization: Bearer $key";
+    }
+    if ($body !== null) {
+        $h[] = 'Content-Type: application/json';
+        $body = json_encode($body);
+    }
+    $r = (new Browser())->request($method, "$APP/api/v1/" . ltrim($path, '/'), $body, $h, false);
+    $r['json'] = json_decode($r['body'], true);
+    return $r;
+}
+
+function hooks($set = null)
+{
+    global $IDP;
+    $ch = curl_init("$IDP/_control/hooks");
+    curl_setopt_array($ch, [CURLOPT_RETURNTRANSFER => true]);
+    if ($set !== null) {
+        curl_setopt_array($ch, [CURLOPT_POST => true, CURLOPT_POSTFIELDS => json_encode($set)]);
+    }
+    $out = json_decode((string) curl_exec($ch), true);
+    curl_close($ch);
+    return $out;
+}
+
+// A key made through the profile page, the way a user makes one; returns it as shown once
+function make_key(Browser $b, $userId, $scope, $name = 'Test key')
+{
+    global $APP;
+    $page = $b->get("$APP/user/" . hash_id($userId));
+    $r = $b->post("$APP/user/api-keys", ['_csrf' => Browser::csrf($page['body']), 'name' => $name, 'scope' => $scope, 'expires' => '90']);
+    preg_match('/id="new-api-key"[^>]*>(lx_[0-9a-f]{40})</', $r['body'], $m);
+    return $m[1] ?? null;
+}
+
+if (in_array('api', $GROUPS, true)) {
+    section('api: keys, scopes and the rate limit');
+    $was = [];
+    foreach (['api_enabled', 'api_rate_limit', 'webhooks_enabled', 'webhook_url', 'webhook_events', 'webhook_secret', 'fcm_enabled'] as $k) {
+        $was[$k] = setting_fresh($k);
+    }
+    set_setting('api_enabled', '0');
+    set_setting('api_rate_limit', '120');
+    set_setting('webhooks_enabled', '0');
+    $r = api('GET', 'me');
+    check('off, the API answers 404 with a reason', $r['status'] === 404 && ($r['json']['error']['code'] ?? '') === 'api_off', $r['body']);
+
+    $adminId = make_user('apiadmin@example.test', ['name' => 'Api Admin', 'role' => 'Admin']);
+    $ab = new Browser();
+    login($ab, 'apiadmin@example.test', 'correct horse battery');
+    $page = $ab->get("$APP/admin/developer");
+    $ab->post("$APP/admin/developer", ['_csrf' => Browser::csrf($page['body']), 'api_enabled' => '1', 'api_rate_limit' => '120',
+        'webhook_url' => '', 'webhook_events' => ['user.created', 'ticket.created', 'order.paid']]);
+    check('an admin turns it on in Admin > Developer', setting_fresh('api_enabled') === '1');
+    $r = api('GET', '');
+    check('it says who it is, with no key needed', $r['status'] === 200 && ($r['json']['data']['api'] ?? '') === 'v1' && $r['json']['data']['signed_in'] === null);
+    check('a request without a key is refused, saying how to send one', api('GET', 'me')['status'] === 401);
+
+    $uid = make_user('apiuser@example.test', ['name' => 'Api User']);
+    $ub = new Browser();
+    login($ub, 'apiuser@example.test', 'correct horse battery');
+    $read = make_key($ub, $uid, 'read', 'Reader');
+    check('a user makes a key on their profile, shown once', is_string($read) && !str_contains($ub->get("$APP/user/" . hash_id($uid))['body'], (string) $read));
+    $stored = row("SELECT * FROM api_keys WHERE user_id = ?", [$uid]);
+    check('only its hash is kept, with its first characters to know it by',
+        $stored && $stored['token_hash'] === hash('sha256', (string) $read) && $stored['prefix'] === substr((string) $read, 0, 10) && !str_contains(json_encode($stored), (string) $read));
+    $r = api('GET', 'me', $read);
+    check('the key signs in: GET /me is the key\'s owner', $r['status'] === 200 && ($r['json']['data']['email'] ?? '') === 'apiuser@example.test'
+        && array_key_exists('subscription', $r['json']['data']) && !isset($r['json']['data']['password']), $r['body']);
+    check('the answer carries the rate limit', ($r['headers']['x-ratelimit-limit'][0] ?? '') === '120');
+    check('a wrong key is refused', api('GET', 'me', 'lx_' . str_repeat('0', 40))['status'] === 401);
+    check('so is the extension API with it (keys and extension tokens are separate)', (new Browser())->request('GET', "$APP/api/extension/session", null, ["Authorization: Bearer $read"], false)['status'] === 401);
+    $r = api('PATCH', 'me', $read, ['name' => 'Renamed']);
+    check('a read key can\'t change anything', $r['status'] === 403 && ($r['json']['error']['code'] ?? '') === 'scope');
+    check('no session cookie is given to the API', !isset(api('GET', 'me', $read)['headers']['set-cookie']));
+
+    $write = make_key($ub, $uid, 'write', 'Writer');
+    $r = api('PATCH', 'me', $write, ['name' => 'Api Person', 'phone' => '+44 20 7946 0958']);
+    check('a write key changes the name and phone (made international)', $r['status'] === 200 && $r['json']['data']['name'] === 'Api Person'
+        && row("SELECT phone FROM users WHERE id = ?", [$uid])['phone'] === '+442079460958', $r['body']);
+    $r = api('PATCH', 'me', $write, ['phone' => 'call me']);
+    check('a bad field answers 422 naming it', $r['status'] === 422 && isset($r['json']['error']['fields']['phone']), $r['body']);
+    $r = (new Browser())->request('PATCH', "$APP/api/v1/me", '{not json', ["Authorization: Bearer $write", 'Content-Type: application/json'], false);
+    check('a body that isn\'t JSON answers 400', $r['status'] === 400);
+    $r = api('DELETE', 'me', $write);
+    check('a method an address doesn\'t take answers 405 with Allow', $r['status'] === 405 && str_contains($r['headers']['allow'][0] ?? '', 'PATCH'));
+    check('an unknown address answers 404 in JSON', api('GET', 'nope', $write)['json']['error']['code'] === 'not_found');
+    $r = (new Browser())->request('OPTIONS', "$APP/api/v1/me", null, ['Origin: https://app.example', 'Access-Control-Request-Method: PATCH'], false);
+    check('browsers may call it from other sites (CORS preflight)', $r['status'] === 204 && ($r['headers']['access-control-allow-origin'][0] ?? '') === '*');
+
+    $r = (new Browser())->request('POST', "$APP/user/api-keys", ['name' => 'x', 'scope' => 'read'], [], false);
+    check('keys can\'t be made without signing in and the form token', in_array($r['status'], [302, 419], true) && !row("SELECT id FROM api_keys WHERE name = 'x'"));
+    make_key($ub, $uid, 'admin', 'Sneaky');
+    check('a user who isn\'t an admin can\'t make an admin key', !row("SELECT id FROM api_keys WHERE user_id = ? AND scope = 'admin'", [$uid]));
+
+    @array_map('unlink', glob(ROOT_PATH . '/tmp/api_rate/*') ?: []);
+    set_setting('api_rate_limit', '3');
+    $codes = [];
+    for ($i = 0; $i < 5; $i++) {
+        $r = api('GET', 'me/subscription', $read);
+        $codes[] = $r['status'];
+    }
+    check('past the limit a key gets 429, with Retry-After', in_array(429, $codes, true) && isset($r['headers']['retry-after']) && $codes[0] === 200, json_encode($codes));
+    set_setting('api_rate_limit', '120');
+    @array_map('unlink', glob(ROOT_PATH . '/tmp/api_rate/*') ?: []);
+
+    q("UPDATE api_keys SET expires_at = NOW() - INTERVAL 1 MINUTE WHERE token_hash = ?", [hash('sha256', $read)]);
+    check('an expired key is refused, saying so', api('GET', 'me', $read)['json']['error']['code'] === 'key_expired');
+    $page = $ub->get("$APP/user/" . hash_id($uid));
+    $kid = row("SELECT id FROM api_keys WHERE token_hash = ?", [hash('sha256', $write)])['id'];
+    $ub->post("$APP/user/api-keys/$kid/revoke", ['_csrf' => Browser::csrf($page['body'])]);
+    check('a revoked key stops at once', api('GET', 'me', $write)['status'] === 401);
+    $write = make_key($ub, $uid, 'write', 'Writer 2');
+
+    set_setting('maintenance_enabled', '1');
+    check('in maintenance the API answers 503', api('GET', 'me', $write)['status'] === 503);
+    $cron = (new Browser())->request('GET', "$APP/run-cron");
+    $paid = [(new Browser())->request('POST', "$APP/store/webhook", ['order_number' => 'none']),
+        (new Browser())->request('POST', "$APP/subscription/stripe-webhook", []),
+        (new Browser())->request('POST', "$APP/pay/example/notify", [])];
+    check('but the cron job still runs, and payment services still reach their addresses',
+        $cron['status'] === 200 && !array_filter($paid, fn ($r) => in_array($r['status'], [301, 302, 303], true)),
+        json_encode([$cron['status'], array_map(fn ($r) => $r['status'], $paid)]));
+    set_setting('maintenance_enabled', '0');
+
+    section('api: your own data');
+    $r = api('GET', 'plans');
+    check('plans need no key, with prices in the currency asked for', $r['status'] === 200 && is_array($r['json']['data'])
+        && (!$r['json']['data'] || isset($r['json']['data'][0]['price']['amount'], $r['json']['data'][0]['price']['currency'])), substr($r['body'], 0, 300));
+
+    $other = make_user('apiother@example.test', ['name' => 'Someone Else']);
+    q("INSERT INTO support_tickets (user_id, name, email, subject, message, status) VALUES (?, 'Someone Else', 'apiother@example.test', 'Theirs', 'x', 'open')", [$other]);
+    $theirs = (int) db()->lastInsertId();
+    $r = api('POST', 'me/tickets', $write, ['subject' => 'Help with the API', 'message' => 'How do I page through?']);
+    $tid = $r['json']['data']['id'] ?? 0;
+    check('a ticket is opened (201)', $r['status'] === 201 && $tid && row("SELECT user_id FROM support_tickets WHERE id = ?", [$tid])['user_id'] == $uid, $r['body']);
+    $r = api('POST', "me/tickets/$tid/replies", $write, ['message' => 'Found it, thanks']);
+    check('and answered', $r['status'] === 201 && count($r['json']['data']['replies']) === 1 && $r['json']['data']['replies'][0]['from'] === 'user');
+    $r = api('GET', 'me/tickets', $write);
+    check('listed a page at a time, with the totals', $r['status'] === 200 && $r['json']['meta']['total'] === 1 && $r['json']['meta']['page'] === 1);
+    check('another user\'s ticket is not found', api('GET', "me/tickets/$theirs", $write)['status'] === 404);
+    check('nor can it be answered', api('POST', "me/tickets/$theirs/replies", $write, ['message' => 'x'])['status'] === 404);
+    check('a ticket needs a subject and message', api('POST', 'me/tickets', $write, ['subject' => ''])['status'] === 422);
+
+    set_setting('fcm_enabled', '1');
+    q("DELETE FROM notifications WHERE title LIKE 'API test %'");
+    q("INSERT INTO notifications (title, body, target_type, created_at) VALUES ('API test everyone', 'x', 'all', NOW() + INTERVAL 1 SECOND)");
+    q("INSERT INTO notifications (title, body, target_type, created_at) VALUES ('API test paying', 'x', 'pro', NOW() + INTERVAL 1 SECOND)");
+    q("INSERT INTO notifications (user_id, title, body, target_type, created_at) VALUES (?, 'API test just them', 'x', 'specific', NOW() + INTERVAL 1 SECOND)", [$other]);
+    q("INSERT INTO notifications (user_id, title, body, target_type, created_at) VALUES (?, 'API test just me', 'x', 'specific', NOW() + INTERVAL 1 SECOND)", [$uid]);
+    $titles = array_column(api('GET', 'me/notifications?per_page=100', $write)['json']['data'] ?? [], 'title');
+    check('a user sees what was sent to everyone and to them, not to paying users or to someone else',
+        in_array('API test everyone', $titles, true) && in_array('API test just me', $titles, true)
+        && !in_array('API test paying', $titles, true) && !in_array('API test just them', $titles, true), json_encode($titles));
+    $page = $ub->get("$APP/notifications");
+    check('the notifications page follows the same rule', body_has($page, 'API test everyone') && !body_has($page, 'API test paying') && !body_has($page, 'API test just them'));
+    $r = api('POST', 'me/notifications/read', $write);
+    $unread = array_filter(api('GET', 'me/notifications?per_page=100', $write)['json']['data'], fn($n) => !$n['read']);
+    check('they\'re marked read', $r['status'] === 200 && !$unread);
+
+    section('api: admin keys');
+    $adm = make_key($ab, $adminId, 'admin', 'Back office');
+    $r = api('GET', 'admin/users?search=apiuser@example.test', $adm);
+    check('an admin key finds users', $r['status'] === 200 && ($r['json']['data'][0]['id'] ?? 0) === $uid, $r['body']);
+    check('a user key can\'t', api('GET', 'admin/users', $write)['status'] === 403);
+    hooks(['status' => 200]);
+    $page = $ab->get("$APP/admin/developer");
+    $ab->post("$APP/admin/developer", ['_csrf' => Browser::csrf($page['body']), 'api_enabled' => '1', 'api_rate_limit' => '120',
+        'webhooks_enabled' => '1', 'webhook_url' => "$IDP/hooks", 'webhook_events' => array_keys([
+            'user.created' => 1, 'payment.succeeded' => 1, 'payment.refunded' => 1, 'subscription.expired' => 1, 'order.paid' => 1, 'ticket.created' => 1])]);
+    $secret = setting_fresh('webhook_secret');
+    $r = api('POST', 'admin/users', $adm, ['name' => 'Made By Api', 'email' => 'madebyapi@example.test', 'phone' => '+14155550123']);
+    $new = $r['json']['data']['id'] ?? 0;
+    check('it adds a user, verified, who can set a password with "Forgot password"', $r['status'] === 201 && $new
+        && row("SELECT email_verified_at FROM users WHERE id = ?", [$new])['email_verified_at'] !== null, $r['body']);
+    check('the same email twice is refused', api('POST', 'admin/users', $adm, ['name' => 'Again', 'email' => 'madebyapi@example.test'])['status'] === 422);
+    $r = api('PATCH', "admin/users/$new", $adm, ['add_days' => 30]);
+    check('it gives a user 30 days of access', $r['status'] === 200 && $r['json']['data']['active'] === true && $r['json']['data']['subscription']['days_left'] >= 29, $r['body']);
+    $r = api('PATCH', "admin/users/$new", $adm, ['access_until' => null]);
+    check('and takes it away', $r['json']['data']['active'] === false);
+    check('a key can\'t take its own owner\'s admin role away', api('PATCH', "admin/users/$adminId", $adm, ['role' => 'User'])['status'] === 422);
+    check('nor delete its owner', api('DELETE', "admin/users/$adminId", $adm)['status'] === 409);
+    $r = api('DELETE', "admin/users/$new", $adm);
+    check('it deletes a user', $r['status'] === 200 && !row("SELECT id FROM users WHERE id = ?", [$new]));
+    $r = api('POST', 'admin/notifications', $adm, ['title' => 'API test to one', 'body' => 'Hello', 'audience' => 'user', 'user_id' => $uid]);
+    check('it sends a notification to one user', $r['status'] === 201 && in_array('API test to one', array_column(api('GET', 'me/notifications', $write)['json']['data'], 'title'), true));
+    $r = api('GET', 'admin/stats', $adm);
+    check('and reads the numbers', $r['status'] === 200 && $r['json']['data']['users']['total'] > 0 && is_array($r['json']['data']['this_month']['plan_payments']));
+    check('payments, orders and tickets are listed', api('GET', 'admin/payments', $adm)['status'] === 200 && api('GET', 'admin/orders?status=paid', $adm)['status'] === 200
+        && api('GET', 'admin/tickets?status=open', $adm)['status'] === 200);
+    check('a bad date is refused', api('GET', 'admin/orders?since=whenever', $adm)['status'] === 422);
+    q("UPDATE users SET role = 'User' WHERE id = ?", [$adminId]);
+    check('an admin key stops managing once its owner is no longer an admin', api('GET', 'admin/users', $adm)['status'] === 403);
+    q("UPDATE users SET role = 'Admin' WHERE id = ?", [$adminId]);
+
+    section('api: webhooks');
+    $got = hooks()['got'] ?? [];
+    $hook = null;
+    foreach ($got as $g) {
+        if ($g['event'] === 'user.created') {
+            $hook = $g;
+        }
+    }
+    $body = json_decode($hook['body'] ?? '', true);
+    check('a user added through the API sends user.created', $hook && ($body['type'] ?? '') === 'user.created' && ($body['data']['email'] ?? '') === 'madebyapi@example.test', json_encode($got));
+    preg_match('/^t=(\d+),v1=([0-9a-f]{64})$/', $hook['signature'] ?? '', $sig);
+    check('signed: HMAC-SHA256 of "time.body" with the secret, made just now',
+        $sig && hash_equals(hash_hmac('sha256', $sig[1] . '.' . $hook['body'], (string) $secret), $sig[2]) && abs(time() - (int) $sig[1]) < 120, $hook['signature'] ?? '');
+    hooks(['status' => 200]);
+    api('POST', 'me/tickets', $write, ['subject' => 'Hooked', 'message' => 'Does this tell anyone?']);
+    $got = hooks()['got'] ?? [];
+    check('a ticket sends ticket.created', ($got[0]['event'] ?? '') === 'ticket.created' && json_decode($got[0]['body'], true)['data']['subject'] === 'Hooked', json_encode($got));
+    $page = $ub->get("$APP/support/create");
+    hooks(['status' => 200]);
+    $ub->post("$APP/support/create", ['_csrf' => Browser::csrf($page['body']), 'name' => 'Api Person', 'email' => 'apiuser@example.test', 'subject' => 'From the form', 'message' => 'Hi']);
+    check('so does one from the support page', (hooks()['got'][0]['event'] ?? '') === 'ticket.created');
+
+    hooks(['status' => 500]);
+    api('POST', 'me/tickets', $write, ['subject' => 'Will fail first', 'message' => 'x']);
+    $d = row("SELECT * FROM webhook_deliveries ORDER BY id DESC LIMIT 1");
+    check('a failed delivery is kept to try again later', $d['status'] === 'pending' && (int) $d['attempts'] === 1 && (int) $d['response_code'] === 500 && $d['next_attempt_at'] !== null, json_encode($d));
+    hooks(['status' => 200]);
+    q("UPDATE webhook_deliveries SET next_attempt_at = NOW() - INTERVAL 1 SECOND WHERE id = ?", [$d['id']]);
+    (new Browser())->get("$APP/run-cron");
+    $d = row("SELECT * FROM webhook_deliveries WHERE id = ?", [$d['id']]);
+    check('the cron job delivers it', $d['status'] === 'delivered' && (int) $d['attempts'] === 2 && (hooks()['got'][0]['delivery'] ?? '') === $d['event_id'], json_encode($d));
+    $page = $ab->get("$APP/admin/developer");
+    check('Admin > Developer lists deliveries and keys', body_has($page, $d['event_id']) && body_has($page, 'Back office'));
+    hooks(['status' => 200]);
+    $r = $ab->post("$APP/admin/developer/test", ['_csrf' => Browser::csrf($page['body'])]);
+    check('"Send a test event" sends a ping', (hooks()['got'][0]['event'] ?? '') === 'ping' && body_has($r, 'was delivered'));
+    $page = $ab->get("$APP/admin/developer");
+    $r = $ab->post("$APP/admin/developer", ['_csrf' => Browser::csrf($page['body']), 'api_enabled' => '1', 'api_rate_limit' => '120', 'webhook_url' => 'ftp://nope.example/']);
+    check('only an http(s) address is taken', body_has($r, 'must be a full address') && setting_fresh('webhook_url') === "$IDP/hooks");
+
+    section('api: the extension\'s tokens are kept hashed');
+    $r = (new Browser())->request('POST', "$APP/api/extension/login", ['email' => 'apiuser@example.test', 'password' => 'correct horse battery'], [], false);
+    $tok = json_decode($r['body'], true)['token'] ?? '';
+    check('signing in gives a token that works', $tok !== '' && json_decode((new Browser())->request('GET', "$APP/api/extension/session", null, ["Authorization: Bearer $tok"], false)['body'], true)['success'] === true);
+    check('and only its hash is in the database', (bool) row("SELECT id FROM api_tokens WHERE token = ?", ['sha256:' . hash('sha256', $tok)]) && !row("SELECT id FROM api_tokens WHERE token = ?", [$tok]));
+
+    foreach ($was as $k => $v) {
+        set_setting($k, $v ?? '');
+    }
+    q("DELETE FROM notifications WHERE title LIKE 'API test %'");
+}
+
+function setting_fresh($k)
+{
+    return row("SELECT `value` FROM settings WHERE `key` = ?", [$k])['value'] ?? null;
+}
+
+echo "\n== $PASS passed, $FAIL failed\n";
+if ($FAILED) {
+    echo "Failed:\n - " . implode("\n - ", $FAILED) . "\n";
+}
+exit($FAIL ? 1 : 0);

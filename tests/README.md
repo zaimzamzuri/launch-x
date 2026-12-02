@@ -1,0 +1,54 @@
+# Tests
+
+End-to-end tests that drive a running copy of LaunchX the way a browser does (cookies, redirects,
+forms, CSRF tokens, file uploads) and check the database behind it.
+
+| Group      | What it covers |
+|------------|----------------|
+| `auth`     | Password sign-in, sign-out, "Remember me", rate limits, the profile page, email verification codes, phone numbers from any country, password reset |
+| `sso`      | Social / SSO sign-in with every provider (Google, GitHub, Microsoft, Apple, Facebook and a generic OpenID Connect provider), state and nonce checks, linking accounts |
+| `payments` | Money in currencies with 0, 2 and 3 decimals, Bayarcash callbacks and checksums, the address a buyer comes back to, checkout, Stripe webhooks, store orders, and a payment method added in `payments/` (the example gateway, run against a stand-in service) |
+| `mail`     | Outgoing email: headers, encoding, the background sender, the "PHP mail()" setting |
+| `admin`    | Admin settings, actions that must be forms, image uploads, the traffic country, ads and analytics only with consent, long lists a page at a time, and the File Manager and SQLite Explorer |
+| `api`      | The developer API: keys made on the profile (kept hashed), scopes, the rate limit, errors, a user's own data, admin keys; webhooks signed, retried by the cron job and sent from Admin > Developer (needs the stand-in server, which also receives the webhooks) |
+
+## Run them
+
+Use a **separate test database**: the tests delete users whose email ends in `@example.test`,
+rewrite the sign-in and email settings, and upload images into `public/uploads`.
+
+1. Make a test copy of the app with its own `config.php` and database, then run `php migrate.php`
+   and `php seed.php`.
+2. Add this line to that `config.php`. It points every sign-in provider at the stand-in in
+   `tests/fake-idp.php`, and the tests refuse to run without it:
+
+   ```php
+   define('SSO_TEST_BASE', 'http://127.0.0.1:8092');
+   ```
+
+3. Start the app, the stand-in sign-in provider and the stand-in mail server:
+
+   ```sh
+   php -S 127.0.0.1:8091 -t public public/index.php   # the app
+   php -S 127.0.0.1:8092 tests/fake-idp.php           # the stand-in sign-in providers (and "Example Pay")
+   php tests/fake-smtp.php 2525 /tmp/lx-mail          # the stand-in mail server
+   ```
+
+   The mail server takes every message and writes it to a file in `/tmp/lx-mail`. If you use
+   another folder, set `LX_MAIL_DIR` to it when you run the tests.
+
+4. Run the tests:
+
+   ```sh
+   php tests/run.php http://127.0.0.1:8091                 # everything
+   php tests/run.php http://127.0.0.1:8091 sso payments    # some groups
+   ```
+
+Each check prints `PASS` or `FAIL`; the run ends with a count and exits non-zero on any failure.
+The email-verification check waits 6 seconds, because the sign-up form turns away anything faster.
+
+The File Manager and SQLite Explorer are off unless `config.php` has
+`define('ADMIN_FILE_TOOLS', true);`. The `admin` group checks whichever way the test copy is set,
+so run it once each way to cover both.
+
+Never put `SSO_TEST_BASE` in a real site's `config.php`, and never deploy `tests/`.

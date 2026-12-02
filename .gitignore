@@ -1,0 +1,12 @@
+config.php
+.env
+.trash/
+backups/
+*.log
+node_modules/
+vendor/
+storage/
+database/system_errors.sqlite*
+tmp/
+public/uploads/
+extensions/*/archive.zip

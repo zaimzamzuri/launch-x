@@ -1,0 +1,1722 @@
+<?php
+
+class AdminController
+{
+    public function settings()
+    {
+        if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+            $settings = [];
+
+            // Whitelist of all setting keys to prevent malicious injection
+            $allowedKeys = [
+                'theme_color', 'app_name', 'seo_title', 'seo_description', 'currency_code',
+                'currency_symbol', 'currency_position', 'currency_map', 'pricing_model', 'daily_price',
+                'discount_enabled', 'discount_30_89', 'discount_90_179', 'discount_180_364',
+                'discount_365', 'ipinfo_token', 'privacy_policy', 'terms_conditions',
+                'announcement_enabled', 'announcement_text', 'announcement_btn_text',
+                'announcement_btn_url', 'announcement_bg_color', 'announcement_text_color',
+                'announcement_btn_color', 'promo_enabled', 'promo_link', 'maintenance_enabled',
+                'maintenance_until', 'maintenance_secret', 'campaign_enabled', 'campaign_start',
+                'campaign_end', 'campaign_text', 'campaign_bg_color', 'campaign_text_color',
+                'campaign_accent_color', 'campaign_btn_text', 'campaign_btn_url',
+                'campaign_discount_30_89', 'campaign_discount_90_179', 'campaign_discount_180_364',
+                'campaign_discount_365', 'gateway_bayarcash_enabled', 'gateway_stripe_enabled',
+                'stripe_sandbox', 'stripe_pk_live', 'stripe_sk_live', 'stripe_webhook_secret_live',
+                'stripe_pk_test', 'stripe_sk_test', 'stripe_webhook_secret_test', 'stripe_methods',
+                'bayarcash_api_token_live', 'bayarcash_api_secret_live', 'bayarcash_portal_key_live',
+                'bayarcash_api_token_sandbox', 'bayarcash_api_secret_sandbox', 'bayarcash_portal_key_sandbox',
+                'bayarcash_base_uri_live', 'bayarcash_base_uri_sandbox',
+                'bayarcash_sandbox', 'payment_debug', 'billing_enabled', 'affiliate_enabled', 'affiliate_rate_pro',
+                'affiliate_rate_free', 'affiliate_payout_day', 'affiliate_minimum_payout',
+                'affiliate_cookies_enabled', 'affiliate_cookie_duration', 'mail_mailer',
+                'mail_host', 'mail_port', 'mail_username', 'mail_password', 'mail_encryption',
+                'mail_from_address', 'mail_from_name', 'disable_email_verify',
+                'turnstile_enabled', 'turnstile_site_key', 'turnstile_secret_key', 'stripe_portal_url', 'pwa_enabled', 'pwa_name',
+                'pwa_short_name', 'pwa_description', 'pwa_theme_color', 'pwa_bg_color',
+                'fcm_vapid_key', 'fcm_api_key', 'fcm_project_id', 'fcm_sender_id',
+                'fcm_auth_domain', 'fcm_storage_bucket', 'fcm_app_id', 'fcm_enabled',
+                'app_timezone', 'default_country', 'signup_phone', 'consent_mode', 'og_locale', 'meta_pixel_id_cold', 'meta_capi_token_cold',
+                'meta_test_event_cold', 'meta_pixel_id_registered', 'meta_capi_token_registered',
+                'meta_test_event_registered', 'meta_pixel_paid_enabled', 'meta_pixel_id_paid',
+                'meta_capi_token_paid', 'meta_test_event_paid', 'tiktok_pixel_id_cold',
+                'tiktok_access_token_cold', 'tiktok_test_event_cold', 'tiktok_pixel_id_registered',
+                'tiktok_access_token_registered', 'tiktok_test_event_registered', 'tiktok_pixel_id_paid',
+                'tiktok_access_token_paid', 'tiktok_test_event_paid', 'custom_script_cold',
+                'custom_script_registered', 'custom_script_paid', 'meta_domain_verification',
+                'extension_enabled',
+                'home_enabled',
+                'docs_enabled',
+                'app_url',
+                'ext_name',
+                'ext_description',
+                'ext_version',
+                'ext_min_version',
+                'ext_last_updated',
+                'ext_mirror_link',
+                'bayarcash_redeem_portals'
+            ];
+
+            // Social & SSO sign-in (views/admin/_sso_settings.php)
+            $allowedKeys[] = 'sso_signup_enabled';
+            $allowedKeys[] = 'twofa_admins_required';
+            $allowedKeys[] = 'sso_link_by_email';
+            foreach (SocialAuthService::names() as $p) {
+                $allowedKeys[] = "sso_{$p}_enabled";
+                $allowedKeys[] = "sso_{$p}_client_id";
+                if ($p !== 'apple') {
+                    $allowedKeys[] = "sso_{$p}_client_secret";
+                }
+            }
+            array_push($allowedKeys, 'sso_microsoft_tenant', 'sso_apple_team_id', 'sso_apple_key_id', 'sso_apple_private_key',
+                'sso_oidc_issuer', 'sso_oidc_label', 'sso_oidc_trust_email');
+
+            // Gateways in payments/: their on/off switch and the settings their fields() ask for
+            foreach (payment_gateways() as $gid => $gw) {
+                if ($gw['builtin']) {
+                    continue;
+                }
+                $allowedKeys[] = "gateway_{$gid}_enabled";
+                try {
+                    foreach ($gw['gateway']->fields() as $f) {
+                        if (preg_match('/^[a-z][a-z0-9_]{0,40}$/', (string) ($f['key'] ?? ''))) {
+                            $allowedKeys[] = "pay_{$gid}_" . $f['key'];
+                        }
+                    }
+                } catch (Throwable $e) {
+                    logSystemError('error', $gw['name'] . ': fields() failed: ' . $e->getMessage());
+                }
+            }
+
+            // Add payment channel keys to whitelist
+            $channels = ['1', '12', '16', '18', '21', '6', '17'];
+            foreach ($channels as $id) {
+                $allowedKeys[] = "bayarcash_channel_$id";
+            }
+
+            // Only process keys that are actually in POST
+            foreach ($allowedKeys as $key) {
+                if (isset($_POST[$key])) {
+                    $settings[$key] = $_POST[$key];
+                }
+            }
+
+            // Colours must be #rrggbb (or #rgb): they go into the pages' CSS and the app manifest.
+            foreach (['theme_color', 'pwa_theme_color', 'pwa_bg_color'] as $key) {
+                if (isset($settings[$key])) {
+                    $settings[$key] = trim((string) $settings[$key]);
+                    if (!preg_match('/^#([0-9a-f]{3}|[0-9a-f]{6})$/i', $settings[$key])) {
+                        unset($settings[$key]);
+                    }
+                }
+            }
+
+            if (isset($settings['default_country'])) {
+                $settings['default_country'] = strtoupper(trim((string) $settings['default_country']));
+                if (!isset(countries()[$settings['default_country']])) {
+                    unset($settings['default_country']);
+                }
+            }
+            if (isset($settings['signup_phone']) && !in_array($settings['signup_phone'], ['optional', 'required', 'off'], true)) {
+                unset($settings['signup_phone']);
+            }
+            if (isset($settings['consent_mode']) && !in_array($settings['consent_mode'], ['eu', 'all', 'off'], true)) {
+                unset($settings['consent_mode']);
+            }
+
+            // Store only the bare token even if the whole <meta> tag was pasted.
+            if (isset($settings['meta_domain_verification'])) {
+                $settings['meta_domain_verification'] = fb_domain_verification_token($settings['meta_domain_verification']);
+            }
+
+            // The legal pages say when they last changed: remember the day their text really changed
+            foreach (['privacy_policy', 'terms_conditions'] as $key) {
+                if (isset($settings[$key]) && trim((string) $settings[$key]) !== trim((string) setting($key, ''))) {
+                    $settings[$key . '_updated'] = date('Y-m-d');
+                }
+            }
+
+            // Image uploads: checked by their contents, saved under fixed names in public/uploads/brand
+            // (never over the defaults that ship in public/assets, so deploys keep them).
+            $uploadProblems = [];
+            $images = [
+                // field => [setting, file name, allowed types, name in messages]
+                'favicon' => ['app_favicon', 'favicon', ['png', 'ico', 'jpg', 'webp'], 'The favicon'],
+                'sharing_banner' => ['app_sharing_banner', 'og_banner', ['png', 'jpg', 'webp'], 'The sharing banner'],
+                'promo_image' => ['promo_image', 'promo_banner', ['png', 'jpg', 'webp'], 'The promo image'],
+                'og_logo' => ['og_logo_path', 'og_logo', ['png', 'jpg', 'webp'], 'The sharing logo'],
+                'pwa_icon_192' => ['pwa_icon_192', 'icon_192', ['png'], 'The 192 px app icon'],
+                'pwa_icon_512' => ['pwa_icon_512', 'icon_512', ['png'], 'The 512 px app icon'],
+                'pwa_screenshot_desktop' => ['pwa_screenshot_desktop', 'ss_desktop', ['png', 'jpg', 'webp'], 'The desktop screenshot'],
+                'pwa_screenshot_mobile' => ['pwa_screenshot_mobile', 'ss_mobile', ['png', 'jpg', 'webp'], 'The mobile screenshot'],
+                'ext_icon' => ['ext_icon', 'ext-icon', ['png'], 'The extension icon'],
+            ];
+            foreach ($images as $field => [$key, $name, $allowed, $label]) {
+                $problem = null;
+                $saved = store_uploaded_image($field, 'uploads/brand/' . $name, $allowed, $label, $problem);
+                if (is_string($saved)) {
+                    $settings[$key] = $saved;
+                } elseif ($saved === false) {
+                    $uploadProblems[] = $problem;
+                }
+            }
+
+            // Handle FCM Service Account JSON Upload (kept in config/, outside the public folder)
+            if (isset($_FILES['fcm_service_account']) && $_FILES['fcm_service_account']['error'] === UPLOAD_ERR_OK) {
+                $json = json_decode((string) @file_get_contents($_FILES['fcm_service_account']['tmp_name']), true);
+                if (!is_array($json) || ($json['type'] ?? '') !== 'service_account' || empty($json['private_key']) || empty($json['client_email'])) {
+                    $uploadProblems[] = "The Firebase key wasn't saved: please choose the service account JSON file from the Firebase console.";
+                } else {
+                    $uploadDir = ROOT_PATH . '/config';
+                    if (!is_dir($uploadDir)) mkdir($uploadDir, 0755, true);
+                    $uploadPath = $uploadDir . '/fcm-auth.json';
+
+                    if (move_uploaded_file($_FILES['fcm_service_account']['tmp_name'], $uploadPath)) {
+                        @chmod($uploadPath, 0600);
+                        $settings['fcm_service_account_path'] = 'config/fcm-auth.json';
+                    }
+                }
+            }
+
+            // Handle FCM JSON Deletion
+            if (isset($_POST['delete_fcm_json']) && $_POST['delete_fcm_json'] === '1') {
+                $path = setting('fcm_service_account_path');
+                if ($path && file_exists(ROOT_PATH . '/' . $path)) {
+                    unlink(ROOT_PATH . '/' . $path);
+                }
+                db()->prepare("DELETE FROM settings WHERE `key` = 'fcm_service_account_path'")->execute();
+                $settings['fcm_enabled'] = '0'; // Disable FCM if key is deleted
+            }
+
+            // Handle User Extension ZIP Upload
+            if (isset($_FILES['ext_zip']) && $_FILES['ext_zip']['error'] === UPLOAD_ERR_OK) {
+                $file = $_FILES['ext_zip'];
+                $ext = pathinfo($file['name'], PATHINFO_EXTENSION);
+
+                if (strtolower($ext) === 'zip') {
+                    $zip = new ZipArchive();
+                    if ($zip->open($file['tmp_name']) === TRUE) {
+                        $extractPath = ROOT_PATH . '/extensions/ext-app';
+                        
+                        // Create directory if it doesn't exist
+                        if (!is_dir($extractPath)) {
+                            mkdir($extractPath, 0755, true);
+                        }
+                        
+                        // Extract files
+                        $zip->extractTo($extractPath);
+                        $zip->close();
+                        
+                        // Also save the filename/date as meta
+                        $settings['ext_last_upload_file'] = $file['name'];
+                        $settings['ext_last_upload_time'] = date('Y-m-d H:i:s');
+                    }
+                }
+            }
+
+            if (($_POST['form_section'] ?? '') === 'sso') {
+                foreach ($settings as $key => $value) {
+                    if (str_starts_with($key, 'sso_') && is_string($value)) {
+                        $settings[$key] = trim($value);
+                    }
+                }
+                if (isset($settings['sso_oidc_issuer'])) {
+                    $settings['sso_oidc_issuer'] = rtrim($settings['sso_oidc_issuer'], '/');
+                }
+            }
+
+            foreach ($settings as $key => $value) {
+                $stmt = db()->prepare("INSERT INTO settings (`key`, `value`) VALUES (?, ?) ON DUPLICATE KEY UPDATE `value` = ?");
+                $stmt->execute([$key, $value, $value]);
+            }
+
+            if (($_POST['form_section'] ?? '') === 'sso') {
+                $this->checkSsoSettings();
+            }
+
+            $currentSection = $_POST['form_section'] ?? '';
+            $back = url('admin/settings?section=' . urlencode($currentSection));
+            if ($uploadProblems) {
+                redirect_with($back, 'error', 'The other settings were saved. ' . implode(' ', $uploadProblems));
+            }
+            redirect_with($back, 'success', 'Settings saved successfully.');
+        }
+
+        view('admin/settings', ['success' => flash_take('success')]);
+    }
+
+    // After the sign-in settings are saved: warn about switched-on providers that can't work yet, and
+    // load the OpenID Connect provider's settings now so a wrong issuer shows up here, not at sign-in.
+    private function checkSsoSettings()
+    {
+        db()->prepare("DELETE FROM settings WHERE `key` = 'sso_oidc_discovery'")->execute();
+        settings_forget();
+        $problems = [];
+        foreach (SocialAuthService::names() as $p) {
+            $on = setting("sso_{$p}_enabled", "0") === "1";
+            if (!$on) {
+                continue;
+            }
+            $label = $p === 'oidc' ? 'OpenID Connect' : SocialAuthService::label($p);
+            if (!SocialAuthService::configured($p)) {
+                $problems[] = "$label is switched on but some of its keys are empty, so its button stays hidden.";
+                continue;
+            }
+            try {
+                if ($p === 'oidc') {
+                    SocialAuthService::discovery(true);
+                } elseif ($p === 'apple') {
+                    SocialAuthService::appleClientSecret();
+                }
+            } catch (SocialAuthException $e) {
+                $problems[] = $label . ': ' . $e->getMessage();
+            }
+        }
+        if ($problems) {
+            flash('error', implode(' ', $problems));
+        }
+    }
+
+    public function testEmail()
+    {
+        if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+            abort(403);
+        }
+
+        $email = $_POST['test_email'] ?? '';
+        if (empty($email)) {
+            echo json_encode(['success' => false, 'message' => 'Please provide a recipient email.']);
+            return;
+        }
+
+        $config = [
+            'mailer' => $_POST['mail_mailer'] ?? 'smtp',
+            'host' => $_POST['mail_host'] ?? '',
+            'port' => $_POST['mail_port'] ?? '587',
+            'user' => $_POST['mail_username'] ?? '',
+            'pass' => $_POST['mail_password'] ?? '',
+            'encryption' => $_POST['mail_encryption'] ?? 'tls',
+            'from_address' => $_POST['mail_from_address'] ?? setting('mail_from_address', ''),
+            'from_name' => $_POST['mail_from_name'] ?? setting('mail_from_name', setting('app_name', 'LaunchX'))
+        ];
+
+        $subject = 'Test email from ' . ($config['from_name'] ?: setting('app_name', 'LaunchX'));
+        $body = '<p>Hello!</p><p>This is a test email to confirm that your email settings work.</p>'
+            . '<p>Sent: ' . htmlspecialchars(date('Y-m-d H:i:s T')) . '</p><p>If you received this, everything is set up.</p>';
+
+        $result = send_mail($email, $subject, $body, [], $config);
+
+        if ($result === true) {
+            echo json_encode(['success' => true, 'message' => 'Test email sent to ' . $email]);
+        } else {
+            echo json_encode(['success' => false, 'message' => 'Failed to send email: ' . $result]);
+        }
+    }
+
+    public function statistics()
+    {
+        $db = db();
+
+        // Total Users
+        $totalUsers = $db->query("SELECT COUNT(*) FROM users")->fetchColumn();
+
+        // Active Pro Users
+        $now = date('Y-m-d H:i:s');
+        $proStmt = $db->prepare("SELECT COUNT(*) FROM users WHERE expires_at > ?");
+        $proStmt->execute([$now]);
+        $activeProUsers = $proStmt->fetchColumn();
+
+        // Individual cards revenue 
+        $todayStart = date('Y-m-d 00:00:00');
+
+        // Users Logged In Today
+        $loginStmt = $db->prepare("SELECT COUNT(*) FROM users WHERE last_login_at >= ?");
+        $loginStmt->execute([$todayStart]);
+        $loginsToday = $loginStmt->fetchColumn();
+
+        // Date range for daily report
+        $from = date_param($_GET['from'] ?? '', date('Y-m-01'));
+        $to = date_param($_GET['to'] ?? '', date('Y-m-d'));
+
+        // Revenue (Completed Subscriptions)
+        $revenue = $db->query("SELECT SUM(amount) FROM subscriptions WHERE status = 'paid'")->fetchColumn() ?: 0;
+
+        // Detailed daily summary for table
+        $stmt = $db->prepare("
+            SELECT 
+                DATE(created_at) as date, 
+                COUNT(*) as tx_count, 
+                SUM(amount) as total_amount 
+            FROM subscriptions 
+            WHERE status = 'paid' 
+            AND created_at BETWEEN ? AND ?
+            GROUP BY DATE(created_at) 
+            ORDER BY date DESC
+        ");
+        $stmt->execute([$from . ' 00:00:00', $to . ' 23:59:59']);
+        $dailyTransactions = $stmt->fetchAll(PDO::FETCH_ASSOC);
+
+        // Individual cards revenue
+        $todayStart = date('Y-m-d 00:00:00');
+        $todayRevStmt = $db->prepare("SELECT SUM(amount) FROM subscriptions WHERE status = 'paid' AND created_at >= ?");
+        $todayRevStmt->execute([$todayStart]);
+        $revenueToday = $todayRevStmt->fetchColumn() ?: 0;
+
+        // Revenue This Month
+        $monthStart = date('Y-m-01 00:00:00');
+        $monthRevStmt = $db->prepare("SELECT SUM(amount) FROM subscriptions WHERE status = 'paid' AND created_at >= ?");
+        $monthRevStmt->execute([$monthStart]);
+        $revenueMonth = $monthRevStmt->fetchColumn() ?: 0;
+
+        // Payouts Processing
+        $payoutsProcessing = $db->query("SELECT SUM(amount) FROM payouts WHERE status = 'processing'")->fetchColumn() ?: 0;
+
+        // Payouts Completed
+        $payoutsCompleted = $db->query("SELECT SUM(amount) FROM payouts WHERE status = 'completed'")->fetchColumn() ?: 0;
+
+        // Joined Today
+        $joinedStmt = $db->prepare("SELECT COUNT(*) FROM users WHERE created_at >= ?");
+        $joinedStmt->execute([$todayStart]);
+        $joinedToday = $joinedStmt->fetchColumn();
+
+        // Joined This Month
+        $joinedThisMonthStmt = $db->prepare("SELECT COUNT(*) FROM users WHERE created_at >= ?");
+        $joinedThisMonthStmt->execute([$monthStart]);
+        $joinedThisMonth = $joinedThisMonthStmt->fetchColumn();
+
+        // Revenue - Past 12 Months for Chart
+        $chartData = [];
+        $chartLabels = [];
+        for ($i = 11; $i >= 0; $i--) {
+            $monthStart = date('Y-m-01 00:00:00', strtotime("-$i months"));
+            $monthEnd = date('Y-m-t 23:59:59', strtotime("-$i months"));
+            $label = date('M Y', strtotime("-$i months"));
+
+            $revStmt = $db->prepare("SELECT SUM(amount) FROM subscriptions WHERE status = 'paid' AND created_at BETWEEN ? AND ?");
+            $revStmt->execute([$monthStart, $monthEnd]);
+            $monthRev = $revStmt->fetchColumn() ?: 0;
+
+            $chartData[] = (float) $monthRev;
+            $chartLabels[] = $label;
+        }
+
+        view('admin/statistics', compact(
+            'totalUsers',
+            'activeProUsers',
+            'loginsToday',
+            'revenue',
+            'revenueToday',
+            'revenueMonth',
+            'payoutsProcessing',
+            'payoutsCompleted',
+            'joinedToday',
+            'joinedThisMonth',
+            'chartData',
+            'chartLabels',
+            'dailyTransactions',
+            'from',
+            'to'
+        ));
+    }
+
+    public function transactions()
+    {
+        if (setting('billing_enabled', '1') !== '1') {
+            redirect(url('admin/settings'));
+        }
+        $db = db();
+        $page = (int)($_GET['page'] ?? 1);
+        if ($page < 1) $page = 1;
+        $limit = 20;
+        $offset = ($page - 1) * $limit;
+        
+        $search = $_GET['search'] ?? '';
+        $from = date_param($_GET['from'] ?? '');
+        $to = date_param($_GET['to'] ?? '');
+        $status = $_GET['status'] ?? '';
+
+        $where = " WHERE 1=1";
+        $params = [];
+        
+        if ($search) {
+            $where .= " AND (s.order_number LIKE ? OR s.payment_id LIKE ? OR u.email LIKE ? OR u.name LIKE ? OR s.plan_name LIKE ?)";
+            $params[] = "%$search%";
+            $params[] = "%$search%";
+            $params[] = "%$search%";
+            $params[] = "%$search%";
+            $params[] = "%$search%";
+        }
+
+        if ($from) {
+            $where .= " AND s.created_at >= ?";
+            $params[] = $from . ' 00:00:00';
+        }
+
+        if ($to) {
+            $where .= " AND s.created_at <= ?";
+            $params[] = $to . ' 23:59:59';
+        }
+
+        if ($status) {
+            $where .= " AND s.status = ?";
+            $params[] = $status;
+        }
+
+        $totalStmt = $db->prepare("SELECT COUNT(*) FROM subscriptions s LEFT JOIN users u ON s.user_id = u.id $where");
+        $totalStmt->execute($params);
+        $total = (int)$totalStmt->fetchColumn();
+        $totalPages = ceil($total / $limit);
+
+        $query = "
+            SELECT s.*, u.name as user_name, u.email as user_email 
+            FROM subscriptions s 
+            LEFT JOIN users u ON s.user_id = u.id 
+            $where
+            ORDER BY s.created_at DESC 
+            LIMIT ? OFFSET ?
+        ";
+        $stmt = $db->prepare($query);
+        $i = 1;
+        foreach ($params as $val) {
+            $stmt->bindValue($i++, $val);
+        }
+        $stmt->bindValue($i++, $limit, PDO::PARAM_INT);
+        $stmt->bindValue($i++, $offset, PDO::PARAM_INT);
+        $stmt->execute();
+        $transactions = $stmt->fetchAll(PDO::FETCH_ASSOC);
+
+        // Calculate Stats (Respect filters for revenue overview if desired, or keep global? Usually filters should reflect stats too)
+        $statsStmt = $db->prepare("
+            SELECT 
+                SUM(CASE WHEN status = 'paid' THEN amount ELSE 0 END) as total_revenue,
+                COUNT(CASE WHEN status = 'paid' THEN 1 END) as paid_count,
+                COUNT(CASE WHEN status = 'pending' THEN 1 END) as pending_count,
+                COUNT(CASE WHEN status IN ('failed', 'cancelled') THEN 1 END) as failed_count
+            FROM subscriptions s
+            LEFT JOIN users u ON s.user_id = u.id
+            $where
+        ");
+        $statsStmt->execute($params);
+        $stats = $statsStmt->fetch(PDO::FETCH_ASSOC);
+
+        view('admin/transactions', compact('transactions', 'page', 'totalPages', 'total', 'search', 'stats', 'from', 'to', 'status'));
+    }
+
+    public function traffic()
+    {
+        $db = db();
+
+        $isHomeDisabled = setting('home_enabled', '1') !== '1';
+
+        $from = date_param($_GET['from'] ?? '', date('Y-m-d', strtotime('-6 days')));
+        $to = date_param($_GET['to'] ?? '', date('Y-m-d'));
+
+        // Get list of unique tracked pages
+        $availablePaths = $db->query("SELECT DISTINCT path FROM traffic_logs ORDER BY path ASC")->fetchAll(PDO::FETCH_COLUMN) ?: ['/home/index'];
+
+        $selectedPath = $_GET['path'] ?? null;
+        if ($selectedPath === null) {
+            if ($isHomeDisabled && count($availablePaths) > 1) {
+                // Find first non-home path to default to
+                foreach ($availablePaths as $path) {
+                    if ($path !== '/home/index') {
+                        $selectedPath = $path;
+                        break;
+                    }
+                }
+            }
+            if ($selectedPath === null) {
+                $selectedPath = '/home/index';
+            }
+        }
+
+        $showDisabledModal = $isHomeDisabled && (count($availablePaths) === 1 && $availablePaths[0] === '/home/index');
+
+        $fromTime = $from . ' 00:00:00';
+        $toTime = $to . ' 23:59:59';
+
+        $todayStart = date('Y-m-d 00:00:00');
+
+        // Visitors Today (Always today, but filtered by path)
+        $stmt = $db->prepare("SELECT COUNT(*) FROM traffic_logs WHERE path = ? AND created_at >= ?");
+        $stmt->execute([$selectedPath, $todayStart]);
+        $visitorsToday = $stmt->fetchColumn();
+
+        // Total Visitors All Time (Filtered by path)
+        $stmt = $db->prepare("SELECT COUNT(*) FROM traffic_logs WHERE path = ?");
+        $stmt->execute([$selectedPath]);
+        $totalVisitorsAllTime = $stmt->fetchColumn();
+
+        // Total Visitors in Range (Filtered by path)
+        $stmt = $db->prepare("SELECT COUNT(*) FROM traffic_logs WHERE path = ? AND created_at BETWEEN ? AND ?");
+        $stmt->execute([$selectedPath, $fromTime, $toTime]);
+        $visitorsRange = $stmt->fetchColumn();
+
+        // Unique visitors to the selected page in these dates (one per IP address)
+        $stmt = $db->prepare("SELECT COUNT(DISTINCT ip) FROM traffic_logs WHERE path = ? AND created_at BETWEEN ? AND ?");
+        $stmt->execute([$selectedPath, $fromTime, $toTime]);
+        $totalUniques = $stmt->fetchColumn();
+
+        // Graph data (Filtered by path)
+        $stmt = $db->prepare("
+            SELECT DATE(created_at) as date, COUNT(*) as views 
+            FROM traffic_logs 
+            WHERE path = ? AND created_at BETWEEN ? AND ? 
+            GROUP BY DATE(created_at) 
+            ORDER BY date ASC
+        ");
+        $stmt->execute([$selectedPath, $fromTime, $toTime]);
+        $periodData = $stmt->fetchAll(PDO::FETCH_ASSOC);
+
+        $chartLabels = [];
+        $chartData = [];
+        $currentDate = strtotime($from);
+        $endDate = strtotime($to);
+        $mappedData = [];
+        foreach ($periodData as $row) {
+            $mappedData[$row['date']] = $row['views'];
+        }
+
+        while ($currentDate <= $endDate) {
+            $dateStr = date('Y-m-d', $currentDate);
+            $chartLabels[] = date('M d', $currentDate);
+            $chartData[] = $mappedData[$dateStr] ?? 0;
+            $currentDate = strtotime('+1 day', $currentDate);
+        }
+
+        // Top 10 Referrers (Domains) (Filtered by path)
+        $stmt = $db->prepare("
+            SELECT referrer, COUNT(*) as count 
+            FROM traffic_logs 
+            WHERE path = ? AND created_at BETWEEN ? AND ? AND referrer != '' 
+            GROUP BY referrer 
+            ORDER BY count DESC 
+            LIMIT 10
+        ");
+        $stmt->execute([$selectedPath, $fromTime, $toTime]);
+        $rawReferrers = $stmt->fetchAll(PDO::FETCH_ASSOC);
+
+        // Top 10 Full Referrer URLs - Deep Dive (Filtered by path)
+        $stmt = $db->prepare("
+            SELECT referrer as url, COUNT(*) as count 
+            FROM traffic_logs 
+            WHERE path = ? AND created_at BETWEEN ? AND ? AND referrer != '' 
+            GROUP BY referrer 
+            ORDER BY count DESC 
+            LIMIT 10
+        ");
+        $stmt->execute([$selectedPath, $fromTime, $toTime]);
+        $topFullReferrers = $stmt->fetchAll(PDO::FETCH_ASSOC);
+
+        // Tech Analytics (Filtered by path)
+        $stmt = $db->prepare("SELECT user_agent, language FROM traffic_logs WHERE path = ? AND created_at BETWEEN ? AND ?");
+        $stmt->execute([$selectedPath, $fromTime, $toTime]);
+        $techLogs = $stmt->fetchAll(PDO::FETCH_ASSOC);
+
+        $platforms = ['Windows' => 0, 'Mac' => 0, 'Linux' => 0, 'iOS' => 0, 'Android' => 0, 'Other' => 0];
+        $browsers = ['Chrome' => 0, 'Safari' => 0, 'Firefox' => 0, 'Edge' => 0, 'Opera' => 0, 'Other' => 0];
+        $devices = ['Desktop' => 0, 'Mobile' => 0, 'Tablet' => 0];
+        $langCounts = [];
+
+        foreach ($techLogs as $log) {
+            $ua = strtolower($log['user_agent']);
+
+            // Language counting
+            $primaryLang = explode(',', $log['language'] ?: 'Unknown')[0];
+            if ($primaryLang !== 'Unknown') {
+                $langCounts[$primaryLang] = ($langCounts[$primaryLang] ?? 0) + 1;
+            }
+
+            // Platform
+            if (strpos($ua, 'windows') !== false)
+                $platforms['Windows']++;
+            elseif (strpos($ua, 'mac') !== false && strpos($ua, 'iphone') === false && strpos($ua, 'ipad') === false)
+                $platforms['Mac']++;
+            elseif (strpos($ua, 'linux') !== false && strpos($ua, 'android') === false)
+                $platforms['Linux']++;
+            elseif (strpos($ua, 'iphone') !== false || strpos($ua, 'ipad') !== false)
+                $platforms['iOS']++;
+            elseif (strpos($ua, 'android') !== false)
+                $platforms['Android']++;
+            else
+                $platforms['Other']++;
+
+            // Browser
+            if (strpos($ua, 'edg/') !== false)
+                $browsers['Edge']++;
+            elseif (strpos($ua, 'opr/') !== false || strpos($ua, 'opera') !== false)
+                $browsers['Opera']++;
+            elseif (strpos($ua, 'chrome') !== false)
+                $browsers['Chrome']++;
+            elseif (strpos($ua, 'safari') !== false)
+                $browsers['Safari']++;
+            elseif (strpos($ua, 'firefox') !== false)
+                $browsers['Firefox']++;
+            else
+                $browsers['Other']++;
+
+            // Device Type
+            if (strpos($ua, 'tablet') !== false || strpos($ua, 'ipad') !== false || (strpos($ua, 'android') !== false && strpos($ua, 'mobile') === false))
+                $devices['Tablet']++;
+            elseif (strpos($ua, 'mobile') !== false || strpos($ua, 'iphone') !== false || strpos($ua, 'android') !== false)
+                $devices['Mobile']++;
+            else
+                $devices['Desktop']++;
+        }
+
+        arsort($platforms);
+        $topPlatforms = array_slice(array_filter($platforms), 0, 10);
+        arsort($browsers);
+        $topBrowsers = array_slice(array_filter($browsers), 0, 10);
+        arsort($devices);
+        $topDevices = array_filter($devices);
+        arsort($langCounts);
+        $topLanguages = [];
+        foreach (array_slice($langCounts, 0, 10) as $l => $c)
+            $topLanguages[] = ['language' => $l, 'count' => $c];
+
+        // Top 10 Countries (Filtered by path)
+        $stmt = $db->prepare("
+            SELECT country, COUNT(*) as count 
+            FROM traffic_logs 
+            WHERE path = ? AND created_at BETWEEN ? AND ? AND country != 'Unknown' 
+            GROUP BY country 
+            ORDER BY count DESC 
+            LIMIT 10
+        ");
+        $stmt->execute([$selectedPath, $fromTime, $toTime]);
+        $topCountries = $stmt->fetchAll(PDO::FETCH_ASSOC);
+
+        // Hourly Traffic Data (Filtered by path)
+        $stmt = $db->prepare("
+            SELECT HOUR(created_at) as hour, COUNT(*) as count 
+            FROM traffic_logs 
+            WHERE path = ? AND created_at BETWEEN ? AND ? 
+            GROUP BY HOUR(created_at) 
+            ORDER BY hour ASC
+        ");
+        $stmt->execute([$selectedPath, $fromTime, $toTime]);
+        $hourResults = $stmt->fetchAll(PDO::FETCH_ASSOC);
+
+        $hourlyData = array_fill(0, 24, 0);
+        foreach ($hourResults as $row) {
+            $hourlyData[(int) $row['hour']] = (int) $row['count'];
+        }
+
+        $hourlyLabels = [];
+        for ($i = 0; $i < 24; $i++) {
+            $h = $i;
+            $suffix = $h >= 12 ? 'PM' : 'AM';
+            $h = $h % 12;
+            $h = $h ? $h : 12;
+            $hourlyLabels[] = $h . ' ' . $suffix;
+        }
+
+        // Clean Referrers Summary
+        $cleanedReferrers = [];
+        foreach ($rawReferrers as $ref) {
+            $parsed = parse_url($ref['referrer']);
+            $host = $parsed['host'] ?? $ref['referrer'];
+            if (!isset($cleanedReferrers[$host]))
+                $cleanedReferrers[$host] = 0;
+            $cleanedReferrers[$host] += $ref['count'];
+        }
+        arsort($cleanedReferrers);
+        $topReferrers = array_slice($cleanedReferrers, 0, 10);
+
+        view('admin/traffic', compact(
+            'from',
+            'to',
+            'selectedPath',
+            'availablePaths',
+            'visitorsToday',
+            'totalVisitorsAllTime',
+            'visitorsRange',
+            'chartLabels',
+            'chartData',
+            'topReferrers',
+            'topPlatforms',
+            'topFullReferrers',
+            'topBrowsers',
+            'topDevices',
+            'topCountries',
+            'topLanguages',
+            'hourlyData',
+            'hourlyLabels',
+            'totalUniques',
+            'showDisabledModal'
+        ));
+    }
+
+    public function users()
+    {
+        $currentMonth = date('Y-m-01 00:00:00');
+        $search = $_GET['q'] ?? '';
+
+        // Pagination logic
+        $page = isset($_GET['p']) ? (int) $_GET['p'] : 1;
+        $perPage = 50;
+        $offset = ($page - 1) * $perPage;
+
+        $whereClause = "";
+        $searchParams = [];
+
+        if (!empty($search)) {
+            $whereClause = " WHERE (u.name LIKE ? OR u.email LIKE ? OR r.name LIKE ? OR r.email LIKE ?)";
+            $searchParam = "%$search%";
+            $searchParams = [$searchParam, $searchParam, $searchParam, $searchParam];
+        }
+
+        // Get total count
+        $countQuery = "SELECT COUNT(*) FROM users u LEFT JOIN users r ON u.affiliate_id = r.id" . $whereClause;
+        $countStmt = db()->prepare($countQuery);
+        $countStmt->execute($searchParams);
+        $totalUsers = $countStmt->fetchColumn();
+
+        $totalPages = ceil($totalUsers / $perPage);
+
+        $stmt = db()->prepare("
+            SELECT u.*, r.name as inviter_name, r.email as inviter_email,
+            sp.name as plan_name,
+            (SELECT SUM(commission_amount) FROM affiliate_earnings WHERE affiliate_id = u.id) as lifetime_comm,
+            (SELECT SUM(commission_amount) FROM affiliate_earnings WHERE affiliate_id = u.id AND created_at >= ?) as monthly_comm
+            FROM users u 
+            LEFT JOIN users r ON u.affiliate_id = r.id 
+            LEFT JOIN subscription_plans sp ON u.plan_id = sp.id
+            $whereClause
+            ORDER BY u.created_at DESC
+            LIMIT ? OFFSET ?
+        ");
+
+        $paramIndex = 1;
+        $stmt->bindValue($paramIndex++, $currentMonth);
+        foreach ($searchParams as $sParam) {
+            $stmt->bindValue($paramIndex++, $sParam);
+        }
+        $stmt->bindValue($paramIndex++, (int) $perPage, PDO::PARAM_INT);
+        $stmt->bindValue($paramIndex++, (int) $offset, PDO::PARAM_INT);
+        $stmt->execute();
+        $users = $stmt->fetchAll(PDO::FETCH_ASSOC);
+
+        $plans = db()->query("SELECT * FROM subscription_plans ORDER BY amount ASC")->fetchAll(PDO::FETCH_ASSOC);
+
+        view('admin/users/index', [
+            'plans' => $plans,
+            'users' => $users,
+            'currentPage' => $page,
+            'totalPages' => $totalPages,
+            'totalUsers' => $totalUsers,
+            'search' => $search
+        ]);
+    }
+
+    public function exportUsers()
+    {
+        $type = $_GET['type'] ?? 'all';
+        $now = date('Y-m-d H:i:s');
+
+        $query = "SELECT 
+                    u.name, u.email, u.phone, u.role, u.email_verified_at, u.affiliate_tag,
+                    u.last_login_at, u.created_at, u.expires_at, 
+                    u.bank_name, u.bank_account_number, u.bank_account_holder, u.payout_method,
+                    u.bank_country, u.bank_swift_code, u.paypal_email, u.wise_email,
+                    u.crypto_wallet_address, u.crypto_network, u.customer_value,
+                    sp.name as plan_name,
+                    inv.email as inviter_email
+                  FROM users u 
+                  LEFT JOIN subscription_plans sp ON u.plan_id = sp.id
+                  LEFT JOIN users inv ON u.affiliate_id = inv.id";
+        $params = [];
+
+        if ($type === 'free') {
+            $query .= " WHERE u.expires_at IS NULL OR u.expires_at <= ?";
+            $params[] = $now;
+        } elseif ($type === 'paid') {
+            $query .= " WHERE u.expires_at > ?";
+            $params[] = $now;
+        }
+
+        $query .= " ORDER BY u.created_at DESC";
+
+        $stmt = db()->prepare($query);
+        $stmt->execute($params);
+        $users = $stmt->fetchAll(PDO::FETCH_ASSOC);
+
+        $filename = "users_" . $type . "_" . date('Y-m-d') . ".csv";
+
+        header('Content-Type: text/csv; charset=utf-8');
+        header('Content-Disposition: attachment; filename=' . $filename);
+
+        $output = fopen('php://output', 'w');
+        
+        // Define headers based on selected columns
+        fputcsv($output, [
+            'Name', 'Email', 'Phone', 'Role', 'Email verified at', 'Affiliate tag',
+            'Last login', 'Joined date', 'Expiry date', 'Subscription status',
+            'Plan name', 'Inviter email', 'Bank name', 'Bank account number', 'Bank account holder',
+            'Payout method', 'Bank country', 'SWIFT code', 'PayPal email', 'Wise email',
+            'Crypto wallet', 'Crypto network', 'Customer value'
+        ], ',', '"', "\\");
+
+        foreach ($users as $user) {
+            $isPaid = $user['expires_at'] && strtotime($user['expires_at']) > time();
+            $status = $isPaid ? 'Paid Active' : 'Free';
+            
+            fputcsv($output, [
+                $user['name'],
+                $user['email'],
+                $user['phone'],
+                $user['role'],
+                $user['email_verified_at'],
+                $user['affiliate_tag'],
+                $user['last_login_at'],
+                $user['created_at'],
+                $user['expires_at'],
+                $status,
+                $user['plan_name'] ?: 'N/A',
+                $user['inviter_email'] ?: 'Direct',
+                $user['bank_name'],
+                $user['bank_account_number'],
+                $user['bank_account_holder'],
+                $user['payout_method'],
+                $user['bank_country'],
+                $user['bank_swift_code'],
+                $user['paypal_email'],
+                $user['wise_email'],
+                $user['crypto_wallet_address'],
+                $user['crypto_network'],
+                $user['customer_value']
+            ], ',', '"', "\\");
+        }
+        fclose($output);
+        exit;
+    }
+
+    public function editUser($id)
+    {
+        $user = User::find($id);
+        if (!$user) {
+            redirect_with(url('admin/users'), 'error', 'User not found.');
+        }
+
+        $success = flash_take('success');
+        $error = flash_take('error');
+
+        if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+            $name = $_POST['name'] ?? '';
+            $email = $_POST['email'] ?? '';
+            $phone = trim((string) ($_POST['phone'] ?? ''));
+            $role = $_POST['role'] ?? 'User';
+            $password = $_POST['password'] ?? '';
+            $expires_at = !empty($_POST['expires_at']) ? $_POST['expires_at'] : null;
+            $bank_name = $_POST['bank_name'] ?? '';
+            $bank_account_number = $_POST['bank_account_number'] ?? '';
+            $bank_account_holder = $_POST['bank_account_holder'] ?? '';
+            $payout_method = $_POST['payout_method'] ?? 'local_bank';
+            $bank_country = $_POST['bank_country'] ?? '';
+            $bank_swift_code = $_POST['bank_swift_code'] ?? '';
+            $paypal_email = $_POST['paypal_email'] ?? '';
+            $wise_email = $_POST['wise_email'] ?? '';
+            $crypto_wallet_address = $_POST['crypto_wallet_address'] ?? '';
+            $crypto_network = $_POST['crypto_network'] ?? '';
+            $plan_id = !empty($_POST['plan_id']) ? (int)$_POST['plan_id'] : null;
+            $extension = isset($_POST['extension']) ? (int)$_POST['extension'] : 0;
+
+            try {
+                if ($phone !== '') {
+                    $phone = phone_e164(default_country(), $phone) ?? throw new Exception("Please enter a valid phone number, with its country code (for example +1 415 555 0123).");
+                    $existingPhone = User::where('phone', '=', $phone);
+                    if (!empty($existingPhone) && $existingPhone[0]['id'] != $id) {
+                        throw new Exception("Phone number is already registered by another user.");
+                    }
+                }
+
+                if (!empty($password)) {
+                    if (strlen($password) < 8) {
+                        throw new Exception("Password must be at least 8 characters long.");
+                    }
+                    $hashedPassword = password_hash($password, PASSWORD_DEFAULT);
+                    $stmt = db()->prepare("UPDATE users SET 
+                        name = ?, 
+                        email = ?, 
+                        phone = ?,
+                        role = ?, 
+                        password = ?,
+                        expires_at = ?, 
+                        bank_name = ?, 
+                        bank_account_number = ?, 
+                        bank_account_holder = ?,
+                        payout_method = ?,
+                        bank_country = ?,
+                        bank_swift_code = ?,
+                        paypal_email = ?,
+                        wise_email = ?,
+                        crypto_wallet_address = ?,
+                        crypto_network = ?,
+                        plan_id = ?,
+                        extension = ?
+                        WHERE id = ?");
+
+                    $stmt->execute([
+                        $name,
+                        $email,
+                        $phone !== '' ? $phone : null,
+                        $role,
+                        $hashedPassword,
+                        $expires_at,
+                        $bank_name,
+                        $bank_account_number,
+                        $bank_account_holder,
+                        $payout_method,
+                        $bank_country,
+                        $bank_swift_code,
+                        $paypal_email,
+                        $wise_email,
+                        $crypto_wallet_address,
+                        $crypto_network,
+                        $plan_id,
+                        $extension,
+                        $id
+                    ]);
+                } else {
+                    $stmt = db()->prepare("UPDATE users SET 
+                        name = ?, 
+                        email = ?, 
+                        phone = ?,
+                        role = ?, 
+                        expires_at = ?, 
+                        bank_name = ?, 
+                        bank_account_number = ?, 
+                        bank_account_holder = ?,
+                        payout_method = ?,
+                        bank_country = ?,
+                        bank_swift_code = ?,
+                        paypal_email = ?,
+                        wise_email = ?,
+                        crypto_wallet_address = ?,
+                        crypto_network = ?,
+                        plan_id = ?,
+                        extension = ?
+                        WHERE id = ?");
+
+                    $stmt->execute([
+                        $name,
+                        $email,
+                        $phone !== '' ? $phone : null,
+                        $role,
+                        $expires_at,
+                        $bank_name,
+                        $bank_account_number,
+                        $bank_account_holder,
+                        $payout_method,
+                        $bank_country,
+                        $bank_swift_code,
+                        $paypal_email,
+                        $wise_email,
+                        $crypto_wallet_address,
+                        $crypto_network,
+                        $plan_id,
+                        $extension,
+                        $id
+                    ]);
+                }
+
+                if ((int) $id === (int) auth()['id']) {
+                    auth_restamp(); // an admin who changed their own password stays signed in here
+                }
+                redirect_with(url('admin/users/edit/' . $id), 'success', 'User updated successfully.');
+            } catch (Exception $e) {
+                $error = "Update failed: " . $e->getMessage();
+            }
+        }
+
+        $plans = db()->query("SELECT * FROM subscription_plans ORDER BY amount ASC")->fetchAll(PDO::FETCH_ASSOC);
+
+        view('admin/users/edit', [
+            'user' => $user,
+            'success' => $success,
+            'error' => $error,
+            'plans' => $plans
+        ]);
+    }
+
+    public function createUser()
+    {
+        $error = null;
+
+        if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+            $name = trim($_POST['name'] ?? '');
+            $email = trim($_POST['email'] ?? '');
+            $phone = trim($_POST['phone'] ?? '');
+            $password = $_POST['password'] ?? '';
+            $role = $_POST['role'] ?? 'User';
+            $proDays = (int) ($_POST['pro_days'] ?? 0);
+
+            $phoneE164 = $phone === '' ? '' : phone_e164(default_country(), $phone);
+            if (empty($name) || empty($email) || empty($password)) {
+                $error = "Name, email and password are required.";
+            } elseif ($phoneE164 === null) {
+                $error = "Please enter a valid phone number, with its country code (for example +1 415 555 0123).";
+            } else {
+                $phone = $phoneE164;
+                // Check if email or phone exists
+                $existingEmail = User::where('email', '=', $email);
+                $existingPhone = !empty($phone) ? User::where('phone', '=', $phone) : [];
+
+                if (!empty($existingEmail)) {
+                    $error = "Email is already registered.";
+                } elseif (!empty($existingPhone)) {
+                    $error = "Phone number is already registered.";
+                } else {
+                    try {
+                        $hashedPassword = password_hash($password, PASSWORD_DEFAULT);
+                        $expiresAt = $proDays > 0 ? date('Y-m-d H:i:s', strtotime("+$proDays days")) : null;
+                        // Admin-created users get the site's default currency (no region URL involved).
+                        $dc = default_currency();
+
+                        $stmt = db()->prepare("
+                            INSERT INTO users (name, email, phone, password, role, currency_code, currency_symbol, currency_position, email_verified_at, expires_at, created_at)
+                            VALUES (?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP, ?, CURRENT_TIMESTAMP)
+                        ");
+
+                        $stmt->execute([
+                            $name,
+                            $email,
+                            $phone !== '' ? $phone : null,
+                            $hashedPassword,
+                            $role,
+                            $dc['code'],
+                            $dc['symbol'],
+                            $dc['position'],
+                            $expiresAt
+                        ]);
+                        Webhooks::event('user.created', (Webhooks::userById((int) db()->lastInsertId()) ?? []) + ['source' => 'admin']);
+
+                        redirect_with(url('admin/users'), 'success', 'User created successfully.');
+                    } catch (Exception $e) {
+                        $error = "Creation failed: " . $e->getMessage();
+                    }
+                }
+            }
+        }
+
+        view('admin/users/create', [
+            'error' => $error
+        ]);
+    }
+
+    public function impersonate($id)
+    {
+        $user = User::find($id);
+        // Not another admin: acting as one would hide who really did what.
+        if ($user && $user['id'] != auth()['id'] && ($user['role'] ?? '') !== 'Admin' && !isImpersonating()) {
+            impersonateUser($user);
+            redirect(url('dashboard'));
+        }
+        redirect_with(url('admin/users'), 'error', "That account can't be opened as its user.");
+    }
+
+    // Before the File Manager or SQLite Explorer: the admin types their password again (good for
+    // 15 minutes), so a session left open, or taken, can't change the site's files.
+    public function confirmPassword()
+    {
+        $next = (string) ($_POST['next'] ?? $_GET['next'] ?? '');
+        $path = (string) parse_url($next, PHP_URL_PATH);
+        if (!preg_match('#^/admin/(file-manager|sqlite-explorer)(/|$)#', $path) || str_starts_with($next, '//')) {
+            $next = '/admin/file-manager';
+        }
+        $toolName = str_starts_with($path, '/admin/sqlite-explorer') ? 'The SQLite explorer' : 'The file manager';
+        if (password_recently_confirmed()) {
+            redirect(url(ltrim($next, '/')));
+        }
+
+        $stmt = db()->prepare("SELECT password FROM users WHERE id = ?");
+        $stmt->execute([auth()['id']]);
+        $hash = $stmt->fetchColumn();
+        $error = null;
+
+        if ($_SERVER['REQUEST_METHOD'] === 'POST' && $hash) {
+            $key = 'confirm-password:' . auth()['id'];
+            if (rate_limited($key, 5)) {
+                $error = 'Too many tries. Please wait 15 minutes.';
+            } elseif (password_verify((string) ($_POST['password'] ?? ''), $hash)) {
+                rate_limit_clear($key);
+                if (session_status() === PHP_SESSION_ACTIVE && !headers_sent()) {
+                    session_regenerate_id(true);
+                }
+                $_SESSION['password_confirmed_at'] = time();
+                redirect(url(ltrim($next, '/')));
+            } else {
+                rate_limit_hit($key, 5, 900);
+                $error = "That password isn't right.";
+            }
+        }
+
+        view('admin/confirm-password', ['next' => $next, 'toolName' => $toolName, 'hasPassword' => (bool) $hash, 'error' => $error]);
+    }
+
+    public function stopImpersonating()
+    {
+        stopImpersonating();
+        redirect(url('admin/users'));
+    }
+
+    public function addProDays($id)
+    {
+        if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+            $days = (int) ($_POST['days'] ?? 0);
+            $plan_id = !empty($_POST['plan_id']) ? (int)$_POST['plan_id'] : null;
+            if ($days <= 0) {
+                redirect_with(url('admin/users'), 'error', 'Invalid number of days.');
+            }
+
+            $user = User::find($id);
+            if (!$user) {
+                redirect_with(url('admin/users'), 'error', 'User not found.');
+            }
+
+            $now = time();
+            $currentExpiry = $user['expires_at'] ? strtotime($user['expires_at']) : 0;
+
+            $newExpiry = date('Y-m-d H:i:s', time() + ($days * 86400));
+
+            $stmt = db()->prepare("UPDATE users SET expires_at = ?, plan_id = ? WHERE id = ?");
+            $stmt->execute([$newExpiry, $plan_id, $id]);
+
+            redirect_with(url('admin/users'), 'success', 'Updated ' . $user['name'] . ' to ' . $days . ' days of access.');
+        }
+    }
+
+    public function removePlan($id)
+    {
+        if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+            // All paid access: the plan, its expiry and lifetime extension access (isPro() counts
+            // extension = 1, so leaving it set kept lifetime buyers Pro)
+            $stmt = db()->prepare("UPDATE users SET plan_id = NULL, expires_at = NULL, extension = 0 WHERE id = ?");
+            $stmt->execute([$id]);
+
+            $referer = $_SERVER['HTTP_REFERER'] ?? '';
+            if (strpos($referer, '/edit/') !== false) {
+                redirect_with(url('admin/users/edit/' . $id), 'success', 'User plan and PRO access removed.');
+            } else {
+                redirect_with(url('admin/users'), 'success', 'User plan and PRO access removed.');
+            }
+        }
+    }
+
+    public function verifyUser($id)
+    {
+        if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+            $user = User::find($id);
+            if (!$user) {
+                redirect_with(url('admin/users'), 'error', 'User not found.');
+            }
+
+            $stmt = db()->prepare("UPDATE users SET email_verified_at = CURRENT_TIMESTAMP, verification_token = NULL, verification_otp = NULL WHERE id = ?");
+            $stmt->execute([$id]);
+
+            redirect_with(url('admin/users'), 'success', $user['name'] . ' has been verified.');
+        }
+    }
+
+    public function deleteUser($id)
+    {
+        if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+            $user = User::find($id);
+            if (!$user) {
+                redirect_with(url('admin/users'), 'error', 'User not found.');
+            }
+
+            // Never allow an admin to delete their own account from the panel.
+            if ($user['id'] == auth()['id']) {
+                redirect_with(url('admin/users'), 'error', 'You cannot delete your own account.');
+            }
+
+            delete_user_account((int) $user['id']);
+
+            redirect_with(url('admin/users'), 'success', $user['name'] . ' has been deleted.');
+        }
+    }
+
+    public function payouts()
+    {
+        if (setting('billing_enabled', '1') !== '1' || setting('affiliate_enabled', '1') !== '1') {
+            redirect(url('admin/settings'));
+        }
+        $db = db();
+
+        // 1. Payout records (for status management), the ones still processing first, 25 a page
+        $perPage = 25;
+        $totalPayouts = (int) $db->query("SELECT COUNT(*) FROM payouts p JOIN users u ON p.user_id = u.id")->fetchColumn();
+        $totalPages = max(1, (int) ceil($totalPayouts / $perPage));
+        $page = min($totalPages, max(1, (int) ($_GET['page'] ?? 1)));
+        $stmt = $db->prepare("
+            SELECT p.*, u.name as user_name, u.email as user_email
+            FROM payouts p
+            JOIN users u ON p.user_id = u.id
+            ORDER BY CASE WHEN p.status = 'processing' THEN 0 ELSE 1 END, p.created_at DESC, p.id DESC
+            LIMIT $perPage OFFSET " . (($page - 1) * $perPage));
+        $stmt->execute();
+        $payouts = $stmt->fetchAll(PDO::FETCH_ASSOC);
+
+        // 2. Get all users with unpaid commissions (even if < RM50)
+        $stmt = $db->prepare("
+            SELECT u.id, u.name, u.email, u.payout_method, u.paypal_email, u.wise_email, u.crypto_wallet_address, u.crypto_network, u.bank_country, u.bank_swift_code, u.bank_name, u.bank_account_number, u.bank_account_holder, 
+                   SUM(ae.commission_amount) as unpaid_balance,
+                   COUNT(ae.id) as earnings_count
+            FROM users u
+            JOIN affiliate_earnings ae ON u.id = ae.affiliate_id
+            WHERE ae.payout_id IS NULL
+            GROUP BY u.id
+            HAVING unpaid_balance > 0
+            ORDER BY unpaid_balance DESC
+        ");
+        $stmt->execute();
+        $affiliates = $stmt->fetchAll(PDO::FETCH_ASSOC);
+
+        view('admin/payouts', [
+            'payouts' => $payouts,
+            'affiliates' => $affiliates,
+            'page' => $page,
+            'totalPages' => $totalPages,
+            'totalPayouts' => $totalPayouts,
+        ]);
+    }
+
+    public function updatePayout($id)
+    {
+        if (setting('billing_enabled', '1') !== '1' || setting('affiliate_enabled', '1') !== '1') {
+            redirect(url('admin/settings'));
+        }
+        if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+            $status = $_POST['status'] ?? 'processing';
+            $notes = $_POST['notes'] ?? '';
+            if (!in_array($status, ['processing', 'completed', 'failed'], true)) {
+                redirect_with(url('admin/payouts'), 'error', 'Invalid payout status.');
+            }
+            $db = db();
+
+            // Read the current status first: we must NOT un-link earnings from an already-completed
+            // (paid) payout, which would make paid commission payable again → double pay.
+            $cur = $db->prepare("SELECT status FROM payouts WHERE id = ?");
+            $cur->execute([$id]);
+            $prevStatus = $cur->fetchColumn();
+            if ($prevStatus === false) {
+                redirect_with(url('admin/payouts'), 'error', 'Payout not found.');
+            }
+
+            $stmt = $db->prepare("UPDATE payouts SET status = ?, notes = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?");
+            $stmt->execute([$status, $notes, $id]);
+
+            // Revert earnings only when FAILING a payout that wasn't already completed, so they reappear
+            // in "Unpaid Balances" for a fresh attempt.
+            if ($status === 'failed' && $prevStatus !== 'completed') {
+                $stmt = $db->prepare("UPDATE affiliate_earnings SET payout_id = NULL WHERE payout_id = ?");
+                $stmt->execute([$id]);
+            }
+
+            redirect_with(url('admin/payouts'), 'success', 'Payout status updated.');
+        }
+    }
+
+    public function manualPayout($userId)
+    {
+        if (setting('billing_enabled', '1') !== '1' || setting('affiliate_enabled', '1') !== '1') {
+            redirect(url('admin/settings'));
+        }
+        $db = db();
+
+        // Serialize against auto-generation (and other manual payouts) with the SAME advisory lock, so the
+        // balance we read is the balance we link — no concurrent run can pay the same earnings twice. Wait
+        // up to 5s if a run is in progress. All redirects happen AFTER the lock is released.
+        try { $locked = (int) $db->query("SELECT GET_LOCK('affiliate_payout_run', 5)")->fetchColumn(); }
+        catch (Throwable $e) { $locked = 0; }
+        if ($locked !== 1) {
+            redirect_with(url('admin/payouts'), 'error', 'A payout run is in progress — please try again in a moment.');
+        }
+
+        $result = ['error', 'Could not process the payout.'];
+        try {
+            $stmt = $db->prepare("SELECT SUM(commission_amount) FROM affiliate_earnings WHERE affiliate_id = ? AND payout_id IS NULL");
+            $stmt->execute([$userId]);
+            $amount = (float) $stmt->fetchColumn();
+
+            if ($amount <= 0) {
+                $result = ['error', 'No unpaid balance to process.'];
+            } else {
+                $stmtUser = $db->prepare("SELECT payout_method, paypal_email, wise_email, crypto_wallet_address, crypto_network, bank_country, bank_swift_code, bank_name, bank_account_number, bank_account_holder FROM users WHERE id = ?");
+                $stmtUser->execute([$userId]);
+                $ui = $stmtUser->fetch(PDO::FETCH_ASSOC) ?: [];
+
+                // Create the payout AND link its earnings in one transaction (no partial-failure double-pay).
+                $db->beginTransaction();
+                try {
+                    $stmtP = $db->prepare("INSERT INTO payouts (user_id, amount, status, payout_method, paypal_email, wise_email, crypto_wallet_address, crypto_network, bank_country, bank_swift_code, bank_name, bank_account_number, bank_account_holder, created_at, updated_at) VALUES (?, ?, 'processing', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)");
+                    $stmtP->execute([$userId, $amount, $ui['payout_method'] ?? 'local_bank', $ui['paypal_email'] ?? '', $ui['wise_email'] ?? '', $ui['crypto_wallet_address'] ?? '', $ui['crypto_network'] ?? '', $ui['bank_country'] ?? '', $ui['bank_swift_code'] ?? '', $ui['bank_name'] ?? 'N/A', $ui['bank_account_number'] ?? 'N/A', $ui['bank_account_holder'] ?? 'N/A']);
+                    $pId = $db->lastInsertId();
+                    $stmtL = $db->prepare("UPDATE affiliate_earnings SET payout_id = ? WHERE affiliate_id = ? AND payout_id IS NULL");
+                    $stmtL->execute([$pId, $userId]);
+                    $db->commit();
+                    $result = ['success', 'Payout record created.'];
+                } catch (Throwable $e) {
+                    $db->rollBack();
+                    logSystemError('error', 'manualPayout failed for ' . $userId . ': ' . $e->getMessage(), __FILE__, __LINE__, $e->getTraceAsString());
+                    $result = ['error', 'Failed to create the payout.'];
+                }
+            }
+        } finally {
+            try { $db->query("SELECT RELEASE_LOCK('affiliate_payout_run')"); } catch (Throwable $e) { /* ignore */ }
+        }
+
+        redirect_with(url('admin/payouts'), $result[0], $result[1]);
+    }
+
+    public function plans()
+    {
+        if (setting('billing_enabled', '1') !== '1') {
+            redirect(url('admin/settings'));
+        }
+        $stmt = db()->query("SELECT * FROM subscription_plans ORDER BY id ASC");
+        $plans = $stmt->fetchAll(PDO::FETCH_ASSOC);
+
+        view('admin/plans/index', [
+            'plans' => $plans
+        ]);
+    }
+
+    public function createPlan()
+    {
+        if (setting('billing_enabled', '1') !== '1') {
+            redirect(url('admin/settings'));
+        }
+        if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+            $name = $_POST['name'] ?? '';
+            $amount = $_POST['amount'] ?? 0;
+            $normalDiscountType = $_POST['normal_discount_type'] ?? 'none';
+            $normalDiscountValue = $_POST['normal_discount_value'] ?? 0;
+            $durationDays = $_POST['duration_days'] ?? 30;
+            $features = $_POST['features'] ?? '';
+            $isActive = isset($_POST['is_active']) ? 1 : 0;
+            
+            $campaignDiscountType = $_POST['campaign_discount_type'] ?? 'percentage';
+            $campaignDiscountValue = $_POST['campaign_discount_value'] ?? 0;
+            $paymentLinkUrl = trim($_POST['payment_link_url'] ?? '');
+            $stripePromoCode = trim($_POST['stripe_promo_code'] ?? '');
+            $recurringTracking = isset($_POST['recurring_tracking']) ? 1 : 0;
+            $stripePriceId = trim($_POST['stripe_price_id'] ?? '');
+
+            // Per-currency prices: prices[USD]=12.00, prices[MYR]=50.00, ... The legacy `amount`
+            // column is kept = the default currency's price (also the fallback when a user's
+            // currency has no explicit price).
+            [$pricesJson, $amount] = $this->parsePlanPrices($_POST['prices'] ?? [], $amount);
+
+            if (!empty($name)) {
+                $stmt = db()->prepare("INSERT INTO subscription_plans (name, amount, prices, normal_discount_type, normal_discount_value, duration_days, features, is_active, campaign_discount_type, campaign_discount_value, payment_link_url, stripe_promo_code, recurring_tracking, stripe_price_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
+                $stmt->execute([$name, $amount, $pricesJson, $normalDiscountType, $normalDiscountValue, $durationDays, $features, $isActive, $campaignDiscountType, $campaignDiscountValue, $paymentLinkUrl, $stripePromoCode, $recurringTracking, $stripePriceId]);
+
+                redirect(url('admin/plans'));
+            }
+        }
+
+        view('admin/plans/create');
+    }
+
+    public function editPlan($id)
+    {
+        if (setting('billing_enabled', '1') !== '1') {
+            redirect(url('admin/settings'));
+        }
+        $stmt = db()->prepare("SELECT * FROM subscription_plans WHERE id = ?");
+        $stmt->execute([$id]);
+        $plan = $stmt->fetch(PDO::FETCH_ASSOC);
+
+        if (!$plan) {
+            abort(404, 'Plan not found');
+        }
+
+        if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+            $name = $_POST['name'] ?? '';
+            $amount = $_POST['amount'] ?? 0;
+            $normalDiscountType = $_POST['normal_discount_type'] ?? 'none';
+            $normalDiscountValue = $_POST['normal_discount_value'] ?? 0;
+            $durationDays = $_POST['duration_days'] ?? 30;
+            $features = $_POST['features'] ?? '';
+            $isActive = isset($_POST['is_active']) ? 1 : 0;
+            
+            $campaignDiscountType = $_POST['campaign_discount_type'] ?? 'percentage';
+            $campaignDiscountValue = $_POST['campaign_discount_value'] ?? 0;
+            $paymentLinkUrl = trim($_POST['payment_link_url'] ?? '');
+            $stripePromoCode = trim($_POST['stripe_promo_code'] ?? '');
+            $recurringTracking = isset($_POST['recurring_tracking']) ? 1 : 0;
+            $stripePriceId = trim($_POST['stripe_price_id'] ?? '');
+
+            [$pricesJson, $amount] = $this->parsePlanPrices($_POST['prices'] ?? [], $amount);
+
+            if (!empty($name)) {
+                $stmt = db()->prepare("UPDATE subscription_plans SET name = ?, amount = ?, prices = ?, normal_discount_type = ?, normal_discount_value = ?, duration_days = ?, features = ?, is_active = ?, campaign_discount_type = ?, campaign_discount_value = ?, payment_link_url = ?, stripe_promo_code = ?, recurring_tracking = ?, stripe_price_id = ? WHERE id = ?");
+                $stmt->execute([$name, $amount, $pricesJson, $normalDiscountType, $normalDiscountValue, $durationDays, $features, $isActive, $campaignDiscountType, $campaignDiscountValue, $paymentLinkUrl, $stripePromoCode, $recurringTracking, $stripePriceId, $id]);
+
+                redirect(url('admin/plans'));
+            }
+        }
+
+        view('admin/plans/edit', [
+            'plan' => $plan
+        ]);
+    }
+
+    // Normalize submitted per-currency prices into [json, defaultAmount].
+    // $prices is the POSTed prices[CODE] => value map; $fallbackAmount is used when none are set.
+    private function parsePlanPrices($prices, $fallbackAmount = 0)
+    {
+        $clean = [];
+        if (is_array($prices)) {
+            foreach ($prices as $code => $val) {
+                $code = strtoupper(trim((string) $code));
+                if ($code === '' || $val === '' || $val === null) {
+                    continue;
+                }
+                $clean[$code] = round((float) $val, 2);
+            }
+        }
+        $defaultCode = strtoupper(default_currency()['code']);
+        if (isset($clean[$defaultCode])) {
+            $amount = $clean[$defaultCode];
+        } elseif (!empty($clean)) {
+            $amount = reset($clean);
+        } else {
+            $amount = (float) $fallbackAmount;
+        }
+        return [empty($clean) ? null : json_encode($clean), round((float) $amount, 2)];
+    }
+
+    public function deletePlan($id)
+    {
+        if (setting('billing_enabled', '1') !== '1') {
+            redirect(url('admin/settings'));
+        }
+        if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+            $stmt = db()->prepare("DELETE FROM subscription_plans WHERE id = ?");
+            $stmt->execute([$id]);
+        }
+        redirect(url('admin/plans'));
+    }
+
+    public function notifications()
+    {
+        if (setting('fcm_enabled', '0') !== '1') {
+            redirect(url('admin/settings'));
+        }
+        if (isset($_GET['delete'])) {
+            $id = (int)$_GET['delete'];
+            $stmt = db()->prepare("DELETE FROM notifications WHERE id = ?");
+            $stmt->execute([$id]);
+            redirect_with(url('admin/notifications'), 'success', 'Notification deleted.');
+        }
+
+        if (isset($_GET['delete_all'])) {
+            db()->query("DELETE FROM notifications");
+            db()->query("DELETE FROM notification_reads");
+            redirect_with(url('admin/notifications'), 'success', 'All notifications deleted.');
+        }
+
+        // Pagination
+        $page = (int)($_GET['page'] ?? 1);
+        if ($page < 1) $page = 1;
+        $limit = 10;
+        $offset = ($page - 1) * $limit;
+
+        $db = db();
+        $total = $db->query("SELECT COUNT(*) FROM notifications")->fetchColumn();
+        $totalPages = ceil($total / $limit);
+
+        $stmt = $db->prepare("SELECT * FROM notifications ORDER BY created_at DESC LIMIT ? OFFSET ?");
+        $stmt->bindValue(1, $limit, PDO::PARAM_INT);
+        $stmt->bindValue(2, $offset, PDO::PARAM_INT);
+        $stmt->execute();
+        $notifications = $stmt->fetchAll(PDO::FETCH_ASSOC);
+        
+        $success = flash_take('success');
+        $error = flash_take('error');
+
+        view('admin/notifications', compact('notifications', 'success', 'error', 'page', 'totalPages', 'total'));
+    }
+
+    public function sendNotification()
+    {
+        if (setting('fcm_enabled', '0') !== '1') {
+            redirect(url('admin/settings'));
+        }
+        $title = trim($_POST['title'] ?? '');
+        $message = trim($_POST['message'] ?? '');
+        $link = trim($_POST['link'] ?? '');
+
+        if (empty($title) || empty($message)) {
+            redirect_with(url('admin/notifications'), 'error', 'Title and message are required.');
+        }
+
+        $targetType = $_POST['target_group'] ?? 'all';
+
+        // Save to DB
+        $stmt = db()->prepare("INSERT INTO notifications (title, body, target_type, url) VALUES (?, ?, ?, ?)");
+        $stmt->execute([$title, $message, $targetType, $link]);
+
+        // Send FCM v1
+        $jsonPath = setting('fcm_service_account_path');
+
+        if (setting('fcm_enabled', '0') === '1' && !empty($jsonPath)) {
+            require_once ROOT_PATH . '/services/FcmService.php';
+            
+            $db = db();
+            $query = "SELECT pt.token FROM push_tokens pt JOIN users u ON pt.user_id = u.id";
+            $where = [];
+            $params = [];
+
+            if ($targetType === 'pro') {
+                $where[] = "u.expires_at IS NOT NULL AND u.expires_at > CURRENT_TIMESTAMP";
+            } elseif ($targetType === 'free') {
+                $where[] = "(u.expires_at IS NULL OR u.expires_at <= CURRENT_TIMESTAMP)";
+            }
+
+            if (!empty($where)) {
+                $query .= " WHERE " . implode(" AND ", $where);
+            }
+
+            $tokens = $db->prepare($query);
+            $tokens->execute($params);
+            $tokens = $tokens->fetchAll(PDO::FETCH_COLUMN);
+            if (!empty($tokens)) {
+                $fcm = new FcmService(ROOT_PATH . '/' . $jsonPath);
+                $results = $fcm->send($tokens, $title, $message, $link);
+                
+                // Cleanup stale tokens
+                if (is_array($results)) {
+                    $toDelete = [];
+                    foreach ($results as $token => $res) {
+                        if (isset($res['error']['details'])) {
+                            foreach ($res['error']['details'] as $detail) {
+                                if (isset($detail['errorCode']) && ($detail['errorCode'] === 'UNREGISTERED' || $detail['errorCode'] === 'INVALID_ARGUMENT')) {
+                                    $toDelete[] = $token;
+                                    break;
+                                }
+                            }
+                        }
+                    }
+                    
+                    if (!empty($toDelete)) {
+                        $placeholders = implode(',', array_fill(0, count($toDelete), '?'));
+                        $stmt = db()->prepare("DELETE FROM push_tokens WHERE token IN ($placeholders)");
+                        $stmt->execute($toDelete);
+                    }
+                }
+            }
+        }
+
+        redirect_with(url('admin/notifications'), 'success', 'Notification sent successfully.');
+    }
+    public function errors()
+    {
+        $dbFile = ROOT_PATH . '/database/system_errors.sqlite';
+        $errors = [];
+        $total = 0;
+        $page = isset($_GET['page']) ? (int)$_GET['page'] : 1;
+        $limit = isset($_GET['limit']) ? (int)$_GET['limit'] : 50;
+        $offset = ($page - 1) * $limit;
+
+        if (file_exists($dbFile)) {
+            $db = new PDO("sqlite:" . $dbFile);
+            $db->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
+
+            $stmt = $db->prepare("SELECT * FROM system_errors ORDER BY created_at DESC LIMIT :limit OFFSET :offset");
+            $stmt->bindValue(':limit', $limit, PDO::PARAM_INT);
+            $stmt->bindValue(':offset', $offset, PDO::PARAM_INT);
+            $stmt->execute();
+            $errors = $stmt->fetchAll(PDO::FETCH_ASSOC);
+
+            $total = $db->query("SELECT COUNT(*) FROM system_errors")->fetchColumn();
+        }
+
+        $totalPages = ceil($total / $limit);
+        
+        // Ensure current page is within bounds
+        if ($page > $totalPages && $totalPages > 0) {
+            redirect(url('admin/errors?page=' . $totalPages));
+        }
+
+        view('admin/errors', compact('errors', 'page', 'totalPages', 'total', 'limit'));
+    }
+
+    public function clearErrors()
+    {
+        $dbFile = ROOT_PATH . '/database/system_errors.sqlite';
+        if (file_exists($dbFile)) {
+            $db = new PDO("sqlite:" . $dbFile);
+            $db->exec("DELETE FROM system_errors");
+            // Optional: vacuum to shrink file size
+            $db->exec("VACUUM");
+        }
+        redirect_with(url('admin/errors'), 'success', 'Error logs cleared successfully.');
+    }
+
+    public function toggleDebugMode()
+    {
+        $file = ROOT_PATH . '/database/debug_mode.on';
+        if (file_exists($file)) {
+            unlink($file);
+            $msg = "Debug mode is off. Errors are hidden from users again.";
+        } else {
+            file_put_contents($file, '1');
+            $msg = "Debug mode is on. Errors now show on screen.";
+        }
+        redirect_with(url('admin/errors'), 'success', $msg);
+    }
+
+    public function cronLogs()
+    {
+        $logs = [];
+        $total = 0;
+        $page = isset($_GET['page']) ? (int)$_GET['page'] : 1;
+        $limit = isset($_GET['limit']) ? (int)$_GET['limit'] : 50;
+        $offset = ($page - 1) * $limit;
+
+        try {
+            $db = db();
+            // Use MySQL specific limit/offset syntax (which PDO handles with bindValue)
+            $stmt = $db->prepare("SELECT * FROM cron_logs ORDER BY created_at DESC LIMIT :limit OFFSET :offset");
+            $stmt->bindValue(':limit', (int)$limit, PDO::PARAM_INT);
+            $stmt->bindValue(':offset', (int)$offset, PDO::PARAM_INT);
+            $stmt->execute();
+            $logs = $stmt->fetchAll(PDO::FETCH_ASSOC);
+
+            $total = $db->query("SELECT COUNT(*) FROM cron_logs")->fetchColumn();
+        } catch (Exception $e) {
+            // Table might not exist yet or connection error
+        }
+
+        $totalPages = ceil($total / $limit);
+        
+        if ($page > $totalPages && $totalPages > 0) {
+            redirect(url('admin/cron-logs?page=' . $totalPages . '&limit=' . $limit));
+        }
+
+        view('admin/cron-logs', compact('logs', 'page', 'totalPages', 'total', 'limit'));
+    }
+
+    public function clearCronLogs()
+    {
+        try {
+            $db = db();
+            $db->exec("TRUNCATE TABLE cron_logs");
+        } catch (Exception $e) {}
+
+        redirect_with(url('admin/cron-logs'), 'success', 'Cron logs cleared successfully.');
+    }
+
+    public function previewPage($slug)
+    {
+        $allowed = ['403', '404', '419', '500', 'maintenance'];
+        if (!in_array($slug, $allowed)) {
+            abort(404);
+        }
+        view('home/' . $slug, ['isPreview' => true]);
+    }
+}

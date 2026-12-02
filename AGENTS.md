@@ -1,0 +1,42 @@
+# Working on LaunchX
+
+Notes for anyone changing this code, people and coding agents alike. The rules in [.agents/rules/](.agents/rules/) are always on: read the one that matches your change before you start.
+
+- [development.md](.agents/rules/development.md): vanilla PHP only. No frameworks, no Composer or npm packages, no scripts or styles from other servers. Keep it light, and clean up scratch files when done.
+- [db-changes.md](.agents/rules/db-changes.md): every schema change is a numbered migration in [database/migrations/](database/migrations/), applied with `php migrate.php`. Never change the schema by hand.
+- [payment-gateways.md](.agents/rules/payment-gateways.md): to add a payment method, write one file, `payments/{Name}Gateway.php`, with a class that extends `PaymentGateway` ([services/PaymentGateway.php](services/PaymentGateway.php)). LaunchX finds it on its own: no `require`, no routes, no changes to checkout or settings. It must implement `id()`, `name()`, `start()` and `confirm()`. Buyers come back to `/pay/{id}/return`, and the service reports payments to `/pay/{id}/notify`. Site owners get the same guide from the **Add a payment method** button under Admin > Settings > Payment Gateways. Stripe and Bayarcash are built in, in `services/`.
+
+## How the code fits together
+
+### Requests
+- [public/index.php](public/index.php) loads, in order: session, `config.php`, `database.php`, `helpers.php`, `middleware.php`, `core.php`, models, controllers, services, `routes.php`, then `dispatch()`. There is no autoloader: **a new controller, service or model must be `require`d there**, or routing fails with "Class not found".
+- Routes live in [routes.php](routes.php): `get($uri, [Controller::class, 'method'], $middleware)` and `post(...)`. `{name}` parameters are passed to the method in order. Middleware names are strings (`'authMiddleware'`, `roleMiddleware`), defined in [middleware.php](middleware.php).
+- Every POST form carries the CSRF token (`csrf_field()`); `verify_csrf()` runs in `dispatch()` and a bad token shows the 419 page. Machine-to-machine endpoints (gateway webhooks, the API) are listed as exceptions there.
+
+### Views
+- Plain PHP templates in [views/](views/), rendered with `view('folder/name', $data)`; `$data` keys become variables.
+- A page starts with `ob_start()`, ends with `$content = ob_get_clean();` and `require ROOT_PATH . '/views/layout.php';`. There is no `layout()` function. `$tabTitle` sets the browser tab title.
+- Errors: `abort($code)` renders `views/home/{code}.php` (403, 404, 419, 500).
+- Sidebar entries go in [views/partials/sidebar.php](views/partials/sidebar.php).
+- Charts: [public/assets/lx-chart.js](public/assets/lx-chart.js) (`LxChart(element, {type, labels, values, name, label, format, partial})`), no library.
+
+### Helpers ([helpers.php](helpers.php))
+- `auth()`: the signed-in user, or `null`. It's refreshed from the database on every request by `auth_sync()`, which also signs a session out when the account is deleted or its password or two-step setting changed elsewhere. After changing the signed-in user's own password or two-step setting, call `auth_restamp()` so this session stays signed in.
+- `hasRole($roles)`, `isPro()`, `hasExtension()`, `user_has_active_access($user)` for access checks.
+- `db()`: the shared PDO. Always prepared statements.
+- `url($path)`, `redirect($url)`, `redirect_with($url, $type, $message)`, `flash()`, `setting($key, $default)`, `format_currency($amount)`.
+- `hash_id($id)` / `decode_id($hash)` for ids in addresses.
+- `rate_limit_hit($key, $max, $seconds)`: true while still within the limit.
+- `store_uploaded_image(...)`: checks an upload by its contents and saves it under a name you choose, in `public/uploads/`. Never save uploads in `public/assets/`, which holds files that ship with the app.
+- `Webhooks::event($type, $data)` sends a webhook; add new event types to `Webhooks::EVENTS`.
+- Errors: `logSystemError($level, $message, $file, $line, $trace)`, never `error_log` directly.
+
+## Writing for the screen
+- Sentence case for headings, labels and buttons ("Save changes", not "Save Changes").
+- Plain words; say what happens and what to do next.
+- Text must be readable in **both** light and dark themes (4.5:1 for body text). Use the theme's colour variables (`--text`, `--text-2`, `--accent-ink`, `--error`...), not fixed colours.
+- Every field has a `<label for>`; icons that only decorate get `aria-hidden="true"`; every page has one `<h1>`.
+- Pages must not scroll sideways on a 390 px phone.
+
+## Tests
+End-to-end tests in [tests/run.php](tests/run.php) drive a running copy of the app like a browser. How to run them: [tests/README.md](tests/README.md). Run the groups your change touches (`auth`, `sso`, `payments`, `mail`, `admin`, `api`), and `php -l` every changed file.

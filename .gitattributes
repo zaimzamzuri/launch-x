@@ -1,0 +1,13 @@
+# Text files keep LF line endings on every system, so scripts run on Linux servers
+# and diffs stay clean whichever editor or OS made the change.
+* text=auto eol=lf
+
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.webp binary
+*.ico binary
+*.zip binary
+*.woff binary
+*.woff2 binary

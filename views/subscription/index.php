@@ -1,0 +1,1113 @@
+<?php
+ob_start();
+// The payment methods this buyer can use (turned on, and able to charge their currency)
+$gateways = $gateways ?? [];
+
+// Pre-initialize variables used in footer scripts/modals
+$appName = setting('app_name', 'LaunchX');
+$campaign = getCampaignDiscounts();
+$activeCampaign = $campaign !== null;
+$enabled = $activeCampaign || setting('discount_enabled', '0') === '1';
+
+if ($activeCampaign) {
+    $d30 = $campaign['d30'];
+    $d90 = $campaign['d90'];
+    $d180 = $campaign['d180'];
+    $d365 = $campaign['d365'];
+} else {
+    $d30 = (int) setting('discount_30_89', 10);
+    $d90 = (int) setting('discount_90_179', 15);
+    $d180 = (int) setting('discount_180_364', 25);
+    $d365 = (int) setting('discount_365', 35);
+}
+?>
+<div class="page">
+    <div class="page-header" style="display:flex; justify-content:space-between; align-items:center; gap:16px;">
+        <div>
+            <h1 class="page-title">Subscription</h1>
+            <div class="page-desc">
+                <?php if (setting('pricing_model', 'flexible') === 'fixed'): ?>
+                    Select a premium package to stay active and scale your business.
+                <?php else: ?>
+                    Stay active and scale your business with flexible daily pricing.
+                <?php endif; ?>
+            </div>
+        </div>
+        <?php if (auth()['role'] === 'Admin' && setting('pricing_model', 'flexible') === 'fixed'): ?>
+            <a href="<?= url('admin/plans') ?>" class="btn btn-ghost"
+                style="border: 1px dashed var(--border); display:flex; align-items:center; gap:8px;">
+                <i class="fas fa-cog"></i> Manage plans
+            </a>
+        <?php endif; ?>
+    </div>
+
+
+
+    <?php if (setting('gateway_stripe_enabled', '0') === '1' || billing_portal_available(auth())): ?>
+        <div style="margin-bottom: 24px; display: flex; justify-content: flex-end; gap: 10px; flex-wrap: wrap;">
+            <?php if (setting('gateway_stripe_enabled', '0') === '1'): ?>
+                <form method="POST" action="<?= url('subscription/recheck') ?>" style="margin: 0;">
+                    <?php csrf_field(); ?>
+                    <button type="submit" class="btn btn-ghost" style="border: 1px solid var(--input-border); font-weight: 700;"
+                        title="Paid with Stripe, but your access hasn't changed? This asks Stripe again.">
+                        <i class="fas fa-rotate" aria-hidden="true" style="margin-right: 6px;"></i> Check my payment
+                    </button>
+                </form>
+            <?php endif; ?>
+            <?php if (billing_portal_available(auth())): ?>
+                <form method="POST" action="<?= url('subscription/billing') ?>" style="margin: 0;">
+                    <?php csrf_field(); ?>
+                    <button type="submit" class="btn btn-ghost" style="border: 1px solid var(--input-border); font-weight: 700;"
+                        title="Your card, invoices and renewals, on Stripe">
+                        <i class="fas fa-gear" aria-hidden="true" style="margin-right: 6px;"></i> Manage billing
+                    </button>
+                </form>
+            <?php endif; ?>
+        </div>
+    <?php endif; ?>
+
+    <?php if (isset($error)): ?>
+        <div class="alert alert-error">
+            <?= htmlspecialchars($error) ?>
+        </div>
+    <?php endif; ?>
+
+    <?php if (isset($_GET['payment']) && $_GET['payment'] === 'success'): ?>
+        <div class="alert alert-success">Thank you! Your access has been successfully updated.</div>
+    <?php elseif (isset($_GET['payment']) && $_GET['payment'] === 'failed'): ?>
+        <div class="alert alert-error">Payment failed or was cancelled. Please try again.</div>
+    <?php endif; ?>
+
+    <?php if (setting('payment_debug', '0') === '1' && isset($debugLogs)): ?>
+        <div class="card" style="margin-bottom: 24px; border-left: 4px solid var(--accent);">
+            <div class="card-header" style="cursor: pointer;"
+                onclick="document.getElementById('debug-details').style.display = document.getElementById('debug-details').style.display === 'none' ? 'block' : 'none'">
+                <h3 class="card-title" style="display: flex; align-items: center; gap: 8px;">
+                    <svg width="14" height="14" fill="currentColor" viewBox="0 0 20 20">
+                        <path
+                            d="M11 3a1 1 0 10-2 0v1a1 1 0 102 0V3zM15.657 5.757a1 1 0 00-1.414-1.414l-.707.707a1 1 0 001.414 1.414l.707-.707zM18 10a1 1 0 01-1 1h-1a1 1 0 110-2h1a1 1 0 011 1zM5.05 6.464A1 1 0 106.464 5.05l-.707-.707a1 1 0 10-1.414 1.414l.707.707zM5 10a1 1 0 01-1 1H3a1 1 0 110-2h1a1 1 0 011 1zM8 16a1 1 0 11-2 0 1 1 0 012 0zM13 16a1 1 0 11-2 0 1 1 0 012 0zM16 16a1 1 0 11-2 0 1 1 0 012 0z" />
+                    </svg>
+                    Payment debug info (click to show or hide)
+                </h3>
+            </div>
+            <div id="debug-details" class="card-body"
+                style="display: none; font-family: monospace; font-size: 11px; background: var(--surface-2); border-top: 1px solid var(--border);">
+                <p><strong>Received at:</strong> <?= htmlspecialchars($debugLogs['received_at']) ?></p>
+                <p><strong>Method:</strong> <?= htmlspecialchars($debugLogs['method']) ?></p>
+                <?php if (isset($debugLogs['verification']['payload_string'])): ?>
+                    <p style="margin-top:10px; border-top:1px dashed var(--border); padding-top:10px;"><strong>Checksum
+                            check:</strong></p>
+                    <p><strong>Payload string:</strong> <span
+                            style="word-break: break-all;"><?= htmlspecialchars($debugLogs['verification']['payload_string'] ?? '') ?></span>
+                    </p>
+                    <?php $ckOk = !empty($debugLogs['verification']['checksum_ok']); ?>
+                    <p><strong>Checksum:</strong> <span style="font-weight:700; color:<?= $ckOk ? 'var(--text)' : 'var(--error)' ?>;"><?= $ckOk ? '&#10003; matches' : '&#10007; does not match' ?></span>
+                        <?php if (empty($debugLogs['verification']['secret_set'])): ?> (no API secret is set for this mode, so nothing can be checked)<?php endif; ?>
+                    </p>
+                <?php endif; ?>
+                <pre
+                    style="margin-top: 10px; border-top:1px dashed var(--border); padding-top:10px;"><?= htmlspecialchars(print_r($debugLogs['data'], true)) ?></pre>
+            </div>
+        </div>
+    <?php endif; ?>
+
+    <!-- Premium Subscription Status Card (also hosts the flexible pricing form for new/expired users) -->
+    <?php if (($expiresAt && strtotime($expiresAt) > time()) || setting('pricing_model', 'flexible') !== 'fixed'): ?>
+        <div class="card"
+            style="margin-bottom: 32px; border: 2px solid var(--accent); background: linear-gradient(135deg, var(--surface), var(--surface-2));">
+            <?php if ($expiresAt && strtotime($expiresAt) > time()): ?>
+            <div class="card-header"
+                style="background: var(--accent-soft); padding: 32px; <?= setting('pricing_model', 'flexible') === 'fixed' ? 'border-bottom: none;' : '' ?>">
+                <div style="flex: 1;">
+                    <?php
+                    $timeLeft = strtotime($expiresAt) - time();
+                    $daysLeft = ceil($timeLeft / 86400);
+                    $planDisplayName = ($currentPlanName && setting('pricing_model', 'flexible') === 'fixed') ? $currentPlanName : 'Pro membership';
+                    ?>
+                    <div style="display: flex; align-items: center; gap: 8px; margin-bottom: 8px;">
+                        <div class="badge badge-accent">Active subscription</div>
+                        <div style="font-size: 13px; font-weight: 700; color: var(--success);">
+                            <i class="fas fa-clock" style="margin-right: 4px;"></i> <?= $daysLeft ?> days left
+                        </div>
+                    </div>
+                    <h2 class="card-title" style="font-size: 28px; margin: 0; color: var(--accent-ink);">
+                        <?= htmlspecialchars($planDisplayName) ?>
+                    </h2>
+                    <p style="color: var(--text-2); margin-top: 8px;">Your premium access is valid until <strong
+                            style="color: var(--text);"><?= date('M d, Y', strtotime($expiresAt)) ?></strong>.</p>
+                </div>
+            </div>
+            <?php endif; ?>
+
+            <?php if (setting('pricing_model', 'flexible') !== 'fixed'): ?>
+                <div class="card-body" style="padding: 32px; background: var(--surface);">
+                    <!-- Flexible Daily Pricing Slider -->
+                    <form action="<?= url('subscription/checkout') ?>" method="POST" id="sub-form">
+                        <?php csrf_field(); ?>
+
+                        <div style="margin-bottom: 32px;">
+                            <div
+                                style="display:flex; justify-content: space-between; align-items: baseline; margin-bottom: 16px;">
+                                <label
+                                    style="font-weight: 700; color: var(--text); font-size: 14px; text-transform: uppercase; letter-spacing: 1px;">Selected
+                                    duration</label>
+                                <div style="text-align: right;">
+                                    <div id="days-click-area"
+                                        style="display: flex; align-items: baseline; justify-content: flex-end; cursor: pointer;"
+                                        onclick="enableEditDays()" role="button" tabindex="0" aria-label="Type a number of days"
+                                        onkeydown="if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); enableEditDays(); }">
+                                        <span id="days-display"
+                                            style="font-size: 40px; font-weight: 800; color: var(--accent-ink); transition: transform 0.2s;">30</span>
+                                        <input type="number" id="days-edit-input" min="3" max="365" value="30" aria-label="Number of days"
+                                            style="display: none; font-size: 40px; font-weight: 800; color: var(--accent-ink); background: transparent; border: none; width: 100px; text-align: right; border-bottom: 2px solid var(--accent); padding: 0; margin: 0; font-family: inherit;">
+                                        <span
+                                            style="font-size: 18px; color: var(--text-3); font-weight: 600; margin-left: 8px;">days</span>
+                                    </div>
+                                    <div
+                                        style="font-size: 12px; color: var(--text-3); margin-top: -4px; text-wrap: balance;">
+                                        Tap the number to type your own</div>
+                                </div>
+                            </div>
+
+                            <div style="position: relative; padding: 20px 0 10px 0;">
+                                <input type="range" name="days" id="days-slider" min="3" max="365" value="30" step="1" aria-label="Number of days"
+                                    style="width: 100%; height: 8px; border-radius: 4px; background: var(--input-border); appearance: none; cursor: pointer; margin: 0; --thumb-color: var(--accent);">
+
+                                <div
+                                    style="position: relative; height: 35px; margin: 12px 12px 0 12px; font-size: 12px; font-weight: 700; color: var(--text-3);">
+                                    <?php
+                                    // 3 days (the least) sits too close to 30 to label both on a phone
+                                    $marks = [30 => '30 days', 90 => '90 days', 180 => '180 days', 365 => '1 year'];
+                                    // Variables already initialized at the top
+                            
+                                    foreach ($marks as $val => $label):
+                                        $percent = (($val - 3) / (365 - 3)) * 100;
+                                        $discount = 0;
+                                        if ($enabled) {
+                                            if ($val >= 30 && $val <= 89)
+                                                $discount = $d30;
+                                            if ($val >= 90 && $val <= 179)
+                                                $discount = $d90;
+                                            if ($val >= 180 && $val <= 364)
+                                                $discount = $d180;
+                                            if ($val === 365)
+                                                $discount = $d365;
+                                        }
+                                        ?>
+                                        <?php
+                                        // The last mark lines up with the end of the slider instead of hanging past it
+                                        $pos = $val === 365
+                                            ? 'right: -12px; align-items: flex-end;'
+                                            : 'left: ' . $percent . '%; transform: translateX(-50%); align-items: center;';
+                                        ?>
+                                        <div class="slider-mark<?= $val === 90 ? ' slider-mark-mid' : '' ?>"
+                                            style="position: absolute; <?= $pos ?> display: flex; flex-direction: column; gap: 4px;">
+                                            <button type="button" onclick="setSlider(<?= $val ?>)"
+                                                style="cursor: pointer; white-space: nowrap; background: none; border: 0; padding: 2px; font: inherit; color: inherit;"><?= $label ?></button>
+                                            <?php if ($discount > 0 && in_array($val, [30, 90, 180, 365])): ?>
+                                                <div class="discount-bubble">-<?= $discount ?>%</div>
+                                            <?php endif; ?>
+                                        </div>
+                                    <?php endforeach; ?>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div
+                            style="display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 32px; align-items: center; border-top: 1px solid var(--border); padding-top: 32px;">
+                            <div>
+                                <div
+                                    style="font-size: 12px; color: var(--text-3); text-transform: uppercase; letter-spacing: 1px; margin-bottom: 4px;">
+                                    Total</div>
+                                <div style="font-size: 32px; font-weight: 800; color: var(--text);">
+                                    <span id="original-price-display"
+                                        style="display:none; font-size: 18px; color: var(--text-3); text-decoration: line-through; margin-right: 8px;"><?= format_currency(30 * (float) setting('daily_price', '1.00')) ?></span>
+                                    <span id="currency-symbol-placeholder"><?php
+                                    $symbol = global_currency()['symbol'];
+                                    $pos = setting('currency_position', 'prefix');
+                                    if ($pos === 'prefix')
+                                        echo htmlspecialchars($symbol) . (preg_match('/\p{L}$/u', $symbol) ? ' ' : '');
+                                    ?></span><span
+                                        id="price-display"><?= number_format(30 * (float) setting('daily_price', '1.00'), currency_decimals(global_currency()['code'])) ?></span><span
+                                        id="currency-symbol-placeholder-post"><?php
+                                        if ($pos === 'postfix')
+                                            echo ' ' . htmlspecialchars($symbol);
+                                        ?></span>
+                                    <span id="discount-badge"
+                                        style="display:none; font-size: 12px; background: var(--success-soft); color: var(--success); padding: 2px 8px; border-radius: 20px; vertical-align: middle; margin-left: 8px;">
+                                        <i class="fas fa-tags" style="font-size: 10px; margin-right: 4px;"></i>
+                                        <span id="discount-pct">0</span>% off
+                                    </span>
+                                </div>
+                            </div>
+                            <div>
+                                <?php require __DIR__ . '/_gateways.php'; ?>
+                                <button type="submit" class="btn btn-primary" <?= empty($gateways) ? 'disabled aria-disabled="true"' : '' ?>
+                                    style="width: 100%; padding: 18px; font-size: 16px; box-shadow: 0 10px 20px var(--accent-soft);<?= empty($gateways) ? ' opacity: .55; cursor: not-allowed;' : '' ?>">
+                                    <?= ($expiresAt && strtotime($expiresAt) > time()) ? 'Extend my access' : 'Get access' ?>
+                                </button>
+                                <?php if (!empty($gateways)): ?>
+                                    <p style="font-size: 12px; color: var(--text-2); text-align: center; margin-top: 8px;">Your access starts as soon as you pay.</p>
+                                <?php endif; ?>
+                            </div>
+                        </div>
+                    </form>
+                </div>
+            <?php endif; ?>
+        </div>
+    <?php endif; ?>
+
+    <?php if (redeem_available()): ?>
+    <!-- Lifetime access bought through a Bayarcash payment link -->
+    <div class="card" style="margin-bottom: 32px;">
+        <div class="card-body" style="padding: 24px;">
+            <h3 style="margin: 0 0 4px; font-size: 16px; font-weight: 700; color: var(--text);">Already paid through a payment link?</h3>
+            <p style="color: var(--text-2); font-size: 14px; line-height: 1.6; margin: 0 0 16px;">
+                Enter the order number from your receipt to add lifetime access to this account. You must have paid with
+                this account's email, <strong><?= htmlspecialchars(auth()['email']) ?></strong>.
+            </p>
+            <form action="<?= url('subscription/redeem') ?>" method="POST">
+                <?= csrf_field() ?>
+                <div style="display: flex; gap: 12px; flex-wrap: wrap;">
+                    <input type="text" name="order_number" class="form-input" placeholder="e.g. LINK-XXXXXX" required maxlength="100"
+                        aria-label="Order number" autocomplete="off" spellcheck="false"
+                        style="flex: 1 1 220px; min-width: 0; font-family: ui-monospace, monospace;">
+                    <button type="submit" class="btn btn-primary">Redeem</button>
+                </div>
+            </form>
+        </div>
+    </div>
+    <?php endif; ?>
+
+    <?php if (setting('pricing_model', 'flexible') === 'fixed'): ?>
+        <!-- Fixed Subscription Plans -->
+        <div style="margin-bottom: 32px;">
+            <?php if (false && empty($fixedPlans)): ?>
+                <div class="card">
+                    <div style="text-align: center; padding: 40px; color: var(--text-3);">
+                        <i class="fas fa-box-open fa-3x" style="margin-bottom: 16px; opacity: 0.5;"></i>
+                        <p>No subscription plans are currently available. Please contact support.</p>
+                    </div>
+                </div>
+            <?php elseif (!empty($fixedPlans)): ?>
+                <div
+                    style="display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 24px; margin-top: 10px;">
+                    <?php foreach ($fixedPlans as $plan): ?>
+                        <?php
+                        $isUserActive = ($expiresAt && strtotime($expiresAt) > time());
+
+                        // Determine if this is the current plan. 
+                        // Match by ID first, fallback to Name for legacy records.
+                        $isCurrentPlan = ($isUserActive && (
+                            ($currentPlanId && $currentPlanId == $plan['id']) ||
+                            (!$currentPlanId && $currentPlanName && $currentPlanName == $plan['name'])
+                        ));
+
+                        // Lock other plans ONLY if we know what their current plan is.
+                        // If they are active but we don't have a plan record (e.g. manual promo), let them pick any plan.
+                        // We allow switching now, but we'll show a modal if they do.
+                        $isLocked = false;
+                        ?>
+                        <div class="card"
+                            style="padding: 24px; display: flex; flex-direction: column; transition: transform 0.2s, box-shadow 0.2s; border: 1px solid var(--border); box-shadow: 0 4px 6px rgba(0,0,0,0.02); <?= $isLocked ? 'opacity: 0.7;' : '' ?>"
+                            onmouseover="this.style.transform='translateY(-4px)'; this.style.boxShadow='0 10px 25px rgba(0,0,0,0.1)';"
+                            onmouseout="this.style.transform='none'; this.style.boxShadow='0 4px 6px rgba(0,0,0,0.02)';">
+                            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px;">
+                                <h3 style="margin: 0; font-size: 20px; font-weight: 800; color: var(--text);">
+                                    <?= htmlspecialchars($plan['name']) ?>
+                                </h3>
+                                <?php if ($isCurrentPlan): ?>
+                                    <span class="badge badge-accent" style="font-size: 9px; padding: 2px 8px;">CURRENT</span>
+                                <?php endif; ?>
+                            </div>
+                            <div style="margin-top: 16px; margin-bottom: 24px;">
+                                <?php if (!empty($plan['payment_link_url'])): ?>
+                                    <?php $campaignPromo = isCampaignActive() && !empty($plan['stripe_promo_code']); ?>
+                                    <span
+                                        style="font-size: 32px; font-weight: 900; color: var(--accent-ink);"><?= format_currency((float) $plan['amount'], default_currency()['code']) ?></span>
+                                    <span style="font-size: 14px; font-weight: 600; color: var(--text-3);"> /
+                                        <?= $plan['duration_days'] ?> days</span>
+                                    <?php if ($campaignPromo): ?>
+                                        <div
+                                            style="display:inline-block; margin-left: 8px; font-size: 11px; background: var(--error-soft); color: var(--error); padding: 3px 8px; border-radius: 4px; vertical-align: middle; font-weight:800; border: 1px solid #fca5a5;">
+                                            PROMO AT CHECKOUT
+                                        </div>
+                                    <?php endif; ?>
+                                    <div style="font-size: 11px; color: var(--text-3); margin-top: 6px;">
+                                        <i class="fab fa-stripe"></i> Auto-renewing · billed via Stripe<?= $campaignPromo ? ' · campaign discount applied at checkout' : '' ?>
+                                    </div>
+                                <?php else: ?>
+                                <?php $offer = plan_offer($plan); // in the visitor's currency, as checkout charges it ?>
+                                <?php if ($offer['was'] !== null): ?>
+                                    <div
+                                        style="font-size: 14px; color: var(--text-3); text-decoration: line-through; margin-bottom: 2px;">
+                                        <?= format_currency($offer['was'], current_currency_code()) ?>
+                                    </div>
+                                <?php endif; ?>
+                                <span
+                                    style="font-size: 32px; font-weight: 900; color: var(--accent-ink);"><?= format_currency($offer['price'], current_currency_code()) ?></span>
+                                <span style="font-size: 14px; font-weight: 600; color: var(--text-3);"> /
+                                    <?= (int) $plan['duration_days'] ?> days</span>
+                                <?php if ($offer['sale'] !== null): ?>
+                                    <div
+                                        style="display:inline-block; margin-left: 8px; font-size: 11px; background: var(--error-soft); color: var(--error); padding: 3px 8px; border-radius: 4px; vertical-align: middle; font-weight:800; border: 1px solid #fca5a5;">
+                                        SALE <?= htmlspecialchars($offer['sale']) ?> OFF
+                                    </div>
+                                <?php endif; ?>
+                                <?php endif; ?>
+                            </div>
+                            <div style="flex: 1;">
+                                <?php
+                                $featuresList = array_filter(array_map('trim', explode("\n", $plan['features'])));
+                                foreach ($featuresList as $feature):
+                                    ?>
+                                    <div
+                                        style="display: flex; align-items: flex-start; gap: 8px; margin-bottom: 12px; font-size: 13px; color: var(--text-2);">
+                                        <span><?= htmlspecialchars($feature) ?></span>
+                                    </div>
+                                <?php endforeach; ?>
+                            </div>
+
+                            <?php if (!empty($plan['payment_link_url'])): ?>
+                                <?php
+                                $__pl = $plan['payment_link_url'];
+                                $__sep = (strpos($__pl, '?') !== false) ? '&' : '?';
+                                $__payUrl = $__pl . $__sep . 'prefilled_email=' . urlencode(auth()['email'] ?? '')
+                                    . '&client_reference_id=' . urlencode((auth()['id'] ?? '') . ':' . $plan['id']);
+                                if (isCampaignActive() && !empty($plan['stripe_promo_code'])) {
+                                    $__payUrl .= '&prefilled_promo_code=' . urlencode($plan['stripe_promo_code']);
+                                }
+                                ?>
+                                <a href="<?= htmlspecialchars($__payUrl) ?>" target="_blank" rel="noopener"
+                                    class="btn btn-primary"
+                                    style="margin-top: 24px; width: 100%; justify-content: center; padding: 12px; font-weight: 700; box-shadow: 0 4px 12px var(--accent-soft);">
+                                    <i class="fab fa-stripe" style="margin-right: 6px;"></i> <?= $isCurrentPlan ? 'Manage or renew' : 'Subscribe' ?>
+                                </a>
+                            <?php else: ?>
+                            <form action="<?= url('subscription/checkout') ?>" method="POST" style="margin-top: 24px;">
+                                <?php csrf_field(); ?>
+                                <input type="hidden" name="plan_id" value="<?= $plan['id'] ?>">
+                                <?php if ($isLocked): ?>
+                                    <div
+                                        style="background: var(--surface-2); border: 1px dashed var(--border); padding: 12px; border-radius: 8px; text-align: center;">
+                                        <i class="fas fa-lock" style="color: var(--text-3); margin-bottom: 8px;"></i>
+                                        <div style="font-size: 11px; color: var(--text-3); line-height: 1.4;">
+                                            Current subscription is still active.<br>
+                                            <a href="<?= url('support') ?>"
+                                                style="color: var(--accent-ink); font-weight: 700; text-decoration: none;">Contact
+                                                support</a> to change plans.
+                                        </div>
+                                    </div>
+                                <?php else: ?>
+                                    <?php require __DIR__ . '/_gateways.php'; ?>
+
+                                    <button type="submit" class="btn btn-primary"
+                                        style="width: 100%; justify-content: center; padding: 12px; font-weight: 700; box-shadow: 0 4px 12px var(--accent-soft);">
+                                        <?= $isCurrentPlan ? 'Extend plan' : 'Switch to this plan' ?>
+                                    </button>
+                                <?php endif; ?>
+                            </form>
+                            <?php endif; ?>
+                        </div>
+                    <?php endforeach; ?>
+                </div>
+            <?php endif; ?>
+        </div>
+    <?php endif; ?>
+
+    <!-- Transaction History -->
+    <div class="card">
+        <div class="card-header" style="justify-content: space-between;">
+            <h3 class="card-title">Billing history</h3>
+        </div>
+        <div class="card-body" style="padding: 0;">
+            <?php if (empty($transactions)): ?>
+                <p style="text-align: center; color: var(--text-2); padding: 40px 20px; margin: 0;">Your payments will show here.</p>
+            <?php else: ?>
+            <div style="overflow-x: auto; -webkit-overflow-scrolling: touch;">
+                <table style="min-width: 700px;">
+                    <thead>
+                        <tr>
+                            <th>Date</th>
+                            <th>Order ID</th>
+                            <th>Plan</th>
+                            <th>Price</th>
+                            <th>Status / Reason</th>
+                            <th style="text-align: right;">Action</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <?php if (empty($transactions)): ?>
+                            <tr>
+                                <td colspan="6" style="text-align: center; color: var(--text-3); padding: 60px;">
+                                    <svg width="48" height="48" fill="none" stroke="currentColor" viewBox="0 0 24 24"
+                                        style="margin-bottom: 12px; opacity: 0.3;">
+                                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5"
+                                            d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
+                                    </svg>
+                                    <p>Your payment history will appear here.</p>
+                                </td>
+                            </tr>
+                        <?php else: ?>
+                            <?php foreach ($transactions as $tx): ?>
+                                <tr>
+                                    <td><?= date('M d, Y', strtotime($tx['created_at'])) ?></td>
+                                    <td style="font-family: monospace; font-size: 12px;">
+                                        <?= htmlspecialchars($tx['order_number']) ?>
+                                    </td>
+                                    <td><span style="font-weight: 600;"><?= htmlspecialchars($tx['plan_name']) ?></span></td>
+                                    <td><?= format_currency($tx['amount']) ?></td>
+                                    <td>
+                                        <div style="display:flex; flex-direction:column; gap:2px;">
+                                            <span
+                                                class="badge <?= $tx['status'] === 'paid' ? 'badge-accent' : ($tx['status'] === 'pending' ? 'badge-gray' : 'badge-danger') ?>">
+                                                <?= ucfirst(htmlspecialchars($tx['status'])) ?>
+                                            </span>
+                                            <?php if (!empty($tx['status_description'])): ?>
+                                                <span
+                                                    style="font-size: 10px; color: var(--text-3);"><?= htmlspecialchars($tx['status_description']) ?></span>
+                                            <?php endif; ?>
+                                        </div>
+                                    </td>
+                                    <td style="text-align: right;">
+                                        <?php if ($tx['status'] === 'paid'): ?>
+                                            <button class="btn btn-ghost" style="padding: 4px 12px; font-size: 11px;" onclick="viewReceipt(<?= htmlspecialchars(json_encode([
+                                                'order' => $tx['order_number'],
+                                                'date' => date('M d, Y', strtotime($tx['created_at'])),
+                                                'plan' => $tx['plan_name'],
+                                                'amount' => format_currency($tx['amount'], ($tx['currency_code'] ?? '') ?: global_currency()['code']),
+                                                'name' => auth()['name'],
+                                                'email' => auth()['email'],
+                                                'app' => setting('app_name', 'LaunchX')
+                                            ])) ?>)">Receipt</button>
+                                        <?php elseif ($tx['status'] === 'pending' || $tx['status'] === 'failed'): ?>
+                                            <a href="<?= url('subscription/sync/' . $tx['id']) ?>" class="btn btn-ghost sync-btn"
+                                                style="padding: 4px 12px; font-size: 11px; display: inline-flex; align-items: center; gap: 5px;">
+                                                <i class="fas fa-sync-alt"></i> Requery
+                                            </a>
+                                        <?php endif; ?>
+                                    </td>
+                                </tr>
+                            <?php endforeach; ?>
+                        <?php endif; ?>
+                    </tbody>
+                </table>
+            </div>
+            <?php endif; ?>
+        </div>
+        <?php if ($totalPages > 1): ?>
+            <div class="card-footer" style="padding: 15px 24px; display: flex; justify-content: center; gap: 8px;">
+                <?php for ($i = 1; $i <= $totalPages; $i++): ?>
+                    <a href="<?= url('subscription?p=' . $i) ?>"
+                        class="btn <?= $currentPage == $i ? 'btn-primary' : 'btn-ghost' ?>"
+                        style="padding: 6px 12px; font-size: 13px;"><?= $i ?></a>
+                <?php endfor; ?>
+            </div>
+        <?php endif; ?>
+    </div>
+</div>
+
+<!-- Modal Logic -->
+<?php if (isset($paymentModal)): ?>
+    <div id="payment-result-modal" class="modal-overlay"
+        style="display: flex; position: fixed; inset: 0; background: rgba(0,0,0,0.6); backdrop-filter: blur(4px); align-items: center; justify-content: center; z-index: 9999; padding: 20px;">
+        <div class="card"
+            style="width: 100%; max-width: 400px; background: var(--surface); box-shadow: 0 20px 50px rgba(0,0,0,0.3); text-align: center; padding: 40px;">
+            <div style="margin-bottom: 24px;">
+                <?php if ($paymentModal['status'] == '3'): ?>
+                    <div
+                        style="width: 64px; height: 64px; background: var(--success-soft); color: var(--success); border-radius: 50%; display: flex; align-items: center; justify-content: center; margin: 0 auto 16px;">
+                        <svg width="32" height="32" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="3" d="M5 13l4 4L19 7"></path>
+                        </svg>
+                    </div>
+                    <h3 style="font-size: 20px; font-weight: 700; color: var(--text);">Access updated</h3>
+                    <p style="color: var(--text-2); font-size: 14px; margin-top: 8px;">Your membership date has been
+                        successfully updated. Thank you for your payment.</p>
+                <?php elseif ($paymentModal['status'] < 2): ?>
+                    <div
+                        style="width: 64px; height: 64px; background: #fff7ed; color: #f97316; border-radius: 50%; display: flex; align-items: center; justify-content: center; margin: 0 auto 16px;">
+                        <svg width="32" height="32" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <circle cx="12" cy="12" r="10" stroke-width="2.5"></circle>
+                            <path d="M12 6v6l4 2" stroke-width="2.5" stroke-linecap="round"></path>
+                        </svg>
+                    </div>
+                    <h3 style="font-size: 20px; font-weight: 700; color: var(--text);">Sync completed</h3>
+                    <p style="color: var(--text-2); font-size: 14px; margin-top: 8px;">The transaction is still <b>pending</b>
+                        at the provider. If you have already paid, please wait a few moments and try again.</p>
+                <?php else: ?>
+                    <div
+                        style="width: 64px; height: 64px; background: var(--error-soft); color: var(--error); border-radius: 50%; display: flex; align-items: center; justify-content: center; margin: 0 auto 16px;">
+                        <svg width="32" height="32" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="3" d="M6 18L18 6M6 6l12 12">
+                            </path>
+                        </svg>
+                    </div>
+                    <h3 style="font-size: 20px; font-weight: 700; color: var(--text);">Transaction review</h3>
+                    <p style="color: var(--text-2); font-size: 14px; margin-top: 8px;">
+                        <?= !empty($paymentModal['description']) ? htmlspecialchars($paymentModal['description']) : 'The transaction was marked as ' . ($paymentModal['status'] == '4' ? 'cancelled' : 'failed') . '.' ?>
+                    </p>
+                <?php endif; ?>
+            </div>
+            <button onclick="document.getElementById('payment-result-modal').style.display='none'" class="btn btn-primary"
+                style="width: 100%; padding: 12px;">Got it</button>
+        </div>
+    </div>
+    <?php if (!empty($paidTransaction)): ?>
+    <script>
+        // Google Analytics 4 purchase, when GA is installed (Settings, custom scripts)
+        if (typeof gtag === 'function') {
+            gtag('event', 'purchase', <?= json_encode([
+                'transaction_id' => $paidTransaction['order_number'],
+                'value' => (float) $paidTransaction['amount'],
+                'currency' => $paidTransaction['currency_code'] ?: setting('currency_code', 'USD'),
+                'items' => [['item_name' => $paidTransaction['plan_name'], 'price' => (float) $paidTransaction['amount'], 'quantity' => 1]],
+            ], JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>);
+        }
+    </script>
+    <?php endif; ?>
+<?php endif; ?>
+
+<!-- Receipt Modal (Same as before but optimized) -->
+<div id="receipt-modal" class="modal-overlay"
+    style="display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.6); backdrop-filter: blur(4px); align-items: center; justify-content: center; z-index: 9999; padding: 20px;">
+    <div class="card"
+        style="width: 100%; max-width: 600px; max-height: 95vh; overflow-y: auto; background: var(--surface); box-shadow: 0 20px 50px rgba(0,0,0,0.3);">
+        <div class="card-header"
+            style="justify-content: space-between; position: sticky; top: 0; background: var(--surface); z-index: 10;">
+            <h3 class="card-title">Statement</h3>
+            <div style="display: flex; gap: 8px;">
+                <button onclick="printReceipt()" class="btn btn-primary"
+                    style="padding: 6px 12px; font-size: 12px;">Print</button>
+                <button onclick="closeReceipt()" class="btn btn-ghost"
+                    style="padding: 6px 12px; font-size: 12px;">Close</button>
+            </div>
+        </div>
+        <div class="card-body" style="background: var(--surface-2); padding: 12px; overflow-x: auto;">
+            <div id="receipt-print-area" style="min-width: 500px;">
+                <div id="receipt-content"
+                    style="background: white; color: black; padding: 40px; border-radius: 4px; box-shadow: 0 2px 10px rgba(0,0,0,0.05); font-family: system-ui, -apple-system, 'Segoe UI', Roboto, Arial, sans-serif;">
+                    <div
+                        style="display: flex; justify-content: space-between; margin-bottom: 40px; border-bottom: 2px solid #000; padding-bottom: 20px;">
+                        <div>
+                            <h1 id="r-app-name" style="font-size: 24px; font-weight: 800; margin: 0; color: #000;">
+                                <?= strtoupper(htmlspecialchars($appName)) ?>
+                            </h1>
+                            <p style="color: #666; margin: 5px 0 0 0; font-size: 12px; text-transform: uppercase;">
+                                Official receipt</p>
+                        </div>
+                        <div style="text-align: right;">
+                            <h2 style="font-size: 18px; margin: 0; color: #000;">INVOICE</h2>
+                            <p id="r-order-no"
+                                style="font-family: monospace; margin: 5px 0 0 0; font-size: 14px; font-weight: 600;">
+                            </p>
+                        </div>
+                    </div>
+                    <div style="display: flex; justify-content: space-between; margin-bottom: 40px;">
+                        <div>
+                            <p
+                                style="text-transform: uppercase; font-size: 10px; font-weight: 700; color: #999; margin-bottom: 5px;">
+                                Billed to</p>
+                            <p id="r-payer-name" style="margin: 0; font-weight: 600; font-size: 15px;"></p>
+                            <p id="r-payer-email" style="margin: 0; color: #666; font-size: 13px;"></p>
+                        </div>
+                        <div style="text-align: right;">
+                            <p
+                                style="text-transform: uppercase; font-size: 10px; font-weight: 700; color: #999; margin-bottom: 5px;">
+                                Date</p>
+                            <p id="r-date" style="margin: 0; font-weight: 600; font-size: 15px;"></p>
+                        </div>
+                    </div>
+                    <table style="width: 100%; border-collapse: collapse; margin-bottom: 40px;">
+                        <thead>
+                            <tr style="border-bottom: 1px solid #eee;">
+                                <th style="padding: 12px 0; text-align: left; font-size: 11px; color: #999;">Description
+                                </th>
+                                <th style="padding: 12px 0; text-align: right; font-size: 11px; color: #999;">Amount
+                                </th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <tr style="border-bottom: 1px solid #eee;">
+                                <td style="padding: 20px 0;">
+                                    <p id="r-plan-name" style="margin: 0; font-weight: 600; font-size: 14px;"></p>
+                                    <p style="margin: 5px 0 0 0; font-size: 12px; color: #666;">Pro membership
+                                        extension</p>
+                                </td>
+                                <td id="r-amount"
+                                    style="padding: 20px 0; text-align: right; font-weight: 700; font-size: 14px;"></td>
+                            </tr>
+                        </tbody>
+                    </table>
+                    <div style="display: flex; justify-content: flex-end;">
+                        <div style="width: 220px;">
+                            <div
+                                style="display: flex; justify-content: space-between; align-items: center; padding: 15px 12px; background: #f8f9fa; border-radius: 6px;">
+                                <span style="font-weight: 700; font-size: 13px; text-transform: uppercase;">Total
+                                    paid</span>
+                                <span id="r-total" style="font-weight: 800; font-size: 18px;"></span>
+                            </div>
+                        </div>
+                    </div>
+                    <div style="margin-top: 60px; text-align: center; border-top: 1px dashed #eee; padding-top: 20px;">
+                        <p style="font-size: 11px; color: #999;">This is a computer-generated receipt.</p>
+                        <p style="font-size: 11px; color: #999; margin-top: 5px;">Thank you for using <span
+                                id="r-footer-app"><?= htmlspecialchars($appName) ?></span>!</p>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Plan Change Agreement Modal -->
+<div id="plan-change-modal" class="modal-overlay"
+    style="display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.7); backdrop-filter: blur(8px); align-items: center; justify-content: center; z-index: 10000; padding: 20px;">
+    <div class="card"
+        style="width: 100%; max-width: 480px; background: var(--surface); box-shadow: 0 25px 50px -12px rgba(0,0,0,0.5); overflow: hidden;">
+        <div style="padding: 32px; text-align: center;">
+            <div
+                style="width: 64px; height: 64px; background: var(--warning-soft); color: #d97706; border-radius: 50%; display: flex; align-items: center; justify-content: center; margin: 0 auto 20px; font-size: 28px;">
+                <i class="fas fa-exclamation-triangle"></i>
+            </div>
+            <h3 style="font-size: 22px; font-weight: 800; color: var(--text); margin-bottom: 12px;">Switch your plan?
+            </h3>
+            <p style="color: var(--text-2); font-size: 14px; line-height: 1.6; margin-bottom: 24px;">
+                You currently have an active subscription. Switching to a new plan will <strong>overwrite</strong> your
+                current balance.
+                <br><br>
+                <span style="color: var(--error); font-weight: 700;">Important:</span> Your current remaining days will be
+                lost and your expiry will be refreshed to the new plan duration. <strong>No refunds will be
+                    entertained.</strong>
+            </p>
+
+            <div
+                style="background: var(--surface-2); padding: 16px; border-radius: 12px; margin-bottom: 24px; text-align: left;">
+                <label style="display: flex; gap: 12px; cursor: pointer; align-items: flex-start;">
+                    <input type="checkbox" id="agree-check" style="margin-top: 4px;">
+                    <span style="font-size: 13px; color: var(--text); font-weight: 500;">
+                        I understand that my current subscription will be overwritten and I agree to the <span
+                            style="color: var(--accent-ink);">no-refund policy</span>.
+                    </span>
+                </label>
+            </div>
+
+            <div style="display: flex; gap: 12px;">
+                <button onclick="closePlanModal()" class="btn btn-ghost"
+                    style="flex: 1; justify-content: center;">Cancel</button>
+                <button id="confirm-plan-btn" disabled class="btn btn-primary"
+                    style="flex: 1; justify-content: center; opacity: 0.5; cursor: not-allowed;">Confirm and
+                    continue</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<style>
+    @media (max-width: 480px) { .slider-mark-mid { display: none !important; } }
+    /* Gateway Selector Styling */
+    .gateway-selector {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 12px;
+        margin-bottom: 20px;
+    }
+
+    .gateway-option {
+        flex: 1 1 130px;
+        position: relative;
+    }
+
+    .gateway-option input:focus-visible+.gateway-card {
+        outline: 2px solid var(--accent-ink);
+        outline-offset: 2px;
+    }
+
+    .gateway-option input {
+        position: absolute;
+        opacity: 0;
+        width: 0;
+        height: 0;
+    }
+
+    .gateway-card {
+        display: flex;
+        flex-direction: row;
+        align-items: center;
+        justify-content: center;
+        gap: 10px;
+        padding: 10px 12px;
+        border: 2px solid var(--border);
+        border-radius: 10px;
+        cursor: pointer;
+        transition: all 0.25s cubic-bezier(0.4, 0, 0.2, 1);
+        background: var(--surface);
+        height: 100%;
+        position: relative;
+        overflow: hidden;
+    }
+
+    .gateway-card:hover {
+        border-color: var(--accent-border);
+        background: var(--accent-soft);
+        transform: translateY(-1px);
+    }
+
+    .gateway-option input:checked+.gateway-card {
+        border-color: var(--accent);
+        background: var(--accent-soft);
+        box-shadow: 0 4px 10px var(--accent-soft);
+    }
+
+    .gateway-icon {
+        font-size: 18px;
+        color: var(--text-2);
+        transition: all 0.25s ease;
+    }
+
+    .gateway-option input:checked+.gateway-card .gateway-icon {
+        color: var(--accent-ink);
+        transform: scale(1.05);
+    }
+
+    .gateway-name {
+        font-size: 12px;
+        font-weight: 700;
+        color: var(--text);
+        transition: all 0.25s ease;
+    }
+
+    .gateway-option input:checked+.gateway-card .gateway-name {
+        color: var(--accent-ink);
+    }
+
+    .gateway-check {
+        position: absolute;
+        top: 8px;
+        right: 8px;
+        width: 18px;
+        height: 18px;
+        background: var(--accent-fill);
+        color: white;
+        border-radius: 50%;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        font-size: 9px;
+        opacity: 0;
+        transform: scale(0.5);
+        transition: all 0.25s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+        z-index: 2;
+    }
+
+    .gateway-option input:checked+.gateway-card .gateway-check {
+        opacity: 1;
+        transform: scale(1);
+    }
+
+    .gateway-card::after {
+        content: '';
+        position: absolute;
+        bottom: -50%;
+        right: -50%;
+        width: 100px;
+        height: 100px;
+        background: var(--accent-fill);
+        opacity: 0.03;
+        border-radius: 50%;
+        transition: all 0.5s ease;
+    }
+
+    .gateway-option input:checked+.gateway-card::after {
+        opacity: 0.1;
+        transform: scale(2);
+    }
+
+    /* Slider Styling */
+    input[type=range]::-webkit-slider-thumb {
+        appearance: none;
+        width: 24px;
+        height: 24px;
+        background: var(--accent-fill);
+        cursor: pointer;
+        border-radius: 50%;
+        border: 4px solid var(--surface);
+        box-shadow: 0 4px 10px rgba(0, 0, 0, 0.2);
+        margin-top: -8px;
+        transition: transform 0.2s;
+    }
+
+    input[type=range]:active::-webkit-slider-thumb {
+        transform: scale(1.15);
+    }
+
+    input[type=range]::-webkit-slider-runnable-track {
+        width: 100%;
+        height: 8px;
+        background: var(--border);
+        border-radius: 4px;
+    }
+
+    .discount-bubble {
+        background: var(--accent-fill);
+        color: white;
+        font-size: 9px;
+        padding: 2px 5px;
+        border-radius: 10px;
+        font-weight: 800;
+        box-shadow: 0 2px 4px var(--accent-soft);
+        animation: pulse 2s infinite;
+    }
+
+    @keyframes pulse {
+        0% {
+            transform: scale(1);
+        }
+
+        50% {
+            transform: scale(1.1);
+        }
+
+        100% {
+            transform: scale(1);
+        }
+    }
+
+    .sync-btn:hover i {
+        animation: rotate 1s linear infinite;
+    }
+
+    @keyframes rotate {
+        from {
+            transform: rotate(0deg);
+        }
+
+        to {
+            transform: rotate(360deg);
+        }
+    }
+
+    @media print {
+        body>*:not(#receipt-modal) {
+            display: none !important;
+        }
+
+        #receipt-modal {
+            position: fixed !important;
+            display: flex !important;
+            background: white !important;
+            inset: 0 !important;
+        }
+
+        #receipt-modal .card-header,
+        #receipt-modal .btn {
+            display: none !important;
+        }
+
+        #receipt-content {
+            border: none !important;
+            box-shadow: none !important;
+        }
+    }
+</style>
+
+<script>
+    const slider = document.getElementById('days-slider');
+    const dayDisp = document.getElementById('days-display');
+    const priceDisp = document.getElementById('price-display');
+
+    function setSlider(val) {
+        if (!slider) return;
+        slider.value = val;
+        updatePrice();
+
+        // Add a little bounce effect on the number display
+        if (dayDisp) {
+            dayDisp.style.transform = 'scale(1.2)';
+            setTimeout(() => dayDisp.style.transform = 'scale(1)', 200);
+        }
+    }
+    const discountConfig = {
+        enabled: <?= $enabled ? 'true' : 'false' ?>,
+        dailyPrice: <?= (float) setting('daily_price', '1.00') ?>,
+        d30: <?= $d30 ?>,
+        d90: <?= $d90 ?>,
+        d180: <?= $d180 ?>,
+        d365: <?= $d365 ?>
+    };
+
+    function updatePrice() {
+        const val = parseInt(slider.value);
+        dayDisp.innerText = val;
+        document.getElementById('days-edit-input').value = val;
+
+        // Calculate discounted price
+        const originalAmount = parseFloat(val) * discountConfig.dailyPrice;
+        let amount = originalAmount;
+        let appliedDiscount = 0;
+
+        if (discountConfig.enabled) {
+            if (val >= 30 && val <= 89) {
+                appliedDiscount = discountConfig.d30;
+            } else if (val >= 90 && val <= 179) {
+                appliedDiscount = discountConfig.d90;
+            } else if (val >= 180 && val <= 364) {
+                appliedDiscount = discountConfig.d180;
+            } else if (val >= 365) {
+                appliedDiscount = discountConfig.d365;
+            }
+        }
+
+        const symbol = <?= json_encode(global_currency()['symbol'], JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP | JSON_UNESCAPED_UNICODE) ?>;
+        const decimals = <?= currency_decimals(global_currency()['code']) ?>;
+        const money = v => v.toLocaleString('en-US', { minimumFractionDigits: decimals, maximumFractionDigits: decimals });
+        const position = <?= json_encode((string) setting('currency_position', 'prefix'), JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP) ?>;
+
+        if (appliedDiscount > 0) {
+            amount = originalAmount * (1 - (appliedDiscount / 100));
+
+            const formattedOrig = position === 'postfix' ? money(originalAmount) + ' ' + symbol : symbol + (/\p{L}$/u.test(symbol) ? ' ' : '') + money(originalAmount);
+            document.getElementById('original-price-display').innerText = formattedOrig;
+            document.getElementById('original-price-display').style.display = 'inline-block';
+
+            document.getElementById('discount-badge').style.display = 'inline-block';
+            document.getElementById('discount-pct').innerText = appliedDiscount;
+        } else {
+            document.getElementById('original-price-display').style.display = 'none';
+            document.getElementById('discount-badge').style.display = 'none';
+        }
+
+        priceDisp.innerText = money(amount);
+    }
+
+    function enableEditDays() {
+        const display = document.getElementById('days-display');
+        const input = document.getElementById('days-edit-input');
+        display.style.display = 'none';
+        input.style.display = 'block';
+        input.focus();
+        input.select();
+    }
+
+    function disableEditDays() {
+        const display = document.getElementById('days-display');
+        const input = document.getElementById('days-edit-input');
+
+        let val = parseInt(input.value);
+        if (isNaN(val) || val < 3) val = 3;
+        if (val > 365) val = 365;
+
+        slider.value = val;
+        updatePrice();
+
+        display.style.display = 'block';
+        input.style.display = 'none';
+    }
+
+    if (slider) {
+        document.getElementById('days-edit-input').addEventListener('blur', disableEditDays);
+        document.getElementById('days-edit-input').addEventListener('keypress', (e) => {
+            if (e.key === 'Enter') {
+                e.preventDefault();
+                disableEditDays();
+            }
+        });
+
+        document.getElementById('days-edit-input').addEventListener('input', (e) => {
+            let val = parseInt(e.target.value);
+            if (!isNaN(val) && val >= 3 && val <= 365) {
+                slider.value = val;
+                updatePrice();
+            }
+        });
+
+        slider.addEventListener('input', updatePrice);
+
+        // Initial call
+        updatePrice();
+    }
+
+    function viewReceipt(data) {
+        document.getElementById('r-app-name').innerText = data.app.toUpperCase();
+        document.getElementById('r-footer-app').innerText = data.app;
+        document.getElementById('r-order-no').innerText = data.order;
+        document.getElementById('r-payer-name').innerText = data.name;
+        document.getElementById('r-payer-email').innerText = data.email;
+        document.getElementById('r-date').innerText = data.date;
+        document.getElementById('r-plan-name').innerText = data.plan;
+        const formattedAmount = data.amount;
+
+        document.getElementById('r-amount').innerText = formattedAmount;
+        document.getElementById('r-total').innerText = formattedAmount;
+        document.getElementById('receipt-modal').style.display = 'flex';
+        document.body.style.overflow = 'hidden';
+    }
+
+    function closeReceipt() {
+        document.getElementById('receipt-modal').style.display = 'none';
+        document.body.style.overflow = '';
+    }
+
+    function printReceipt() {
+        const content = document.getElementById('receipt-print-area').innerHTML;
+        const appName = document.getElementById('r-app-name').innerText;
+        const printWindow = window.open('', '_blank', 'width=800,height=900');
+        printWindow.document.write(`<html><head><title>Receipt - ${appName}</title><style>body { font-family: system-ui, -apple-system, 'Segoe UI', Roboto, Arial, sans-serif; padding: 40px; } * { box-sizing: border-box; }</style></head><body>${content}</body></html>`);
+        printWindow.document.close();
+        setTimeout(() => { printWindow.print(); printWindow.close(); }, 500);
+    }
+
+    // Plan Change Logic
+    let pendingPlanForm = null;
+    const isUserActive = <?= ($expiresAt && strtotime($expiresAt) > time()) ? 'true' : 'false' ?>;
+    const currentPlanId = <?= json_encode($currentPlanId) ?>;
+
+    function closePlanModal() {
+        document.getElementById('plan-change-modal').style.display = 'none';
+        document.body.style.overflow = '';
+        pendingPlanForm = null;
+    }
+
+    document.getElementById('agree-check').addEventListener('change', function (e) {
+        const btn = document.getElementById('confirm-plan-btn');
+        btn.disabled = !e.target.checked;
+        btn.style.opacity = e.target.checked ? '1' : '0.5';
+        btn.style.cursor = e.target.checked ? 'pointer' : 'not-allowed';
+    });
+
+    document.getElementById('confirm-plan-btn').addEventListener('click', function () {
+        if (pendingPlanForm) {
+            const input = document.createElement('input');
+            input.type = 'hidden';
+            input.name = 'agree_to_overwrite';
+            input.value = '1';
+            pendingPlanForm.appendChild(input);
+            pendingPlanForm.submit();
+        }
+    });
+
+    document.addEventListener('submit', function (e) {
+        const form = e.target;
+        if (form && form.action && form.action.includes('subscription/checkout')) {
+            // Check if this is a plan switch
+            const planIdInput = form.querySelector('input[name="plan_id"]');
+            const isOverwrite = form.querySelector('input[name="agree_to_overwrite"]');
+
+            if (isOverwrite) return; // Already agreed
+
+            if (isUserActive && planIdInput) {
+                const selectedPlanId = planIdInput.value;
+                // Switch if it's a different plan, OR if we are active but don't have a plan_id record yet
+                if (!currentPlanId || selectedPlanId != currentPlanId) {
+                    e.preventDefault();
+                    pendingPlanForm = form;
+                    document.getElementById('plan-change-modal').style.display = 'flex';
+                    document.body.style.overflow = 'hidden';
+                }
+            }
+        }
+    });
+</script>
+
+<?php $content = ob_get_clean(); ?>
+<?php require __DIR__ . '/../layout.php'; ?>

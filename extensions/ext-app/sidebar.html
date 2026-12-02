@@ -1,0 +1,212 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Extension</title>
+    <style>
+        :root {
+            --bg: #0f1115;
+            --surface: #171a21;
+            --surface-2: #1f232c;
+            --border: #2a2f3a;
+            --text: #e7e9ee;
+            --text-2: #aab0bd;
+            --text-3: #6b7280;
+            --accent: #6366f1;
+            --danger: #ef4444;
+        }
+
+        * { box-sizing: border-box; }
+
+        body {
+            margin: 0;
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            font-size: 14px;
+            min-height: 100vh;
+        }
+
+        .hidden { display: none !important; }
+
+        .wrap { padding: 18px; }
+
+        .brand {
+            font-size: 16px;
+            font-weight: 800;
+            letter-spacing: 0.2px;
+            margin-bottom: 4px;
+        }
+
+        .muted { color: var(--text-3); font-size: 12px; }
+
+        label {
+            display: block;
+            font-size: 11px;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+            color: var(--text-3);
+            font-weight: 700;
+            margin: 14px 0 6px;
+        }
+
+        input {
+            width: 100%;
+            padding: 10px 12px;
+            background: var(--surface-2);
+            border: 1px solid var(--border);
+            border-radius: 8px;
+            color: var(--text);
+            font-size: 13px;
+        }
+
+        input:focus { outline: none; border-color: var(--accent); }
+
+        button {
+            width: 100%;
+            margin-top: 18px;
+            padding: 11px 14px;
+            background: var(--accent);
+            color: #fff;
+            border: none;
+            border-radius: 8px;
+            font-size: 13px;
+            font-weight: 700;
+            cursor: pointer;
+        }
+
+        button:hover { filter: brightness(1.08); }
+
+        button.ghost {
+            background: transparent;
+            border: 1px solid var(--border);
+            color: var(--text-2);
+        }
+
+        a.linkbtn {
+            display: block;
+            width: 100%;
+            margin-top: 18px;
+            padding: 11px 14px;
+            background: var(--accent);
+            color: #fff;
+            border-radius: 8px;
+            font-size: 13px;
+            font-weight: 700;
+            text-align: center;
+            text-decoration: none;
+        }
+
+        .card {
+            background: var(--surface);
+            border: 1px solid var(--border);
+            border-radius: 12px;
+            padding: 16px;
+        }
+
+        .error { color: var(--danger); font-size: 12px; margin-top: 12px; min-height: 16px; }
+
+        .app-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: flex-start;
+            border-bottom: 1px solid var(--border);
+            padding-bottom: 14px;
+            margin-bottom: 14px;
+        }
+
+        .app-meta { text-align: right; font-size: 11px; color: var(--text-3); line-height: 1.6; }
+
+        .pill {
+            display: inline-block;
+            background: var(--surface-2);
+            border: 1px solid var(--border);
+            border-radius: 999px;
+            padding: 2px 8px;
+            font-size: 10px;
+            color: var(--text-2);
+        }
+
+        .placeholder {
+            border: 1px dashed var(--border);
+            border-radius: 12px;
+            padding: 48px 16px;
+            text-align: center;
+            color: var(--text-3);
+            font-size: 13px;
+        }
+
+        .icon { font-size: 28px; margin-bottom: 10px; }
+    </style>
+</head>
+
+<body>
+    <!-- LOGIN -->
+    <section id="screen-login" class="wrap">
+        <div class="brand" data-brand>Extension</div>
+        <div class="muted">Sign in with your account email &amp; password.</div>
+
+        <label for="email">Email</label>
+        <input id="email" type="email" autocomplete="username" placeholder="you@example.com">
+
+        <label for="password">Password</label>
+        <input id="password" type="password" autocomplete="current-password" placeholder="••••••••">
+
+        <div id="code-wrap" class="hidden">
+            <label for="code">Code from your authenticator app</label>
+            <input id="code" type="text" inputmode="numeric" autocomplete="one-time-code" placeholder="123456">
+        </div>
+
+        <label for="server_url">Server URL <span style="text-transform:none;">(optional)</span></label>
+        <input id="server_url" type="url" placeholder="https://your-domain.com">
+
+        <button id="login-btn" type="button">Sign in</button>
+        <div id="login-error" class="error"></div>
+    </section>
+
+    <!-- BLOCKED (version too old) -->
+    <section id="screen-blocked" class="wrap hidden">
+        <div class="card">
+            <div class="icon">⚠️</div>
+            <div class="brand" data-brand>Extension</div>
+            <p id="blocked-msg" class="muted">A newer version is required.</p>
+            <a id="blocked-link" class="linkbtn" href="#" target="_blank" rel="noopener">Download update</a>
+            <button class="ghost" type="button" data-logout>Sign out</button>
+        </div>
+    </section>
+
+    <!-- INACTIVE (no active subscription) -->
+    <section id="screen-inactive" class="wrap hidden">
+        <div class="card">
+            <div class="icon">🔒</div>
+            <div class="brand" data-brand>Extension</div>
+            <p class="muted">Your subscription is not active. Renew to keep using the extension.</p>
+            <a id="inactive-link" class="linkbtn" href="#" target="_blank" rel="noopener">Manage subscription</a>
+            <button class="ghost" type="button" data-logout>Sign out</button>
+        </div>
+    </section>
+
+    <!-- APP (blank placeholder) -->
+    <section id="screen-app" class="wrap hidden">
+        <div class="app-header">
+            <div>
+                <div class="brand" data-brand>Extension</div>
+                <div class="muted" id="app-email"></div>
+            </div>
+            <div class="app-meta">
+                <div><span class="pill" id="app-version">v</span></div>
+                <div id="app-days" style="margin-top:6px;"></div>
+            </div>
+        </div>
+
+        <div class="placeholder">Your extension UI goes here.</div>
+
+        <button class="ghost" type="button" data-logout>Sign out</button>
+    </section>
+
+    <script src="sidebar.js"></script>
+</body>
+
+</html>
