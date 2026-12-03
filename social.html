@@ -6,31 +6,67 @@
 <title>LaunchX social card</title>
 <style>
 html,body{margin:0}
-body{width:1200px;height:630px;overflow:hidden;background:#060a18;color:#eef2fb;font-family:system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif;position:relative}
-.glow{position:absolute;inset:0;background:
-  radial-gradient(700px 420px at 92% -10%,rgba(37,99,235,.5),transparent 60%),
-  radial-gradient(600px 380px at -8% 40%,rgba(249,115,22,.22),transparent 60%),
-  radial-gradient(900px 400px at 60% 125%,rgba(56,130,255,.32),transparent 60%)}
-.left{position:absolute;left:72px;top:70px;width:600px}
-.brand{display:flex;align-items:center;gap:16px;font-weight:800;font-size:34px;letter-spacing:-.01em}
-.brand img{width:64px;height:64px;border-radius:16px}
-h1{font-size:64px;line-height:1.03;letter-spacing:-.035em;font-weight:850;margin:40px 0 22px}
-h1 span{background:linear-gradient(92deg,#ff9a4d,#ffcf7a 45%,#7fb2ff);-webkit-background-clip:text;background-clip:text;color:transparent;white-space:nowrap}
-p{font-size:24px;line-height:1.4;color:#c3cce0;margin:0 0 34px}
-.chips{display:flex;gap:12px;flex-wrap:wrap}
-.chips b{font-size:19px;font-weight:700;padding:9px 16px;border-radius:999px;background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.18)}
-.shot{position:absolute;left:690px;top:92px;width:760px;border-radius:16px;overflow:hidden;border:1px solid rgba(122,167,255,.35);box-shadow:0 30px 80px -20px rgba(56,130,255,.55);transform:perspective(1400px) rotateY(-14deg) rotateX(4deg);transform-origin:left center}
-.shot img{display:block;width:100%}
+body{width:1200px;height:630px;overflow:hidden;position:relative;color:#eef2fb;font-family:"Segoe UI Variable Display","Segoe UI",-apple-system,BlinkMacSystemFont,Inter,Roboto,Arial,sans-serif;
+  background:radial-gradient(760px 520px at 86% 22%,rgba(79,139,255,.28),transparent 62%),radial-gradient(620px 420px at 0% 80%,rgba(255,122,26,.16),transparent 62%),linear-gradient(180deg,#03050a 0%,#060a18 70%,#04060c 100%)}
+.stars{position:absolute;inset:0;opacity:.85;background-image:
+  radial-gradient(1px 1px at 23px 41px,#fff,transparent),radial-gradient(1px 1px at 141px 97px,#cfe0ff,transparent),
+  radial-gradient(1.4px 1.4px at 77px 171px,#fff,transparent),radial-gradient(1px 1px at 199px 13px,#ffe2c4,transparent),
+  radial-gradient(1px 1px at 311px 233px,#fff,transparent),radial-gradient(1.6px 1.6px at 263px 151px,#dbe7ff,transparent);
+  background-size:373px 311px,373px 311px,373px 311px,373px 311px,523px 457px,523px 457px}
+.horizon{position:absolute;left:50%;top:560px;width:2600px;height:1400px;translate:-50% 0;border-radius:50%;background:#04060c;box-shadow:0 -1px 0 rgba(134,178,255,.55),0 -18px 50px -6px rgba(79,139,255,.4),0 -70px 120px -20px rgba(255,122,26,.14)}
+.left{position:absolute;left:72px;top:64px;width:640px}
+.brand{display:flex;align-items:center;gap:16px;font-weight:800;font-size:32px;letter-spacing:-.02em}
+.brand img{width:60px;height:60px;border-radius:15px}
+.pill{display:inline-flex;align-items:center;gap:10px;margin-top:34px;padding:7px 15px 7px 11px;border-radius:999px;border:1px solid rgba(150,172,220,.3);background:rgba(10,15,30,.7);font:600 17px ui-monospace,"Cascadia Code",Consolas,monospace;color:#b7c0d5}
+.pill i{width:9px;height:9px;border-radius:50%;background:#4ade80;box-shadow:0 0 10px #4ade80}
+h1{font-size:76px;line-height:.95;letter-spacing:-.05em;font-weight:800;margin:24px 0 22px}
+h1 span{background:linear-gradient(100deg,#ff8a3d 0%,#ffb454 42%,#86b2ff 100%);-webkit-background-clip:text;background-clip:text;color:transparent}
+p{font-size:25px;line-height:1.38;color:#c3cce0;margin:0}
+p b{color:#fff;font-weight:650}
+.orbit{position:absolute;left:740px;top:70px;width:420px;height:420px}
+.ring{position:absolute;left:50%;top:50%;translate:-50% -50%;border-radius:50%;border:1.5px dashed rgba(134,178,255,.3)}
+.r1{width:46%;height:46%}.r2{width:72%;height:72%}.r3{width:100%;height:100%}
+.core{position:absolute;left:50%;top:50%;width:27%;height:27%;translate:-50% -50%;border-radius:50%;display:grid;place-items:center;text-align:center;
+  background:radial-gradient(circle at 35% 30%,#ffe2b8 0%,#ffb454 18%,#ff7a1a 45%,#b43d06 78%,#4a1703 100%);
+  box-shadow:0 0 0 1px rgba(255,180,84,.35),0 0 60px 10px rgba(255,122,26,.38),0 0 140px 40px rgba(255,122,26,.16)}
+.core b{font-size:19px;line-height:1.05;font-weight:800;color:#1b0d03;letter-spacing:-.02em}
+.sat{position:absolute;translate:-50% -50%;display:flex;align-items:center;gap:8px;padding:7px 13px 7px 10px;border-radius:999px;border:1px solid rgba(150,172,220,.3);background:rgba(10,15,30,.82);font:600 15px ui-monospace,"Cascadia Code",Consolas,monospace;white-space:nowrap}
+.sat::before{content:"";width:8px;height:8px;border-radius:50%;background:var(--c);box-shadow:0 0 10px var(--c)}
+.tele{position:absolute;left:72px;right:72px;bottom:26px;display:flex;gap:0}
+.tele div{flex:1;padding:0 22px;border-left:1px solid rgba(150,172,220,.18)}
+.tele div:first-child{padding-left:0;border-left:0}
+.tele b{display:block;font-size:34px;font-weight:800;letter-spacing:-.03em;line-height:1}
+.tele b small{font-size:.5em;color:#b7c0d5;margin-left:3px;letter-spacing:0}
+.tele span{display:block;margin-top:6px;font:600 13px ui-monospace,"Cascadia Code",Consolas,monospace;letter-spacing:.06em;text-transform:uppercase;color:#98a2bb}
 </style>
 </head>
 <body>
-<div class="glow"></div>
+<div class="stars"></div>
+<div class="horizon"></div>
 <div class="left">
   <div class="brand"><img src="img/logo.webp" alt="">LaunchX</div>
+  <div class="pill"><i></i>Free · MIT · plain PHP, no framework</div>
   <h1>Build the core.<br><span>We handle the rest.</span></h1>
-  <p>A free, open-source SaaS starter in plain PHP: sign-in, payments, a store, an admin panel and an API.</p>
-  <div class="chips"><b>0 dependencies</b><b>Pages in ~7 ms</b><b>MIT licence</b></div>
+  <p>A <b>complete SaaS starter</b>: sign-in, payments, invoices, a store, affiliates, an installable app with free push, admin and API.</p>
 </div>
-<div class="shot"><img src="img/admin-dark.webp" alt=""></div>
+<div class="orbit">
+  <i class="ring r3"></i><i class="ring r2"></i><i class="ring r1"></i>
+  <div class="core"><b>Your<br>product</b></div>
+  <span class="sat" style="left:50%;top:27%;--c:#86b2ff">Sign-in</span>
+  <span class="sat" style="left:80%;top:62%;--c:#86b2ff">SSO</span>
+  <span class="sat" style="left:16%;top:36%;--c:#ff9e5e">Payments</span>
+  <span class="sat" style="left:86%;top:26%;--c:#ff9e5e">Invoices</span>
+  <span class="sat" style="left:24%;top:78%;--c:#ff9e5e">Plans</span>
+  <span class="sat" style="left:60%;top:2%;--c:#c4b5fd">Push</span>
+  <span class="sat" style="left:2%;top:58%;--c:#c4b5fd">Store</span>
+  <span class="sat" style="left:98%;top:46%;--c:#c4b5fd">API</span>
+  <span class="sat" style="left:62%;top:96%;--c:#c4b5fd">Affiliates</span>
+</div>
+<div class="tele">
+  <div><b>6.8<small>ms</small></b><span>to build a page</span></div>
+  <div><b>0</b><span>packages to update</span></div>
+  <div><b>592</b><span>features, in plain words</span></div>
+  <div><b>545</b><span>end-to-end tests</span></div>
+</div>
 </body>
 </html>
