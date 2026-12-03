@@ -214,9 +214,11 @@
         else updateNotifStatusUI();
     }
 
+    <?php if (setting('fcm_enabled', '0') === '1' && setting('fcm_vapid_key') && setting('fcm_project_id')): ?>
     document.addEventListener('DOMContentLoaded', () => {
         updateNotifStatusUI();
     });
+    <?php endif; ?>
 </script>
 
 <?php $content = ob_get_clean(); ?>

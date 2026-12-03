@@ -623,6 +623,27 @@
         </div>
     <?php endif; ?>
 
+    <?php if ($isOwn): $newsOn = (int) ($user['email_news'] ?? 1) === 1; ?>
+        <!-- News by email: the broadcasts the site sends (Admin > Broadcast). Account emails always come. -->
+        <div class="settings-card" id="emails" style="margin-top: 32px; position: relative; z-index: 1;">
+            <div class="sc-header">
+                <div class="sc-icon"><i class="fa-solid fa-envelope"></i></div>
+                <h3 class="sc-title"><?= te('News by email') ?></h3>
+            </div>
+            <div class="sc-body" style="display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap;">
+                <p style="font-size: 13px; color: var(--text-2); margin: 0; flex: 1 1 260px;">
+                    <?= $newsOn ? te('You get our news and offers by email.') : te("You don't get our news by email.") ?>
+                    <?= te('Emails about your account, like receipts and password resets, still come.') ?>
+                </p>
+                <form method="POST" action="<?= url('user/email-news') ?>" style="margin:0">
+                    <?php csrf_field(); ?>
+                    <input type="hidden" name="email_news" value="<?= $newsOn ? '0' : '1' ?>">
+                    <button type="submit" class="btn btn-ghost" style="font-size:13px;"><?= $newsOn ? te('Turn off') : te('Turn on') ?></button>
+                </form>
+            </div>
+        </div>
+    <?php endif; ?>
+
     <?php if ($isOwn && (!empty($socialProviders) || !empty($identities))): ?>
         <!-- Connected accounts: sign in with an outside account (Admin > Settings > Social & SSO sign-in) -->
         <div class="settings-card" id="connected-accounts" style="margin-top: 32px; position: relative; z-index: 1;">

@@ -334,6 +334,37 @@
         </div>
     </div>
 
+    <?php
+    $cc = strtoupper((string) ($user['billing_country'] ?? '')) ?: (string) ($user['country'] ?? '');
+    $ccName = $cc !== '' ? (countries()[$cc][0] ?? $cc) : null;
+    ?>
+    <div class="card" id="reach" style="margin-bottom: 40px;">
+        <div class="card-header">
+            <h3 class="card-title">Broadcasts</h3>
+        </div>
+        <div class="card-body" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(min(200px, 100%), 1fr)); gap: 16px;">
+            <div>
+                <div style="font-size: 12px; font-weight: 700; color: var(--text-2);">News by email</div>
+                <div style="margin-top: 6px; font-size: 13.5px; color: var(--text);">
+                    <?php if ((int) ($user['email_news'] ?? 1) === 1): ?>
+                        <span class="badge badge-green">Subscribed</span>
+                    <?php else: ?>
+                        <span class="badge badge-gray">Unsubscribed</span>
+                        <?php if (!empty($user['email_news_at'])): ?><span style="color: var(--text-2);"> since <?= local_date($user['email_news_at'], 'M j, Y') ?></span><?php endif; ?>
+                    <?php endif; ?>
+                </div>
+            </div>
+            <div>
+                <div style="font-size: 12px; font-weight: 700; color: var(--text-2);">Country</div>
+                <div style="margin-top: 6px; font-size: 13.5px; color: var(--text);"><?= $ccName !== null ? htmlspecialchars($ccName) . ' <span style="color: var(--text-2);">(' . (!empty($user['billing_country']) ? 'billing details' : 'signed up from') . ')</span>' : '<span style="color: var(--text-2);">Not known yet</span>' ?></div>
+            </div>
+            <div>
+                <div style="font-size: 12px; font-weight: 700; color: var(--text-2);">Last seen</div>
+                <div style="margin-top: 6px; font-size: 13.5px; color: var(--text);"><?= !empty($user['last_seen_at']) ? local_date($user['last_seen_at'], 'M j, Y') : '<span style="color: var(--text-2);">Not yet</span>' ?></div>
+            </div>
+        </div>
+    </div>
+
     <?php if (class_exists('Limits', false) && Limits::any()): $uItems = Limits::overview($user); ?>
     <div class="card" id="usage" style="margin-bottom: 40px;">
         <div class="card-header" style="display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap;">

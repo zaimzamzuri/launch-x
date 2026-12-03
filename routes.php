@@ -77,6 +77,7 @@ post('admin/users/two-step-reset/{id}', [TwoStepController::class, 'adminReset']
 // The developer API's pages (the API itself, /api/v1, is answered by ApiController before routing)
 post('user/api-keys', [DeveloperController::class, 'createKey'], ['authMiddleware']);
 post('user/timezone', [UserController::class, 'reportTimezone'], ['authMiddleware']);
+post('user/email-news', [BroadcastController::class, 'news'], ['authMiddleware']); // the profile's "News by email" switch
 post('locale', [UserController::class, 'setLocale']);
 post('subscription/coupon', [SubscriptionController::class, 'applyCoupon'], ['authMiddleware']);
 post('subscription/trial', [SubscriptionController::class, 'startTrial'], ['authMiddleware']);
@@ -822,9 +823,19 @@ get('service-worker.js', [HomeController::class, 'serviceWorker']);
 post('fcm/save-token', [UserController::class, 'saveFcmToken'], ['authMiddleware']);
 post('fcm/delete-token', [UserController::class, 'deleteFcmToken'], ['authMiddleware']);
 
-get('admin/notifications', [AdminController::class, 'notifications'], ['authMiddleware', function() { roleMiddleware('Admin'); }]);
-post('admin/notifications/send', [AdminController::class, 'sendNotification'], ['authMiddleware', function() { roleMiddleware('Admin'); }]);
-post('admin/notifications/delete/{id}', [AdminController::class, 'deleteNotification'], ['authMiddleware', function() { roleMiddleware('Admin'); }]);
+// Admin > Broadcast (services/Broadcasts.php)
+get('admin/notifications', [BroadcastController::class, 'index'], ['authMiddleware', function() { roleMiddleware('Admin'); }]);
+post('admin/notifications/send', [BroadcastController::class, 'send'], ['authMiddleware', function() { roleMiddleware('Admin'); }]);
+post('admin/notifications/reach', [BroadcastController::class, 'reach'], ['authMiddleware', function() { roleMiddleware('Admin'); }]);
+post('admin/notifications/test', [BroadcastController::class, 'test'], ['authMiddleware', function() { roleMiddleware('Admin'); }]);
+post('admin/notifications/progress', [BroadcastController::class, 'progress'], ['authMiddleware', function() { roleMiddleware('Admin'); }]);
+post('admin/notifications/settings', [BroadcastController::class, 'settings'], ['authMiddleware', function() { roleMiddleware('Admin'); }]);
+post('admin/notifications/delete-all', [BroadcastController::class, 'deleteAll'], ['authMiddleware', function() { roleMiddleware('Admin'); }]);
+post('admin/notifications/delete/{id}', [BroadcastController::class, 'delete'], ['authMiddleware', function() { roleMiddleware('Admin'); }]);
+// The unsubscribe link in every broadcast email (no sign-in: the token is the key), and the
+// member's own switch on their profile
+get('unsubscribe/{token}', [BroadcastController::class, 'unsubscribe']);
+post('unsubscribe/{token}', [BroadcastController::class, 'unsubscribe']);
 get('admin/activity', [AdminController::class, 'activity'], ['authMiddleware', function() { roleMiddleware('Admin'); }]);
 get('admin/coupons', [CouponController::class, 'index'], ['authMiddleware', function() { roleMiddleware('Admin'); }]);
 get('admin/coupons/new', [CouponController::class, 'create'], ['authMiddleware', function() { roleMiddleware('Admin'); }]);

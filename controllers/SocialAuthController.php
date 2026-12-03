@@ -162,7 +162,9 @@ class SocialAuthController
             $db->prepare("INSERT INTO users (name, email, phone, password, role, affiliate_id, currency_code, currency_symbol, currency_position, email_verified_at) VALUES (?, ?, NULL, NULL, 'User', ?, ?, ?, ?, NOW())")
                 ->execute([$name, $profile['email'], $affiliateId, $currency['code'], $currency['symbol'], $currency['position']]);
             $userId = (int) $db->lastInsertId();
-            $db->prepare("UPDATE users SET tracking_ok = ?, locale = ? WHERE id = ?")->execute([tracking_allowed() ? 1 : 0, signup_locale(), $userId]);
+            // No form to tick: news unless the site asks for a ticked box (Admin > Broadcast > Settings)
+            $db->prepare("UPDATE users SET tracking_ok = ?, locale = ?, email_news = ?, country = ? WHERE id = ?")
+                ->execute([tracking_allowed() ? 1 : 0, signup_locale(), Broadcasts::signupBox() === 'unticked' ? 0 : 1, signup_country(), $userId]);
             $this->insertIdentity($userId, $provider, $profile);
             $db->commit();
         } catch (PDOException $e) {

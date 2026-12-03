@@ -177,6 +177,8 @@ final class Webhooks
             'currency' => $u['currency_code'] ?? null,
             'timezone' => user_timezone($u),
             'locale' => user_locale($u),
+            'country' => strtoupper((string) ($u['billing_country'] ?? '')) ?: ($u['country'] ?? null),
+            'email_news' => (int) ($u['email_news'] ?? 1) === 1,
             'created_at' => !empty($u['created_at']) ? gmdate('c', strtotime($u['created_at'])) : null,
         ];
     }

@@ -2,7 +2,7 @@
 
 // The LaunchX release this copy is: raise it with each release (CHANGELOG.md)
 if (!defined('LAUNCHX_VERSION')) {
-    define('LAUNCHX_VERSION', '1.6.0');
+    define('LAUNCHX_VERSION', '1.7.0');
 }
 
 function logSystemError($level, $message, $file = null, $line = null, $trace = null)
@@ -789,6 +789,13 @@ function loginUser($user, $method = 'password')
     }
 
     $user['last_login_at'] = $now;
+    // An account from before 1.7.0 learns where it signs in from, for broadcasts by country
+    if (array_key_exists('country', $user) && empty($user['country']) && empty($user['billing_country'])) {
+        $phone = (string) ($user['phone'] ?? '');
+        if ($cc = signup_country(str_starts_with($phone, '+') ? phone_split($phone)[0] : null)) {
+            db()->prepare("UPDATE users SET country = ? WHERE id = ? AND country IS NULL")->execute([$cc, $user['id']]);
+        }
+    }
     unset($_SESSION['password_confirmed_at']);
     $_SESSION['user'] = session_user($user);
     auth_restamp();
@@ -859,6 +866,16 @@ function auth_sync(): void
     }
     $_SESSION['auth_stamp'] = auth_stamp($u);
     $_SESSION['user'] = session_user($u);
+    // The day they were last here, once a day (broadcasts pick members by it); not while an admin
+    // is looking as them
+    $today = date('Y-m-d');
+    if (empty($_SESSION['original_admin_id']) && ($u['last_seen_at'] ?? null) !== $today) {
+        try {
+            db()->prepare("UPDATE users SET last_seen_at = ? WHERE id = ?")->execute([$today, $u['id']]);
+        } catch (Throwable $e) {
+            // before migration 018
+        }
+    }
 }
 
 function logoutUser()
@@ -1167,8 +1184,8 @@ function admin_log_label($action)
         'limit.deleted' => 'removed the plan limit',
         'limits.updated' => 'changed',
         'usage.reset' => 'reset a usage count of',
-        'notification.sent' => 'sent the notification',
-        'notification.deleted' => 'deleted the notification',
+        'notification.sent' => 'sent the broadcast',
+        'notification.deleted' => 'deleted the broadcast',
         'errors.cleared' => 'cleared the error log',
         'debug.on' => 'turned debug mode on',
         'debug.off' => 'turned debug mode off',
@@ -1701,9 +1718,12 @@ function notifications_visible_to(array $user): array
     $until = access_until($user);
     $team = team_access_for($user);
     $active = ($until !== null && strtotime($until) > time()) || ($team !== null && $team['active']);
+    // A broadcast for picked members ('list') reaches those in notification_recipients; one sent by
+    // email or push only (in_inbox 0) stays out of the inbox
     return [
-        "n.created_at >= ? AND (n.target_type IS NULL OR n.target_type IN ('all', '') OR n.target_type = ? OR (n.target_type = 'specific' AND n.user_id = ?))",
-        [$since, $active ? 'pro' : 'free', $user['id']],
+        "n.created_at >= ? AND n.in_inbox = 1 AND (n.target_type IS NULL OR n.target_type IN ('all', '') OR n.target_type = ? OR (n.target_type = 'specific' AND n.user_id = ?)
+            OR (n.target_type = 'list' AND EXISTS (SELECT 1 FROM notification_recipients r WHERE r.notification_id = n.id AND r.user_id = ?)))",
+        [$since, $active ? 'pro' : 'free', $user['id'], $user['id']],
     ];
 }
 
@@ -1811,6 +1831,9 @@ function user_data_export(int $id): array
             'license_key' => $u['license_key'] ?? null,
             'ads_and_analytics_cookies' => isset($u['tracking_ok']) ? (bool) $u['tracking_ok'] : null,
             'two_step_sign_in' => ['on' => twofa_enabled($u), 'since' => $time($u['totp_enabled_at'] ?? null)],
+            'news_by_email' => ['on' => (int) ($u['email_news'] ?? 1) === 1, 'changed' => $time($u['email_news_at'] ?? null)],
+            'country' => $u['country'] ?? null,
+            'last_seen' => $u['last_seen_at'] ?? null,
         ],
         'payout_details' => $payout,
         'connected_sign_ins' => array_map(fn($r) => ['provider' => $r['provider'], 'email' => $r['email'], 'name' => $r['name'],
@@ -1889,7 +1912,8 @@ function verify_csrf()
         ];
 
         // Gateways added in payments/ report payments to pay/{id}/notify (and are verified there)
-        if (in_array($uri, $excluded) || preg_match('#^pay/[a-z][a-z0-9_]{0,31}/notify$#', $uri)) {
+        // ...and mail programs post the one-click unsubscribe (RFC 8058); the address's token is the secret
+        if (in_array($uri, $excluded) || preg_match('#^pay/[a-z][a-z0-9_]{0,31}/notify$#', $uri) || preg_match('#^unsubscribe/[a-f0-9]{32}$#', $uri)) {
             return;
         }
 
@@ -2694,6 +2718,30 @@ function phone_split(?string $e164): array
         }
     }
     return [$pref, $digits];
+}
+
+// Where a new member signs up from, for broadcasts by country: their phone number's country when
+// they gave one, else the visitor's (Cloudflare's header, or IPinfo when it's set up). Null when unknown.
+function signup_country(?string $phoneCountry = null): ?string
+{
+    $all = countries();
+    $cc = strtoupper(trim((string) $phoneCountry));
+    if ($cc !== '' && isset($all[$cc])) {
+        return $cc;
+    }
+    $cf = strtoupper(trim((string) ($_SERVER['HTTP_CF_IPCOUNTRY'] ?? '')));
+    if ($cf !== '' && isset($all[$cf])) {
+        return $cf;
+    }
+    if (trim((string) setting('ipinfo_token', '')) !== '' && function_exists('visitor_country')) {
+        $name = visitor_country(client_ip());
+        foreach ($all as $code => $c) {
+            if (strcasecmp($c[0], $name) === 0) {
+                return $code;
+            }
+        }
+    }
+    return null;
 }
 
 // The theme colour the admin chose (Settings > Appearance), as #rrggbb. Anything else stored there

@@ -18,14 +18,12 @@ $isActive = function($path) use ($relativePath) {
     <i class="fas fa-th-large"></i> <span><?= te('Dashboard') ?></span>
 </a>
 
-<?php if (setting('fcm_enabled', '0') === '1'): ?>
 <a href="<?= url('notifications') ?>" class="sidebar-link <?= $isActive('notifications') ? 'active' : '' ?>">
     <i class="fas fa-bell"></i> <span><?= te('Notifications') ?></span>
     <?php if ($unread = unread_notifications_count()): ?>
         <span style="margin-left:auto; background:#dc2626; color:#fff; font-size:11px; font-weight:700; padding:2px 7px; border-radius:10px;"><?= $unread ?><span class="sr-only"> <?= te('unread') ?></span></span>
     <?php endif; ?>
 </a>
-<?php endif; ?>
 
 <a href="<?= url('user/' . hash_id(auth()['id'])) ?>" class="sidebar-link <?= $isActive('user/' . hash_id(auth()['id'])) ? 'active' : '' ?>">
     <i class="fas fa-user-circle"></i> <span><?= te('Profile') ?></span>
@@ -138,11 +136,9 @@ $isActive = function($path) use ($relativePath) {
             <a href="<?= url('admin/emails') ?>" class="sidebar-link <?= $isActive('admin/emails') ? 'active' : '' ?>">
                 <i class="fas fa-envelope-open-text"></i> <span>Emails</span>
             </a>
-            <?php if (setting('fcm_enabled', '0') === '1'): ?>
             <a href="<?= url('admin/notifications') ?>" class="sidebar-link <?= $isActive('admin/notifications') ? 'active' : '' ?>">
                 <i class="fas fa-broadcast-tower"></i> <span>Broadcast</span>
             </a>
-            <?php endif; ?>
         </div>
     </div>
 

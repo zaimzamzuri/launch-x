@@ -923,7 +923,7 @@ if (file_exists($fullFavPath)) {
                     <a href="#backups" class="nav-link">Backups</a>
                     <a href="#activity" class="nav-link">Activity log</a>
                     <a href="#logs" class="nav-link">Error log</a>
-                    <a href="#notifications" class="nav-link">Notifications and push</a>
+                    <a href="#notifications" class="nav-link">Broadcasts and push</a>
                 </div>
             </nav>
         </aside>
@@ -2881,42 +2881,68 @@ usage_set('projects', $projectCount);</pre>
             </section>
 
             <section id="notifications">
-                <h2>Notifications and push</h2>
-                <p>Members get your messages in two ways: an <strong>inbox</strong> on the site, and <strong>push
-                        notifications</strong> from their browser. Both need push notifications turned on (see <a
-                        href="#settings-push">Push notifications (FCM)</a>). While it is off, the inbox and the Broadcast
-                    page aren't available.</p>
+                <h2>Broadcasts, the inbox and push</h2>
+                <p>Tell members what's new from <strong>Admin &gt; Notifications &gt; Broadcast</strong>: write it once,
+                    pick who gets it, and send it to their <strong>inbox</strong> on the site, to their
+                    <strong>phone or browser</strong> as a push notification, and <strong>by email</strong>. The inbox
+                    always works; push needs <a href="#settings-push">Push notifications (FCM)</a> and email needs a
+                    From address in <a href="#settings-email">Settings &gt; Email</a>. A way that isn't set up is
+                    greyed out, with a link to set it up.</p>
 
                 <div class="info-box" style="margin-top: 20px; margin-bottom: 30px;">
-                    <strong><i class="fas fa-bullhorn"></i> Sending a message:</strong>
-                    <p style="margin-top: 10px;">Admins send messages on <strong>Admin &gt; Notifications &gt;
-                            Broadcast</strong>:</p>
+                    <strong><i class="fas fa-bullhorn"></i> Who gets it:</strong>
                     <ul style="margin-top: 10px;">
-                        <li style="margin-bottom: 12px;"><strong>Who gets it:</strong> <strong>Everyone</strong>,
-                            <strong>Free users only</strong> (for example to suggest an upgrade) or <strong>Paying users
-                                only</strong>. It goes to their inbox and to their devices.
-                        </li>
-
-                        <li style="margin-bottom: 12px;"><strong>Link:</strong> add an optional link, for example to a
-                            new feature or a page of your site.</li>
-
-                        <li style="margin-bottom: 12px;"><strong>Push (FCM):</strong> members who allowed notifications
-                            in their browser get the message from Firebase Cloud Messaging, even when your site isn't
-                            open.</li>
+                        <li style="margin-bottom: 12px;"><strong>Everyone</strong>, <strong>paying members</strong>
+                            (a seat on a team plan counts) or <strong>free members</strong>.</li>
+                        <li style="margin-bottom: 12px;"><strong>Narrow it down</strong> by plan, by the language
+                            they read the site in, by country (the one on their billing details, else where they signed
+                            up from), and by their last visit: seen in the last 30 days, or away for 30 days or more
+                            (any number of days), for a "here's what you missed".</li>
+                        <li style="margin-bottom: 12px;">The page counts as you pick: how many members it reaches, how
+                            many by email and how many have push on. Only verified accounts get broadcasts.</li>
+                        <li style="margin-bottom: 12px;"><strong>Email me a test</strong> sends the email to you
+                            alone first.</li>
                     </ul>
                 </div>
 
                 <div class="step-list">
                     <div class="step-item">
-                        <h4>The member's inbox</h4>
-                        <p>Members open it from the <i class="fas fa-bell"></i> icon or
-                            <code>/notifications</code>. It shows the messages sent since they joined, not older ones.
-                        </p>
+                        <h4>Emails go out in the background</h4>
+                        <p>Each member gets the email in their own language, from the <strong>Broadcast</strong>
+                            template (restyle it under <strong>Admin &gt; Notifications &gt; Emails</strong>; it has a
+                            Malay copy). They go out at the rate you set under <strong>Settings</strong> on the
+                            Broadcast page (60 a minute unless you change it; 0 sends as fast as your mail server
+                            takes them), so a big list stays under your mail provider's limit. The list of sent
+                            broadcasts shows how many went, failed and unsubscribed. Where the host doesn't allow
+                            background jobs, the <a href="#cron">cron job</a> sends them, and so does the Broadcast
+                            page while it's open. A failed email is tried three times.</p>
                     </div>
                     <div class="step-item">
-                        <h4>Read and unread</h4>
-                        <p>When a member opens their inbox, its messages are marked as read for them, and the unread
-                            badge in the menu goes away.</p>
+                        <h4>Unsubscribing</h4>
+                        <p>Every broadcast email has an <strong>unsubscribe link</strong>, and the headers Gmail,
+                            Yahoo and Apple Mail turn into an unsubscribe button (one click, RFC 8058). Members can also
+                            switch <strong>News by email</strong> off and on from their profile. Receipts, password
+                            resets and other emails about their account always reach them. Admin &gt; Users shows each
+                            member's choice, country and last visit.</p>
+                    </div>
+                    <div class="step-item">
+                        <h4>The sign-up box</h4>
+                        <p>The sign-up form has an "Email me news and offers" box, ticked unless you change it.
+                            For visitors in the EU and the UK, the law asks for a box they tick themselves: pick
+                            <strong>A box, not ticked</strong> on the Broadcast page. <strong>No box</strong> gives
+                            everyone news until they unsubscribe.</p>
+                    </div>
+                    <div class="step-item">
+                        <h4>The member's inbox</h4>
+                        <p>Members open it from <strong>Notifications</strong> in the menu or
+                            <code>/notifications</code>. It shows the broadcasts sent to them since they joined, and a
+                            broadcast sent by email or push only stays out of it. Opening it marks them read and
+                            clears the count in the menu.</p>
+                    </div>
+                    <div class="step-item">
+                        <h4>From your own code</h4>
+                        <p><code>POST /api/v1/admin/notifications</code> sends one with an admin key, with the same
+                            choices (see <code>docs/API.md</code>).</p>
                     </div>
                 </div>
 

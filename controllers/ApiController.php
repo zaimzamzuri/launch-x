@@ -432,12 +432,23 @@ final class ApiController
                 $params[] = $lc;
             }
         }
+        $news = null;
+        if (array_key_exists('email_news', $this->body)) {
+            if (!is_bool($this->body['email_news'])) {
+                $errors['email_news'] = 'true (news and offers by email) or false.';
+            } else {
+                $news = $this->body['email_news'];
+            }
+        }
         if ($errors) {
             $this->invalid($errors);
         }
         if ($sets) {
             $params[] = $this->user['id'];
             db()->prepare("UPDATE users SET " . implode(', ', $sets) . " WHERE id = ?")->execute($params);
+        }
+        if ($news !== null) {
+            Broadcasts::setNews((int) $this->user['id'], $news);
         }
         $u = Webhooks::userById((int) $this->user['id']);
         $this->ok($u + ['subscription' => $this->subscriptionOf(array_merge($this->user, ['expires_at' => $this->user['expires_at']]))]);
@@ -1010,13 +1021,55 @@ final class ApiController
                 $this->findUser($userId);
             }
         }
+        // How it goes out: the inbox unless told otherwise; push and email when asked, and set up
+        $channels = $this->body['channels'] ?? ['inbox'];
+        if (!is_array($channels) || !$channels || array_diff($channels, Broadcasts::CHANNELS)) {
+            $errors['channels'] = 'A list of one or more of: inbox, push, email.';
+        } elseif (in_array('email', $channels, true) && !Broadcasts::emailReady()) {
+            $errors['channels'] = 'Email is not set up: give a From address in Admin > Settings > Email.';
+        } elseif (in_array('push', $channels, true) && !Broadcasts::pushReady()) {
+            $errors['channels'] = 'Push notifications are not set up (Admin > Settings > Push notifications).';
+        }
+        // Narrowing it down
+        $filters = [];
+        foreach (['plan_ids' => 'plans', 'locales' => 'locales', 'countries' => 'countries'] as $in => $key) {
+            if (array_key_exists($in, $this->body)) {
+                if (!is_array($this->body[$in])) {
+                    $errors[$in] = 'A list.';
+                } else {
+                    $filters[$key] = $this->body[$in];
+                }
+            }
+        }
+        if (array_key_exists('seen', $this->body)) {
+            $days = $this->body['days'] ?? null;
+            if (!in_array($this->body['seen'], ['within', 'over'], true)) {
+                $errors['seen'] = 'within (seen in the last `days` days) or over (not seen for `days` days or more).';
+            } elseif (!(is_int($days) || (is_string($days) && ctype_digit($days))) || (int) $days < 1 || (int) $days > 3650) {
+                $errors['days'] = 'A number of days, from 1 to 3650.';
+            } else {
+                $filters['seen'] = $this->body['seen'];
+                $filters['days'] = (int) $days;
+            }
+        }
         if ($errors) {
             $this->invalid($errors);
         }
-        // One user is stored as the 'specific' audience
-        db()->prepare("INSERT INTO notifications (user_id, title, body, target_type, url) VALUES (?, ?, ?, ?, ?)")
-            ->execute([$userId, $title, $body, $audience === 'user' ? 'specific' : $audience, $url ?: null]);
-        $this->ok(['id' => (int) db()->lastInsertId(), 'title' => $title, 'body' => $body, 'url' => $url ?: null,
-            'audience' => $audience, 'user_id' => $userId], 201);
+        $a = Broadcasts::audience(['access' => ['all' => 'all', 'pro' => 'paid', 'free' => 'free', 'user' => 'all'][$audience], 'user' => $userId] + $filters);
+        $wrong = ['plans' => ['plan_ids', 'Ids of plans that exist.'], 'locales' => ['locales', 'Languages this site offers: ' . implode(', ', array_keys(available_locales())) . '.'],
+            'countries' => ['countries', 'Two-letter country codes, such as MY or GB.']];
+        foreach ($wrong as $key => [$in, $msg]) {
+            if (isset($filters[$key]) && count(array_unique(array_map(fn($v) => strtoupper((string) $v), $filters[$key]))) !== count($a[$key])) {
+                $errors[$in] = $msg;
+            }
+        }
+        if ($errors) {
+            $this->invalid($errors);
+        }
+        $r = Broadcasts::send($title, $body, $url ?: null, $channels, $a, (int) $this->user['id']);
+        admin_log('notification.sent', ['notification', $r['id'], $title], ['to' => Broadcasts::describe(['audience' => json_encode($a)]), 'by' => implode(', ', $channels), 'members' => $r['members']], 'api', $this->user);
+        $this->ok(['id' => $r['id'], 'title' => $title, 'body' => $body, 'url' => $url ?: null, 'audience' => $audience, 'user_id' => $userId,
+            'channels' => array_values(array_intersect(Broadcasts::CHANNELS, $channels)), 'members' => $r['members'],
+            'emails_queued' => $r['emails'], 'pushed' => $r['pushed']], 201);
     }
 }

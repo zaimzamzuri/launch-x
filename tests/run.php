@@ -5,7 +5,7 @@
 //
 //   php tests/run.php [app-url] [group ...]      e.g.  php tests/run.php http://127.0.0.1:8091 sso
 //
-// Groups: auth, sso, payments, mail, admin, api, billing, invoices, affiliates, teams, i18n (default: all). Only run this against a TEST database: it deletes users
+// Groups: auth, sso, payments, mail, admin, api, billing, invoices, affiliates, teams, i18n, limits, broadcasts (default: all). Only run this against a TEST database: it deletes users
 // whose email ends in @example.test and rewrites the sign-in settings.
 
 if (PHP_SAPI !== 'cli') {
@@ -13,7 +13,7 @@ if (PHP_SAPI !== 'cli') {
 }
 
 $APP = rtrim($argv[1] ?? 'http://127.0.0.1:8091', '/');
-$GROUPS = array_slice($argv, 2) ?: ['auth', 'sso', 'payments', 'mail', 'admin', 'api', 'billing', 'invoices', 'affiliates', 'teams', 'i18n', 'limits'];
+$GROUPS = array_slice($argv, 2) ?: ['auth', 'sso', 'payments', 'mail', 'admin', 'api', 'billing', 'invoices', 'affiliates', 'teams', 'i18n', 'limits', 'broadcasts'];
 
 require __DIR__ . '/../config.php';
 require __DIR__ . '/../database.php';
@@ -3703,6 +3703,297 @@ if (in_array('limits', $GROUPS, true)) {
         }
     }
     hooks(['status' => 200]);
+    fresh_limits();
+}
+
+// ---- Broadcasts ------------------------------------------------------------------------------
+
+// The HTML of a message the stand-in mail server took (one part, base64)
+function mail_body($msg)
+{
+    $parts = preg_split('/\r?\n\r?\n/', (string) $msg, 2);
+    return base64_decode(preg_replace('/\s+/', '', $parts[1] ?? '')) ?: '';
+}
+
+if (in_array('broadcasts', $GROUPS, true)) {
+    require_once __DIR__ . '/../services/Teams.php';
+    require_once __DIR__ . '/../services/Broadcasts.php';
+
+    section('broadcasts: the inbox works without push notifications');
+    fresh_limits();
+    $bcSettings = [
+        'fcm_enabled' => '0', 'fcm_service_account_path' => '', 'billing_enabled' => '1', 'broadcast_per_minute' => '0', 'news_signup' => 'ticked',
+        'api_enabled' => '1', 'api_rate_limit' => '1000', 'locales_enabled' => '', 'default_locale' => 'en', 'signup_phone' => 'optional',
+        'mail_mailer' => 'smtp', 'mail_host' => '127.0.0.1', 'mail_port' => '2525', 'mail_encryption' => 'none', 'mail_username' => '',
+        'mail_password' => '', 'mail_from_address' => 'hello@example.test', 'mail_from_name' => 'LX Broadcasts',
+    ];
+    $keepBc = [];
+    foreach (array_keys($bcSettings) as $k) {
+        $keepBc[$k] = setting_fresh($k);
+    }
+    foreach ($bcSettings as $k => $v) {
+        set_setting($k, $v);
+    }
+    $bcClean = function () {
+        q("DELETE FROM notifications WHERE title LIKE 'BC %' OR title LIKE '[Test] BC %'");
+        q("DELETE FROM users WHERE email LIKE '%@lxbc.test'");
+        q("DELETE FROM subscription_plans WHERE name LIKE 'LX Bc %'");
+        q("DELETE FROM email_logs WHERE recipient LIKE '%@lxbc.test'");
+        q("DELETE FROM admin_log WHERE target_label LIKE 'BC %'");
+    };
+    $bcClean();
+    foreach (glob("$MAILDIR/*.eml") ?: [] as $f) {
+        unlink($f);
+    }
+    q("INSERT INTO subscription_plans (name, amount, prices, duration_days, is_active, features, seats) VALUES ('LX Bc Basic', 10, ?, 30, 1, 'Email help', 1)", [json_encode(['USD' => '10'])]);
+    $basic = (int) db()->lastInsertId();
+    q("INSERT INTO subscription_plans (name, amount, prices, duration_days, is_active, features, seats) VALUES ('LX Bc Pro', 30, ?, 30, 1, 'Phone help', 3)", [json_encode(['USD' => '30'])]);
+    $pro = (int) db()->lastInsertId();
+    $aid = make_user('admin@lxbc.test', ['name' => 'Bea Admin', 'role' => 'Admin']);
+    $fid = make_user('free@lxbc.test', ['name' => 'Fern Free']);
+    $pid = make_user('paid@lxbc.test', ['name' => 'Puteri Paid']);
+    $oid = make_user('owner@lxbc.test', ['name' => 'Omar Owner']);
+    $mid = make_user('mate@lxbc.test', ['name' => 'Mia Mate']);
+    $vid = make_user('unver@lxbc.test', ['name' => 'Uma Unverified', 'verified' => false]);
+    $qid = make_user('quiet@lxbc.test', ['name' => 'Quinn Quiet']);
+    $xid = make_user('lapsed@lxbc.test', ['name' => 'Lars Lapsed']);
+    $mine = [$aid, $fid, $pid, $oid, $mid, $vid, $qid, $xid];
+    $ago = fn($d) => date('Y-m-d', strtotime("-$d days"));
+    q("UPDATE users SET locale = NULL, country = 'GB', last_seen_at = NULL WHERE email LIKE '%@lxbc.test'");
+    q("UPDATE users SET last_seen_at = CURDATE() WHERE id = ?", [$fid]);
+    q("UPDATE users SET plan_id = ?, expires_at = DATE_ADD(NOW(), INTERVAL 30 DAY), locale = 'ms', billing_country = 'MY', country = 'SG', last_seen_at = ? WHERE id = ?", [$basic, $ago(40), $pid]);
+    q("UPDATE users SET plan_id = ?, expires_at = DATE_ADD(NOW(), INTERVAL 30 DAY), locale = 'en', country = 'MY', last_seen_at = ? WHERE id = ?", [$pro, $ago(3), $oid]);
+    q("UPDATE users SET locale = 'en' WHERE id = ?", [$mid]);
+    q("UPDATE users SET email_news = 0, country = 'MY', last_seen_at = ? WHERE id = ?", [$ago(100), $qid]);
+    q("UPDATE users SET plan_id = ?, expires_at = DATE_SUB(NOW(), INTERVAL 5 DAY) WHERE id = ?", [$basic, $xid]);
+    q("INSERT INTO teams (owner_id, name) VALUES (?, 'Omar Studio')", [$oid]);
+    q("INSERT INTO team_members (team_id, user_id, email, invited_at, joined_at) VALUES (?, ?, 'mate@lxbc.test', NOW(), NOW())", [(int) db()->lastInsertId(), $mid]);
+
+    $fb = new Browser();
+    login($fb, 'free@lxbc.test', 'correct horse battery');
+    $page = $fb->get("$APP/notifications");
+    $dash = $fb->get("$APP/dashboard");
+    check('members have an inbox with push notifications off', $page['status'] === 200 && path_of($page) === '/notifications' && body_has($dash, '/notifications"'));
+    $ab = new Browser();
+    login($ab, 'admin@lxbc.test', 'correct horse battery');
+    $page = $ab->get("$APP/admin/notifications");
+    check('Admin > Broadcast opens with push off, push greyed out, email ready', $page['status'] === 200 && body_has($page, 'Send it by')
+        && preg_match('/value="push"\s+disabled/', $page['body']) === 1 && preg_match('/value="email"\s*>/', $page['body']) === 1);
+
+    section('broadcasts: who it reaches');
+    $aud = function (array $in) use ($mine) {
+        $c = &settings_cache();
+        $c = [];
+        $ids = array_values(array_intersect(Broadcasts::members(Broadcasts::audience($in)), $mine));
+        sort($ids);
+        return $ids;
+    };
+    $same = function (array $got, array $want) {
+        sort($want);
+        return $got === $want;
+    };
+    // The admin signed in just now, so was seen today
+    check('everyone: every verified member, admins too, and not the unverified one', $same($got = $aud([]), [$aid, $fid, $pid, $oid, $mid, $qid, $xid]), json_encode($got));
+    check('paying members: their own plan, or a seat on a team', $same($got = $aud(['access' => 'paid']), [$pid, $oid, $mid]), json_encode($got));
+    check('free members: no plan, or one that ran out', $same($got = $aud(['access' => 'free']), [$aid, $fid, $qid, $xid]), json_encode($got));
+    check('on a plan: a team seat counts as the owner\'s plan', $same($got = $aud(['plans' => [$pro]]), [$oid, $mid]), json_encode($got));
+    check('a plan that ran out does not count', $same($got = $aud(['plans' => [$basic]]), [$pid]), json_encode($got));
+    check('by language', $same($got = $aud(['locales' => ['ms']]), [$pid]), json_encode($got));
+    check('the default language includes members who never picked one', $same($got = $aud(['locales' => ['en']]), [$aid, $fid, $oid, $mid, $qid, $xid]), json_encode($got));
+    check('by country: the billing country first, else where they signed up from', $same($got = $aud(['countries' => ['MY']]), [$pid, $oid, $qid])
+        && $aud(['countries' => ['SG']]) === [], json_encode($got));
+    check('seen in the last 30 days', $same($got = $aud(['seen' => 'within', 'days' => 30]), [$aid, $fid, $oid]), json_encode($got));
+    check('not seen for 30 days, or never', $same($got = $aud(['seen' => 'over', 'days' => 30]), [$pid, $mid, $qid, $xid]), json_encode($got));
+    check('filters add up', $same($got = $aud(['access' => 'paid', 'countries' => ['MY'], 'seen' => 'over', 'days' => 30]), [$pid]), json_encode($got));
+    check('unknown plans, languages and countries are dropped', Broadcasts::audience(['plans' => [999999], 'locales' => ['zz'], 'countries' => ['XX', 'my']])
+        === ['access' => 'all', 'plans' => [], 'locales' => [], 'countries' => ['MY'], 'seen' => 'any', 'days' => null]);
+    set_setting('billing_enabled', '0');
+    check('with billing off, everyone counts as paying', $same($aud(['access' => 'paid']), [$aid, $fid, $pid, $oid, $mid, $qid, $xid]) && $aud(['access' => 'free']) === []);
+    set_setting('billing_enabled', '1');
+    $page = $ab->get("$APP/admin/notifications");
+    $r = $ab->request('POST', "$APP/admin/notifications/reach", http_build_query(['_csrf' => Browser::csrf($page['body']), 'access' => 'all', 'countries' => ['MY']]));
+    $j = json_decode($r['body'], true);
+    $c = &settings_cache();
+    $c = [];
+    $want = Broadcasts::reach(Broadcasts::audience(['countries' => ['MY']]));
+    check('the page counts as the admin picks: members, by email (not the unsubscribed), with push', $r['status'] === 200
+        && ($j['members'] ?? -1) === $want['members'] && ($j['email'] ?? -1) === $want['email'] && $want['email'] < $want['members'] && !isset($j['ids']), $r['body']);
+    check('the country list counts members where they are', preg_match('/value="MY">Malaysia <small>\d+<\/small>/', $page['body']) === 1);
+
+    section('broadcasts: sending from Admin > Broadcast');
+    $title = 'BC Hello <b>& "you"</b>';
+    $r = $ab->post("$APP/admin/notifications/send", ['_csrf' => Browser::csrf($page['body']), 'title' => $title,
+        'message' => "Line one\nline two.\n\nSee https://example.test/x.", 'link' => '/subscription', 'channels' => ['inbox', 'email'], 'access' => 'all', 'countries' => ['MY']]);
+    $n = row("SELECT * FROM notifications WHERE title = ?", [$title]);
+    $nid = (int) ($n['id'] ?? 0);
+    $rcpt = array_map('intval', array_column(q("SELECT user_id FROM notification_recipients WHERE notification_id = ?", [$nid])->fetchAll(PDO::FETCH_ASSOC), 'user_id'));
+    $outbox = array_map('intval', array_column(q("SELECT user_id FROM broadcast_outbox WHERE notification_id = ?", [$nid])->fetchAll(PDO::FETCH_ASSOC), 'user_id'));
+    check('it goes to the members picked, and says how many', $n && $n['target_type'] === 'list' && $same(array_values(array_intersect($rcpt, $mine)), [$pid, $oid, $qid])
+        && (int) $n['recipients'] === count($rcpt) && body_has($r, 'Sent to ') && body_has($r, 'on their way'), $r['status'] . ' ' . json_encode($n));
+    check('emails are queued for those who get news, not the one who unsubscribed', $same(array_values(array_intersect($outbox, $mine)), [$pid, $oid])
+        && (int) $n['emails_queued'] === count($outbox), json_encode($outbox));
+    $msg = wait_mail_to('paid@lxbc.test', 20);
+    $own = wait_mail_to('owner@lxbc.test', 10);
+    check('the emails go out in the background, one per member', $msg !== null && $own !== null);
+    $html = mail_body($msg);
+    $tok = row("SELECT unsubscribe_token t FROM users WHERE id = ?", [$pid])['t'] ?? '';
+    check('the subject is the title as written', mb_decode_mimeheader((string) mail_header($msg, 'Subject')) === $title, (string) mail_header($msg, 'Subject'));
+    check('the body keeps the title as text, with paragraphs, clickable links and a button',
+        str_contains($html, '&lt;b&gt;&amp; &quot;you&quot;&lt;/b&gt;') && !str_contains($html, '<b>&') && preg_match('/Line one<br>\s*line two\./', $html) === 1
+        && str_contains($html, '<a href="https://example.test/x">https://example.test/x</a>.') && preg_match('#href=\'https?://[^\']+/subscription\'#', $html) === 1, substr($html, 0, 600));
+    check('it carries an unsubscribe link, also in the headers mail programs show as a button', preg_match('/^[a-f0-9]{32}$/', $tok) === 1
+        && str_contains($html, "/unsubscribe/$tok?b=$nid") && preg_match("#^<https?://[^>]+/unsubscribe/$tok\?b=$nid>$#", (string) mail_header($msg, 'List-Unsubscribe')) === 1
+        && mail_header($msg, 'List-Unsubscribe-Post') === 'List-Unsubscribe=One-Click', (string) mail_header($msg, 'List-Unsubscribe'));
+    check('each member gets it in their own language', str_contains($html, 'Berhenti melanggan') && str_contains(mail_body($own), '>Unsubscribe</a>') && str_contains($html, 'Puteri'));
+    $page = $ab->get("$APP/admin/notifications");
+    $prog = null;
+    for ($i = 0; $i < 20; $i++) {
+        $r = $ab->request('POST', "$APP/admin/notifications/progress", http_build_query(['_csrf' => Browser::csrf($page['body']), 'ids' => (string) $nid]));
+        $prog = json_decode($r['body'], true)['broadcasts'][0] ?? null;
+        if ($prog && $prog['queued'] === 0) {
+            break;
+        }
+        usleep(300000);
+    }
+    check('the page follows how many went', $prog && $prog['id'] === $nid && $prog['queued'] === 0 && $prog['sent'] === count($outbox) && $prog['total'] === count($outbox) && $prog['failed'] === 0, json_encode($prog));
+    check('the list of sent broadcasts says to whom and how', body_has($page, 'BC Hello') && body_has($page, 'Everyone · MY'));
+    $pb = new Browser();
+    login($pb, 'paid@lxbc.test', 'correct horse battery');
+    check('it is in the inbox of the members it went to', body_has($pb->get("$APP/notifications"), 'BC Hello'));
+    check('and not in anyone else\'s', !body_has($fb->get("$APP/notifications"), 'BC Hello'));
+    $page = $ab->get("$APP/admin/notifications");
+    $ab->post("$APP/admin/notifications/send", ['_csrf' => Browser::csrf($page['body']), 'title' => 'BC Email only', 'message' => 'Just email.',
+        'channels' => ['email'], 'access' => 'free', 'countries' => ['GB']]);
+    $e = row("SELECT * FROM notifications WHERE title = 'BC Email only'");
+    check('a broadcast by email only stays out of the inbox', $e && (int) $e['in_inbox'] === 0 && wait_mail_to('free@lxbc.test', 20) !== null
+        && !body_has($fb->get("$APP/notifications"), 'BC Email only'));
+    $page = $ab->get("$APP/admin/notifications");
+    $r = $ab->post("$APP/admin/notifications/send", ['_csrf' => Browser::csrf($page['body']), 'title' => 'BC Nothing', 'message' => 'x', 'channels' => ['push']]);
+    check('push is not offered while it is off', body_has($r, 'Pick at least one way to send it.') && !row("SELECT id FROM notifications WHERE title = 'BC Nothing'"));
+    $r = $ab->post("$APP/admin/notifications/send", ['_csrf' => Browser::csrf($page['body']), 'title' => 'BC Bad link', 'message' => 'x', 'link' => 'javascript:alert(1)', 'channels' => ['inbox']]);
+    check('a link must be a web address or a page on the site', body_has($r, 'The link must start with') && !row("SELECT id FROM notifications WHERE title = 'BC Bad link'"));
+    sleep(1);
+    foreach (glob("$MAILDIR/*.eml") ?: [] as $f) {
+        unlink($f);
+    }
+    $r = $ab->request('POST', "$APP/admin/notifications/test", http_build_query(['_csrf' => Browser::csrf($page['body']), 'title' => 'BC Try', 'message' => 'Looks right?']));
+    $t = wait_mail_to('admin@lxbc.test', 10);
+    check('"Email me a test" sends it to the admin only', (json_decode($r['body'], true)['ok'] ?? false) === true && $t !== null
+        && mb_decode_mimeheader((string) mail_header($t, 'Subject')) === '[Test] BC Try' && !row("SELECT id FROM notifications WHERE title LIKE '%BC Try'"), $r['body']);
+    check('it is in the activity log', (bool) row("SELECT id FROM admin_log WHERE action = 'notification.sent' AND target_id = ? AND actor_id = ? AND via = 'web'", [$nid, $aid]));
+
+    section('broadcasts: unsubscribing');
+    $otok = row("SELECT unsubscribe_token t FROM users WHERE id = ?", [$oid])['t'] ?? '';
+    $guest = new Browser();
+    $r = $guest->get("$APP/unsubscribe/$otok?b=$nid");
+    check('the link asks first (mail scanners open links), and changes nothing yet', $r['status'] === 200 && body_has($r, 'Unsubscribe from our news?')
+        && body_has($r, 'owner@lxbc.test') && (int) row("SELECT email_news n FROM users WHERE id = ?", [$oid])['n'] === 1);
+    check('a wrong link is not found', $guest->get("$APP/unsubscribe/" . str_repeat('0', 32))['status'] === 404 && $guest->get("$APP/unsubscribe/nope")['status'] === 404);
+    $r = (new Browser())->request('POST', "$APP/unsubscribe/$otok?b=$nid", 'List-Unsubscribe=One-Click', ['Content-Type: application/x-www-form-urlencoded'], false);
+    check('one click in the mail program unsubscribes, no sign-in or form token needed', $r['status'] === 200 && body_has($r, "You're unsubscribed")
+        && (int) row("SELECT email_news n FROM users WHERE id = ?", [$oid])['n'] === 0);
+    check('the broadcast counts it', (int) row("SELECT unsubscribes n FROM notifications WHERE id = ?", [$nid])['n'] === 1);
+    $r = $guest->post("$APP/unsubscribe/$otok?b=$nid", ['again' => '1']);
+    check('changed their mind: subscribed again, and the count stays', body_has($r, "You're subscribed again") && (int) row("SELECT email_news n FROM users WHERE id = ?", [$oid])['n'] === 1
+        && (int) row("SELECT unsubscribes n FROM notifications WHERE id = ?", [$nid])['n'] === 1);
+    q("INSERT INTO broadcast_outbox (notification_id, user_id) VALUES (?, ?)", [$nid, $pid]);
+    $r = $guest->get("$APP/unsubscribe/$tok");
+    check('the page is in the member\'s language', body_has($r, 'Berhenti melanggan berita kami?'));
+    $guest->post("$APP/unsubscribe/$tok", ['again' => '0']);
+    check('unsubscribing drops the emails still waiting for them', (int) row("SELECT email_news n FROM users WHERE id = ?", [$pid])['n'] === 0
+        && !row("SELECT id FROM broadcast_outbox WHERE user_id = ? AND status = 'queued'", [$pid]));
+
+    section('broadcasts: members choose on their profile and when they sign up');
+    $page = $pb->get("$APP/user/" . hash_id($pid));
+    check('the profile shows the switch, in their language', body_has($page, 'id="emails"') && body_has($page, 'Berita melalui e-mel') && body_has($page, 'Anda tidak menerima berita kami melalui e-mel.'));
+    $r = $pb->post("$APP/user/email-news", ['_csrf' => Browser::csrf($page['body']), 'email_news' => '1']);
+    check('turning it back on, back on the profile', (int) row("SELECT email_news n FROM users WHERE id = ?", [$pid])['n'] === 1
+        && path_of($r) === '/user/' . hash_id($pid) && body_has($r, 'Anda akan menerima berita kami melalui e-mel.'), path_of($r));
+    $page = $pb->get("$APP/user/" . hash_id($pid));
+    $r = $pb->post("$APP/user/email-news", ['_csrf' => Browser::csrf($page['body']), 'email_news' => '0']);
+    check('and off', (int) row("SELECT email_news n FROM users WHERE id = ?", [$pid])['n'] === 0 && body_has($r, 'Anda tidak akan menerima berita kami melalui e-mel lagi.'));
+    $mb = new Browser();
+    login($mb, 'mate@lxbc.test', 'correct horse battery');
+    check('signing in marks the member as seen today', row("SELECT last_seen_at d FROM users WHERE id = ?", [$mid])['d'] === date('Y-m-d'));
+    q("UPDATE users SET country = NULL, phone = '+60198765432' WHERE id = ?", [$xid]);
+    login(new Browser(), 'lapsed@lxbc.test', 'correct horse battery');
+    check('an older account learns its country at sign-in (from its phone number)', row("SELECT country c FROM users WHERE id = ?", [$xid])['c'] === 'MY');
+
+    set_setting('news_signup', 'unticked');
+    $s1 = new Browser();
+    $p1 = $s1->get("$APP/register");
+    $s2 = new Browser();
+    $p2 = $s2->follow($s2->request('GET', "$APP/register", null, ['CF-IPCountry: DE']));
+    check('the sign-up form can leave the "Email me news" box unticked', preg_match('/<input type="checkbox" name="news" value="1"\s*style/', $p1['body']) === 1);
+    echo "  (waiting 6 s: the sign-up form refuses bots that answer in under 5 s)\n";
+    sleep(6);
+    $s1->post("$APP/register", ['_csrf' => Browser::csrf($p1['body']), 'name' => 'Sam Signup', 'email' => 'sam@lxbc.test', 'phone_number_country' => 'MY',
+        'phone_number' => '012-345 6789', 'password' => 'long enough pass', 'website_url' => '']);
+    $s2->follow($s2->request('POST', "$APP/register", http_build_query(['_csrf' => Browser::csrf($p2['body']), 'name' => 'Dee Signup', 'email' => 'dee@lxbc.test',
+        'phone_number_country' => 'DE', 'phone_number' => '', 'password' => 'long enough pass', 'website_url' => '', 'news' => '1']), ['CF-IPCountry: DE']));
+    $sam = row("SELECT email_news, country FROM users WHERE email = 'sam@lxbc.test'");
+    $dee = row("SELECT email_news, country FROM users WHERE email = 'dee@lxbc.test'");
+    check('left unticked, no news; the country comes from the phone number', $sam && (int) $sam['email_news'] === 0 && $sam['country'] === 'MY', json_encode($sam));
+    check('ticked, news; with no number, the country comes from Cloudflare', $dee && (int) $dee['email_news'] === 1 && $dee['country'] === 'DE', json_encode($dee));
+    set_setting('news_signup', 'off');
+    check('or the admin can leave the box out', !body_has((new Browser())->get("$APP/register"), 'name="news"'));
+    set_setting('news_signup', 'ticked');
+    check('ticked by default', preg_match('/name="news" value="1" checked/', (new Browser())->get("$APP/register")['body']) === 1);
+    $page = $ab->get("$APP/admin/notifications");
+    $r = $ab->post("$APP/admin/notifications/settings", ['_csrf' => Browser::csrf($page['body']), 'broadcast_per_minute' => '120', 'news_signup' => 'unticked']);
+    check('Admin > Broadcast > Settings saves the rate and the box, in the activity log', body_has($r, 'Broadcast settings saved.') && setting_fresh('broadcast_per_minute') === '120'
+        && setting_fresh('news_signup') === 'unticked' && str_contains((string) (row("SELECT detail FROM admin_log WHERE action = 'settings.saved' AND target_id = 'broadcast' ORDER BY id DESC LIMIT 1")['detail'] ?? ''), 'news_signup'));
+    set_setting('broadcast_per_minute', '0');
+    set_setting('news_signup', 'ticked');
+    $page = $ab->get("$APP/admin/users/edit/$pid");
+    check('the admin sees a member\'s choice, country and last visit', $page['status'] === 200 && body_has($page, 'id="reach"') && body_has($page, 'Unsubscribed')
+        && body_has($page, 'Malaysia <span') && body_has($page, '(billing details)'), (string) $page['status']);
+
+    section('broadcasts: the API');
+    $akey = make_key($ab, $aid, 'admin', 'Broadcasts');
+    foreach (glob("$MAILDIR/*.eml") ?: [] as $f) {
+        unlink($f);
+    }
+    $r = api('POST', 'admin/notifications', $akey, ['title' => 'BC API', 'body' => 'From a script.', 'channels' => ['inbox', 'email'], 'plan_ids' => [$pro], 'countries' => ['my']]);
+    $an = (int) ($r['json']['data']['id'] ?? 0);
+    $rcpt = array_map('intval', array_column(q("SELECT user_id FROM notification_recipients WHERE notification_id = ?", [$an])->fetchAll(PDO::FETCH_ASSOC), 'user_id'));
+    check('a script sends a broadcast by email, narrowed by plan and country', $r['status'] === 201 && $r['json']['data']['channels'] === ['inbox', 'email']
+        && $rcpt === [$oid] && $r['json']['data']['members'] === 1 && $r['json']['data']['emails_queued'] === 1 && wait_mail_to('owner@lxbc.test', 15) !== null, $r['body']);
+    check('the API call is in the activity log', (bool) row("SELECT id FROM admin_log WHERE action = 'notification.sent' AND target_id = ? AND via = 'api'", [$an]));
+    $bad = fn($body) => api('POST', 'admin/notifications', $akey, ['title' => 'BC Bad', 'body' => 'x'] + $body);
+    check('a channel it doesn\'t know is refused', isset($bad(['channels' => ['fax']])['json']['error']['fields']['channels']));
+    check('so are plans, languages and countries it doesn\'t have', isset($bad(['plan_ids' => [999999]])['json']['error']['fields']['plan_ids'])
+        && isset($bad(['locales' => ['zz']])['json']['error']['fields']['locales']) && isset($bad(['countries' => ['XX']])['json']['error']['fields']['countries']));
+    check('"seen" needs a number of days', isset($bad(['seen' => 'over'])['json']['error']['fields']['days']) && isset($bad(['seen' => 'lately', 'days' => 5])['json']['error']['fields']['seen']));
+    set_setting('mail_from_address', '');
+    check('email is refused while it is not set up', isset($bad(['channels' => ['email']])['json']['error']['fields']['channels']));
+    set_setting('mail_from_address', 'hello@example.test');
+    check('nothing refused was sent', !row("SELECT id FROM notifications WHERE title = 'BC Bad'"));
+    $r = api('POST', 'admin/notifications', $akey, ['title' => 'BC Quiet ones', 'body' => 'x', 'seen' => 'over', 'days' => '30', 'audience' => 'free']);
+    $rcpt = array_map('intval', array_column(q("SELECT user_id FROM notification_recipients WHERE notification_id = ?", [(int) ($r['json']['data']['id'] ?? 0)])->fetchAll(PDO::FETCH_ASSOC), 'user_id'));
+    check('free members not seen for 30 days', $r['status'] === 201 && $same(array_values(array_intersect($rcpt, $mine)), [$qid]), $r['body'] . json_encode($rcpt));
+    $pkey = make_key($pb, $pid, 'write', 'News');
+    $r = api('GET', 'me', $pkey);
+    check('members see their choice and country through the API', $r['status'] === 200 && $r['json']['data']['email_news'] === false && $r['json']['data']['country'] === 'MY', $r['body']);
+    $r = api('PATCH', 'me', $pkey, ['email_news' => true]);
+    check('and change it', $r['status'] === 200 && $r['json']['data']['email_news'] === true && (int) row("SELECT email_news n FROM users WHERE id = ?", [$pid])['n'] === 1);
+    check('only true or false', isset(api('PATCH', 'me', $pkey, ['email_news' => 'yes'])['json']['error']['fields']['email_news']));
+
+    section('broadcasts: deleting');
+    $page = $ab->get("$APP/admin/notifications");
+    $ab->post("$APP/admin/notifications/delete/$nid", ['_csrf' => Browser::csrf($page['body'])]);
+    check('deleting a broadcast takes it out of inboxes, with its list and its queue', !row("SELECT id FROM notifications WHERE id = ?", [$nid])
+        && !row("SELECT 1 x FROM notification_recipients WHERE notification_id = ?", [$nid]) && !row("SELECT id FROM broadcast_outbox WHERE notification_id = ?", [$nid])
+        && !body_has($pb->get("$APP/notifications"), 'BC Hello'));
+
+    $bcClean();
+    foreach ($keepBc as $k => $v) {
+        if ($v === null) {
+            q("DELETE FROM settings WHERE `key` = ?", [$k]);
+        } else {
+            set_setting($k, $v);
+        }
+    }
     fresh_limits();
 }
 

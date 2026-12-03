@@ -51,7 +51,7 @@ No framework, no Composer or npm packages, no build step. A request runs the cod
 | **0** | third-party packages to update, audit or lose |
 | **0** | scripts, fonts or trackers from other servers, out of the box |
 | **~1 MB** | to download, all of it code you can read |
-| **718** | end-to-end tests, run before every release |
+| **782** | end-to-end tests, run before every release |
 
 <details>
 <summary>Every page we measured</summary>
@@ -139,6 +139,7 @@ PHP 8.4 with OPcache on a desktop processor, database on the same machine, media
 
 **Growth**
 - Affiliate program: links, recurring commissions, monthly payouts in each currency earned
+- Broadcasts to the members you pick (plan, language, country, last visit): inbox, push and email, with one-click unsubscribe
 - Announcement bar, promo pop-up, sales campaigns with a start and end
 - Meta and TikTok pixels with server-side events
 - Cookie consent, strict for visitors in the EU
@@ -234,7 +235,7 @@ views/                  plain PHP templates
 payments/               add a payment provider: one file
 database/migrations/    numbered, applied by php migrate.php
 helpers.php             auth(), setting(), url(), format_currency()…
-tests/run.php           718 end-to-end tests
+tests/run.php           782 end-to-end tests
 AGENTS.md               the house rules, for people and coding agents
 ```
 
@@ -299,7 +300,7 @@ No. Out of the box no page loads anything from another server and nothing is rep
 <details>
 <summary><b>Is it ready for real customers?</b></summary>
 
-It runs end to end, and 718 automated tests drive it like a browser before every release. It hasn't had an outside security review yet: read the code that handles money, try your payment setup in sandbox mode first, and report anything you find privately (see [SECURITY.md](SECURITY.md)).
+It runs end to end, and 782 automated tests drive it like a browser before every release. It hasn't had an outside security review yet: read the code that handles money, try your payment setup in sandbox mode first, and report anything you find privately (see [SECURITY.md](SECURITY.md)).
 </details>
 
 ## Docs

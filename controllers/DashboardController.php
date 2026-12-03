@@ -32,7 +32,7 @@ class DashboardController
             $payments = $p->fetchAll(PDO::FETCH_ASSOC);
         }
         $notices = [];
-        $inbox = setting('fcm_enabled', '0') === '1';
+        $inbox = true; // the inbox works with or without push
         if ($inbox) {
             [$where, $params] = notifications_visible_to($me);
             $n = db()->prepare("SELECT n.title, n.body, n.created_at, nr.read_at FROM notifications n

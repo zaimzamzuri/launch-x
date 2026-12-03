@@ -2,6 +2,26 @@
 
 Every release of LaunchX, newest first. After updating, always run `php migrate.php`.
 
+## 1.7.0 (2026-12-03)
+
+Run `php migrate.php` after updating: it adds broadcasts by email, the unsubscribe choice, each member's country and last visit, and the "Broadcast" email (with a Malay copy).
+
+### New
+
+- **Broadcasts by email, to the members you pick.** Admin › Notifications › **Broadcast** sends one message to members' inbox, as a push notification and by email.
+  - Send it to everyone, paying members or free members, and narrow it down by plan, language, country, or last visit (seen in the last 30 days, or away for 30 days or more: any number of days). A team seat counts as the owner's plan.
+  - The page counts as you pick: how many members it reaches, how many by email and how many have push on. **Email me a test** sends it to you first.
+  - Emails go out in the background, in each member's language, at the rate you set (60 a minute unless you change it), with up to three tries each. The list of sent broadcasts shows how many went, failed and unsubscribed. Where the host can't run background jobs, the cron job sends them.
+  - Every email has an unsubscribe link and the headers Gmail, Yahoo and Apple Mail show as an unsubscribe button (one click). Receipts and password resets still reach everyone.
+- **News by email, the member's choice.** A switch on their profile, a page to unsubscribe or subscribe again, and an "Email me news and offers" box on the sign-up form: ticked, not ticked (what the EU and UK ask for) or left out. Admin › Users shows each member's choice, country and last visit.
+- **Each member's country and last visit.** The country comes from their billing details, else their phone number or where they signed up from (Cloudflare, or ipinfo when set up); older accounts get theirs at their next sign-in. The last visit is kept once a day.
+- In the API: `channels` (`inbox`, `push`, `email`), `plan_ids`, `locales`, `countries`, `seen` and `days` on `POST /admin/notifications`, with `members`, `emails_queued` and `pushed` in the answer; `country` and `email_news` on users, and `email_news` in `PATCH /me`.
+
+### Changed
+
+- The inbox works without push notifications. It used to need them turned on, and the Broadcast page did too.
+- 782 end-to-end tests, with a new `broadcasts` group (64).
+
 ## 1.6.0 (2026-12-03)
 
 Run `php migrate.php` after updating: it adds plan limits, usage counts and the "Usage limit reached" email (with a Malay copy).

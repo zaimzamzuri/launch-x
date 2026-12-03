@@ -130,7 +130,7 @@ The key owner's. `read` scope unless marked `write`.
 ```json
 {"data": {"id": 42, "name": "Ana Silva", "email": "ana@example.com", "phone": "+351912345678", "role": "User",
           "email_verified": true, "plan_id": 2, "access_until": "2027-01-02T09:30:00+00:00", "active": true,
-          "renews": true, "payment_failed": false, "trial_used": false, "currency": "EUR", "timezone": "Europe/Lisbon", "locale": "en", "created_at": "2026-11-20T14:02:11+00:00",
+          "renews": true, "payment_failed": false, "trial_used": false, "currency": "EUR", "timezone": "Europe/Lisbon", "locale": "en", "country": "PT", "email_news": true, "created_at": "2026-11-20T14:02:11+00:00",
           "subscription": {"active": true, "plan": {"id": 2, "name": "Pro"},
                            "access_until": "2027-01-02T09:30:00+00:00", "days_left": 30, "team": null}}}
 ```
@@ -139,11 +139,11 @@ The key owner's. `read` scope unless marked `write`.
 
 #### `PATCH /api/v1/me` (write)
 
-Change `name`, `phone`, `timezone` and `locale`. A phone in international form (`+14155550123`) always works; a national one is read for the site's country. `"phone": null` removes it. `timezone` is a name from the IANA list (`"Asia/Kuala_Lumpur"`), or `null` for automatic (the member's browser sets it). `locale` is one of the languages the site offers (`"ms"`), or `null` for the site's default; any other answers `422`. Answers with the profile, as `GET /me`.
+Change `name`, `phone`, `timezone` and `locale`. A phone in international form (`+14155550123`) always works; a national one is read for the site's country. `"phone": null` removes it. `timezone` is a name from the IANA list (`"Asia/Kuala_Lumpur"`), or `null` for automatic (the member's browser sets it). `locale` is one of the languages the site offers (`"ms"`), or `null` for the site's default; any other answers `422`. `email_news` is `true` or `false`: news and offers by email (the site's broadcasts); emails about the account always come. Answers with the profile, as `GET /me`.
 
 `renews` is true while their Stripe subscription renews by itself; `payment_failed` while a renewal has failed and they're in the grace period; `trial_used` once they've started a free trial.
 
-`timezone` in a user object is the zone their dates are shown in: theirs, or the site's when they have none yet. `locale` is the language their pages and emails are in: theirs, or the site's default. Times in the API are always ISO 8601 with their offset.
+`timezone` in a user object is the zone their dates are shown in: theirs, or the site's when they have none yet. `locale` is the language their pages and emails are in: theirs, or the site's default. `country` is the one on their billing details, else where they signed up from (`null` until known). `email_news` is false once they've unsubscribed from broadcast emails. Times in the API are always ISO 8601 with their offset.
 
 #### `GET /api/v1/me/subscription`
 
@@ -297,7 +297,19 @@ Every support ticket, with its messages. Filters: `status`, `since`.
 
 #### `POST /api/v1/admin/notifications`
 
-Sends an in-app notification: `title` and `body` are required, `url` optional, and `audience` is `all` (default), `pro` (users with access), `free` (without), or `user` with a `user_id`. Answers `201`.
+Sends a broadcast, as Admin › Broadcast does: `title` (at most 255 characters; it's the email subject) and `body` are required, `url` optional (`https://…` or a path on the site, `/subscription`).
+
+- `audience`: `all` (default), `pro` (members with access, team seats included), `free` (without), or `user` with a `user_id`.
+- `channels`: a list of `inbox`, `push` and `email`. Default `["inbox"]`. `push` and `email` answer `422` while they aren't set up.
+- Narrowing it down, all optional: `plan_ids` (members on those plans, or with a seat on a team whose owner is), `locales` (`["ms"]`; the default language includes members who never picked one), `countries` (`["MY", "GB"]`: the billing country, else where they signed up from), and `seen` with `days`: `within` (seen in the last `days` days) or `over` (not seen for `days` days or more, or never).
+- Only verified accounts get it, and email only those who haven't unsubscribed. Emails go out in the background, at the rate set on the Broadcast page.
+
+```json
+{"title": "We miss you", "body": "Here's what's new since your last visit.", "url": "/dashboard",
+ "channels": ["inbox", "email"], "audience": "free", "countries": ["MY"], "seen": "over", "days": 30}
+```
+
+Answers `201` with `id`, `channels`, `members` (how many it reaches), `emails_queued` and `pushed` (devices, or `null` without push). A plan, language or country the site doesn't have answers `422` naming the field.
 
 ## Plan limits and usage
 

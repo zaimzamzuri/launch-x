@@ -103,6 +103,11 @@ class HomeController
             admin_log_prune();
             // 6. Forget monthly usage counts older than 13 months
             Limits::prune();
+            // 7. Broadcast emails still waiting: start the background sender, or send for 40
+            //    seconds here where the host can't start one
+            if (Broadcasts::queued() > 0 && !Broadcasts::kick()) {
+                Broadcasts::work(40);
+            }
             
             $status = 'success';
             $message = 'Cron tasks triggered successfully';
@@ -282,9 +287,6 @@ JS, [
 
     public function notifications()
     {
-        if (setting('fcm_enabled', '0') !== '1') {
-            redirect(url('dashboard'));
-        }
         $db = db();
         $user = auth();
         

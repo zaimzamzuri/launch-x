@@ -252,6 +252,14 @@
                 <i class="fa-solid fa-lock"></i>
             </div>
 
+            <?php $newsBox = Broadcasts::signupBox(); ?>
+            <?php if ($newsBox !== 'off'): ?>
+                <label style="display: flex; gap: 10px; align-items: flex-start; margin: 0 0 20px; font-size: 14px; line-height: 1.45; color: var(--text-2); cursor: pointer; text-align: left;">
+                    <input type="checkbox" name="news" value="1" <?= $newsBox === 'ticked' ? 'checked' : '' ?> style="margin-top: 2px; width: 17px; height: 17px; accent-color: var(--accent-fill); flex-shrink: 0;">
+                    <span><?= te('Email me news and offers. Unsubscribe any time.') ?></span>
+                </label>
+            <?php endif; ?>
+
             <?php if (turnstile_enabled()): ?>
                 <div class="cf-turnstile" data-sitekey="<?= htmlspecialchars(setting('turnstile_site_key')) ?>" data-theme="auto"
                     style="margin-bottom: 20px; display: flex; justify-content: center;"></div>

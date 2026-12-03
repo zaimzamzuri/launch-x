@@ -161,7 +161,12 @@ class AuthController
 
                     if ($created) {
                         $newId = (int) db()->lastInsertId();
-                        db()->prepare("UPDATE users SET tracking_ok = ?, locale = ? WHERE id = ?")->execute([tracking_allowed() ? 1 : 0, signup_locale(), $newId]);
+                        // News by email: the box on the form (Admin > Broadcast > Settings); where they're from
+                        $box = Broadcasts::signupBox();
+                        $news = $box === 'off' || ($_POST['news'] ?? '') === '1' ? 1 : 0;
+                        $phoneCountry = $phone !== null ? (string) ($_POST['phone_number_country'] ?? '') : null;
+                        db()->prepare("UPDATE users SET tracking_ok = ?, locale = ?, email_news = ?, email_news_at = NOW(), country = ? WHERE id = ?")
+                            ->execute([tracking_allowed() ? 1 : 0, signup_locale(), $news, signup_country($phoneCountry), $newId]);
                         Webhooks::event('user.created', (Webhooks::userById($newId) ?? []) + ['source' => 'signup']);
                         if ($skipVerify) {
                             // No verification step — sign the new user straight in.
