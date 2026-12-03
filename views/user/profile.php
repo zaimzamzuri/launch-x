@@ -799,6 +799,103 @@
         </div>
     <?php endif; ?>
 
+    <?php if ($isOwn && $passkeys): $pkList = $passkeys['list']; ?>
+        <!-- Passkeys: sign in with a face, fingerprint or the device's PIN instead of the password (PasskeyController, assets/passkeys.js) -->
+        <style>
+            .pk-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 16px; padding: 14px 0; border-top: 1px solid var(--border); }
+            .pk-main { flex: 1 1 220px; min-width: 0; }
+            .pk-name { font-weight: 700; color: var(--text); overflow-wrap: anywhere; }
+            .pk-meta { display: flex; flex-wrap: wrap; gap: 4px 14px; margin-top: 4px; font-size: 12px; color: var(--text-2); }
+            .pk-meta i { color: var(--accent-ink); }
+            .pk-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+            .pk-rename { flex-basis: 100%; display: flex; gap: 10px; flex-wrap: wrap; align-items: center; margin: 0; }
+            .pk-rename .form-input { flex: 1 1 200px; min-width: 0; margin: 0; }
+            .pk-add { padding-top: 16px; border-top: 1px solid var(--border); }
+            .pk-password { max-width: 360px; margin-bottom: 12px; }
+            .pk-note { font-size: 12px; color: var(--text-2); margin: 12px 0 0; }
+            #passkeys [hidden] { display: none !important; }
+        </style>
+        <div class="settings-card" id="passkeys" style="margin-top: 32px; position: relative; z-index: 1;">
+            <div class="sc-header">
+                <div class="sc-icon"><i class="fa-solid fa-fingerprint"></i></div>
+                <h3 class="sc-title"><?= te('Passkeys') ?></h3>
+                <span class="badge <?= $pkList ? 'badge-green' : 'badge-gray' ?>" style="margin-left: auto;"><?= $pkList ? htmlspecialchars(tn('{n} passkey', '{n} passkeys', count($pkList))) : te('None yet') ?></span>
+            </div>
+            <div class="sc-body">
+                <?php if (!empty($passkeys['message'])): ?>
+                    <div class="profile-alert profile-alert-<?= $passkeys['message'][0] === 'success' ? 'success' : 'error' ?>" role="<?= $passkeys['message'][0] === 'success' ? 'status' : 'alert' ?>" style="margin: 0 0 16px;">
+                        <i class="fa-solid <?= $passkeys['message'][0] === 'success' ? 'fa-circle-check' : 'fa-circle-exclamation' ?>" style="font-size: 18px;"></i>
+                        <div><?= htmlspecialchars($passkeys['message'][1]) ?></div>
+                    </div>
+                <?php endif; ?>
+                <p style="font-size: 13px; color: var(--text-2); margin: 0 0 14px;">
+                    <?= te("Sign in with your face, fingerprint or device PIN instead of your password. There's nothing to remember or type, and nothing a fake site can steal.") ?>
+                </p>
+
+                <?php foreach ($pkList as $pk): $pkId = (int) $pk['id']; ?>
+                    <div class="pk-row">
+                        <div class="pk-main">
+                            <div class="pk-name"><?= htmlspecialchars($pk['name']) ?></div>
+                            <div class="pk-meta">
+                                <span><i class="fa-solid <?= $pk['backed_up'] ? 'fa-cloud' : 'fa-mobile-screen' ?>" aria-hidden="true"></i> <?= $pk['backed_up'] ? te('Synced across your devices') : te('Kept on one device') ?></span>
+                                <span><?= te('Added {date}', ['date' => local_date($pk['created_at'], 'M j, Y')]) ?></span>
+                                <span><?= $pk['last_used_at'] ? te('Last used {date}', ['date' => local_date($pk['last_used_at'], 'M j, Y')]) : te('Not used yet') ?></span>
+                            </div>
+                        </div>
+                        <div class="pk-actions">
+                            <button type="button" class="btn btn-ghost" style="font-size: 13px;" data-rename="pk-rename-<?= $pkId ?>" aria-expanded="false" aria-controls="pk-rename-<?= $pkId ?>"><?= te('Rename') ?></button>
+                            <form method="POST" action="<?= url('user/passkeys/' . $pkId . '/delete') ?>" style="margin: 0;"
+                                data-confirm="<?= te('Remove the passkey "{name}"? It stops working at once, and your other signed-in devices are signed out.', ['name' => $pk['name']]) ?>" onsubmit="return confirm(this.dataset.confirm);">
+                                <?php csrf_field(); ?>
+                                <button type="submit" class="btn btn-ghost" style="font-size: 13px;"><?= te('Remove') ?></button>
+                            </form>
+                        </div>
+                        <form method="POST" id="pk-rename-<?= $pkId ?>" class="pk-rename" action="<?= url('user/passkeys/' . $pkId . '/rename') ?>" hidden>
+                            <?php csrf_field(); ?>
+                            <label class="sr-only" for="pk-name-<?= $pkId ?>"><?= te('New name for this passkey') ?></label>
+                            <input type="text" id="pk-name-<?= $pkId ?>" name="name" class="form-input" maxlength="100" required value="<?= htmlspecialchars($pk['name']) ?>">
+                            <button type="submit" class="btn btn-primary" style="font-size: 13px;"><?= te('Save') ?></button>
+                        </form>
+                    </div>
+                <?php endforeach; ?>
+
+                <?php if ($passkeys['viewingAs']): ?>
+                    <p class="pk-note" style="padding-top: 14px; border-top: 1px solid var(--border);"><?= te("You're viewing the site as this member. Only they can add a passkey.") ?></p>
+                <?php else: ?>
+                    <div class="pk-add" id="pk-add"
+                        data-options="<?= htmlspecialchars(url('user/passkeys/options')) ?>"
+                        data-add-url="<?= htmlspecialchars(url('user/passkeys')) ?>"
+                        data-csrf="<?= htmlspecialchars(csrf()) ?>"
+                        data-msgs="<?= js([
+                            'failed' => t("The passkey couldn't be added. Please try again."),
+                            'cancelled' => t("No passkey was made. Try again when you're ready."),
+                            'unsupported' => t("This browser can't make passkeys. Try an up-to-date Chrome, Safari, Edge or Firefox."),
+                            'already' => t('This device already has a passkey for your account.'),
+                        ]) ?>">
+                        <?php if ($passkeys['askPassword']): ?>
+                            <div id="pk-password-box" class="pk-password" hidden>
+                                <label class="form-label" for="pk-password"><?= te('Your password') ?></label>
+                                <input type="password" id="pk-password" class="form-input" autocomplete="current-password" aria-describedby="pk-password-hint">
+                                <div id="pk-password-hint" class="pk-note" style="margin-top: 6px;"><?= te("To add a passkey, confirm it's you first.") ?></div>
+                            </div>
+                        <?php endif; ?>
+                        <button type="button" class="btn btn-primary" style="font-size: 13px;" data-add><i class="fa-solid fa-fingerprint" aria-hidden="true"></i> <?= $pkList ? te('Add another passkey') : te('Add a passkey') ?></button>
+                    </div>
+                    <div id="pk-add-error" class="profile-alert profile-alert-error" data-class="profile-alert profile-alert-error" role="alert" hidden style="margin: 14px 0 0;">
+                        <i class="fa-solid fa-circle-exclamation" style="font-size: 18px;" aria-hidden="true"></i>
+                        <div data-text></div>
+                    </div>
+                <?php endif; ?>
+                <p class="pk-note">
+                    <?= $passkeys['twofa']
+                        ? te("A passkey counts as both steps of two-step sign-in, so it doesn't ask for a code.")
+                        : te('Your password still works too. Add a passkey on each device you use, or keep one in a password manager that syncs.') ?>
+                </p>
+            </div>
+        </div>
+        <script src="<?= htmlspecialchars(url('assets/passkeys.js')) ?>?v=<?= (int) @filemtime(ROOT_PATH . '/public/assets/passkeys.js') ?>" defer></script>
+    <?php endif; ?>
+
     <?php if ($isOwn && setting('api_enabled', '0') === '1'): ?>
         <!-- API keys: for apps of the user's own to use the API (docs/API.md) -->
         <div class="settings-card" id="api-keys" style="margin-top: 32px; position: relative; z-index: 1;">

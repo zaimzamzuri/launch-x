@@ -16,6 +16,9 @@ post('login', [AuthController::class, 'login']);
 get('login/two-step', [TwoStepController::class, 'challenge']);
 post('login/two-step', [TwoStepController::class, 'challenge']);
 post('login/two-step/cancel', [TwoStepController::class, 'cancel']);
+// Signing in with a passkey (PasskeyController; the page's script is public/assets/passkeys.js)
+post('login/passkey/options', [PasskeyController::class, 'loginOptions']);
+post('login/passkey', [PasskeyController::class, 'login']);
 get('login/{secret}', [AuthController::class, 'login']);
 post('login/{secret}', [AuthController::class, 'login']);
 
@@ -73,6 +76,13 @@ post('user/two-step/recovery-codes', [TwoStepController::class, 'recoveryCodes']
 post('user/data/download', [AccountController::class, 'export'], ['authMiddleware']);
 post('user/delete', [AccountController::class, 'delete'], ['authMiddleware']);
 post('admin/users/two-step-reset/{id}', [TwoStepController::class, 'adminReset'], ['authMiddleware', function () { roleMiddleware('Admin'); }]);
+
+// Passkeys on the profile page, and an admin's "Remove passkeys" for someone who lost their device
+post('user/passkeys/options', [PasskeyController::class, 'options'], ['authMiddleware']);
+post('user/passkeys', [PasskeyController::class, 'add'], ['authMiddleware']);
+post('user/passkeys/{id:[0-9]+}/rename', [PasskeyController::class, 'rename'], ['authMiddleware']);
+post('user/passkeys/{id:[0-9]+}/delete', [PasskeyController::class, 'delete'], ['authMiddleware']);
+post('admin/users/passkeys-reset/{id:[0-9]+}', [PasskeyController::class, 'adminReset'], ['authMiddleware', function () { roleMiddleware('Admin'); }]);
 
 // The developer API's pages (the API itself, /api/v1, is answered by ApiController before routing)
 post('user/api-keys', [DeveloperController::class, 'createKey'], ['authMiddleware']);

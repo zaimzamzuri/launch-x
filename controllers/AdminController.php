@@ -63,6 +63,7 @@ class AdminController
             // Social & SSO sign-in (views/admin/_sso_settings.php)
             $allowedKeys[] = 'sso_signup_enabled';
             $allowedKeys[] = 'twofa_admins_required';
+            $allowedKeys[] = 'passkeys_enabled';
             $allowedKeys[] = 'sso_link_by_email';
             foreach (SocialAuthService::names() as $p) {
                 $allowedKeys[] = "sso_{$p}_enabled";

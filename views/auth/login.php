@@ -220,6 +220,22 @@
         outline-offset: 2px;
     }
 
+    .pk-login { position: relative; z-index: 1; }
+    .pk-divider { display: flex; align-items: center; gap: 14px; margin: 24px 0 20px; color: var(--text-2); font-size: 13px; font-weight: 600; text-transform: uppercase; letter-spacing: .06em; }
+    .pk-divider::before, .pk-divider::after { content: ''; flex: 1; height: 1px; background: var(--border); }
+    .pk-btn {
+        display: flex; align-items: center; justify-content: center; gap: 10px;
+        width: 100%; min-height: 50px; padding: 12px 16px; border-radius: 14px;
+        border: 2px solid var(--input-border); background: var(--surface); color: var(--text);
+        font: inherit; font-size: 15px; font-weight: 600; cursor: pointer; transition: border-color .2s, background .2s;
+    }
+    .pk-btn:hover { border-color: var(--accent-ink); background: var(--surface-2); }
+    .pk-btn:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: 2px; }
+    .pk-btn:disabled { opacity: .65; cursor: progress; }
+    .pk-btn i { color: var(--accent-ink); font-size: 18px; }
+    .pk-hint { margin: 10px 0 0; text-align: center; font-size: 13px; color: var(--text-2); }
+    .auth-card [hidden] { display: none !important; }
+
     .checkbox-wrap input:checked::after {
         content: '';
         position: absolute;
@@ -263,13 +279,21 @@
             </div>
         <?php endif; ?>
 
+        <?php $passkeys = Passkeys::available(); ?>
+        <?php if ($passkeys): ?>
+            <div id="pk-login-error" class="auth-alert auth-alert-error" data-class="auth-alert auth-alert-error" role="alert" hidden>
+                <i class="fa-solid fa-circle-exclamation" style="font-size: 20px;" aria-hidden="true"></i>
+                <div data-text></div>
+            </div>
+        <?php endif; ?>
+
         <?php require __DIR__ . '/_social.php'; ?>
 
         <form method="POST" class="auth-form">
             <?php csrf_field(); ?>
 
             <div class="auth-input-wrapper">
-                <input aria-label="<?= te('Email address') ?>" name="email" type="email" class="auth-input" placeholder="<?= te('Email address') ?>" autocomplete="email"
+                <input aria-label="<?= te('Email address') ?>" name="email" type="email" class="auth-input" placeholder="<?= te('Email address') ?>" autocomplete="username webauthn"
                     value="<?= htmlspecialchars((string) ($_POST['email'] ?? '')) ?>" required>
                 <i class="fa-solid fa-envelope"></i>
             </div>
@@ -296,6 +320,19 @@
 
             <button type="submit" class="auth-btn"><?= te('Sign in to your account') ?></button>
         </form>
+
+        <?php if ($passkeys): ?>
+            <!-- Shown by assets/passkeys.js when the browser can use passkeys -->
+            <div id="pk-login" class="pk-login" hidden
+                data-options="<?= htmlspecialchars(url('login/passkey/options')) ?>"
+                data-login="<?= htmlspecialchars(url('login/passkey')) ?>"
+                data-msgs="<?= js(['failed' => t("Signing in with a passkey didn't work. Please try again, or use your password."), 'cancelled' => t('No passkey was picked. Try again, or sign in with your password.')]) ?>">
+                <div class="pk-divider"><span><?= te('or') ?></span></div>
+                <button type="button" class="pk-btn"><i class="fa-solid fa-fingerprint" aria-hidden="true"></i> <?= te('Sign in with a passkey') ?></button>
+                <p class="pk-hint"><?= te('Use your face, fingerprint or device PIN. No password needed.') ?></p>
+            </div>
+            <script src="<?= htmlspecialchars(url('assets/passkeys.js')) ?>?v=<?= (int) @filemtime(ROOT_PATH . '/public/assets/passkeys.js') ?>" defer></script>
+        <?php endif; ?>
 
         <div class="auth-footer">
             <?= te("Don't have an account?") ?>

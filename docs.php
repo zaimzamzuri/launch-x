@@ -939,7 +939,7 @@ if (file_exists($fullFavPath)) {
                 <div class="info-box">
                     <strong>Small by design:</strong> no framework, no Composer or npm packages and no build step. Just
                     PHP and MySQL, with parts you can change: subscriptions and payments, a store, affiliates, support
-                    tickets, two-step and SSO sign-in, an API with webhooks, push notifications and an installable app
+                    tickets, passkeys, two-step and SSO sign-in, an API with webhooks, push notifications and an installable app
                     (PWA).
                 </div>
             </section>
@@ -1455,7 +1455,7 @@ curl -I https://yoursite.com/config.php    # MUST be 403/404, never 200</pre>
                 <h2>Admin settings</h2>
                 <p>Most of the platform is set up on <strong>Admin &gt; System &gt; Settings</strong>. Each card
                     saves on its own. Below is what the cards do. Three cards are explained elsewhere on this page:
-                    <a href="#two-step">Two-step sign-in</a>, <a href="#users">Social and SSO sign-in</a> and the
+                    <a href="#two-step">Two-step sign-in</a> (and <a href="#passkeys">passkeys</a>), <a href="#users">Social and SSO sign-in</a> and the
                     <a href="#affiliates">Affiliate Program</a>. Two more are short: <strong>Cloudflare Turnstile</strong>
                     adds a CAPTCHA to the sign-in and sign-up pages, and <strong>Extension</strong> names and brands the
                     browser extension that members download.</p>
@@ -2402,6 +2402,31 @@ usage_set('projects', $projectCount);</pre>
                             sign-in</strong>. Turn it on for yourself first. Admins without it are sent to their profile
                         page before they can open admin pages, and their admin API keys act as write keys until they
                         turn it on.</li>
+                </ul>
+
+                <h3 id="passkeys">Passkeys</h3>
+                <p>Members can sign in with a passkey instead of a password: their face, fingerprint or the PIN of their
+                    phone or computer. They add one on their profile page, typing their password first, and the sign-in
+                    page shows a <strong>Sign in with a passkey</strong> button. Browsers that can also offer it right in
+                    the email field. A passkey only works on the site it was made for, so a fake copy of your sign-in page
+                    gets nothing, and there's no password to leak or guess. It counts as both steps of two-step
+                    sign-in.</p>
+                <ul style="margin-top: 10px; margin-bottom: 20px;">
+                    <li><strong>Where they work:</strong> browsers only offer passkeys on an https address with a domain
+                        name, and on <code>localhost</code> for testing. Set <code>APP_URL</code> in <code>config.php</code>
+                        to that address. Passkeys belong to it: if the site moves to another domain, members add new
+                        ones.</li>
+                    <li><strong>Synced or not:</strong> passkeys kept in iCloud Keychain, Google Password Manager or a
+                        password manager follow the member to their other devices. The profile says which ones stay on one
+                        device, and when each was last used.</li>
+                    <li><strong>A heads-up by email:</strong> each new passkey sends the member the "passkey_added" email
+                        (change its words in <strong>Admin &gt; Emails</strong>), in case it wasn't them. Removing one
+                        signs out their other devices.</li>
+                    <li><strong>Lost device:</strong> open the user in <strong>Admin &gt; People &gt; Users &gt;
+                            Edit</strong> and choose <strong>Remove passkeys</strong>. It signs them out everywhere; they
+                        sign in with their password, or reset it, and add new ones.</li>
+                    <li><strong>Turn them off:</strong> <strong>Admin &gt; System &gt; Settings &gt; Two-step sign-in and
+                            passkeys</strong>. They're on unless you turn them off.</li>
                 </ul>
 
                 <h3>Export users (CSV)</h3>

@@ -88,6 +88,7 @@ require '../controllers/InvoiceController.php';
 require '../controllers/TeamController.php';
 require '../controllers/LimitController.php';
 require '../controllers/BroadcastController.php';
+require '../controllers/PasskeyController.php';
 
 require '../services/BayarcashService.php';
 require '../services/StripeService.php';
@@ -101,6 +102,7 @@ require '../services/Invoices.php';
 require '../services/InvoicePdf.php';
 require '../services/Teams.php';
 require '../services/Limits.php';
+require '../services/Passkeys.php';
 require '../services/Broadcasts.php';
 
 // Safe defaults for every page: other sites can't show it in a frame (clickjacking), the browser

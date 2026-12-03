@@ -334,6 +334,35 @@
         </div>
     </div>
 
+    <?php $pks = Passkeys::forUser((int) $user['id']); ?>
+    <div class="card" id="passkeys" style="margin-bottom: 40px;">
+        <div class="card-header">
+            <h3 class="card-title">Passkeys</h3>
+        </div>
+        <div class="card-body" style="display: flex; justify-content: space-between; align-items: center; gap: 16px; flex-wrap: wrap;">
+            <?php if ($pks): ?>
+                <?php $pkUsed = array_filter(array_column($pks, 'last_used_at')); ?>
+                <div style="font-size: 13px; color: var(--text-2); flex: 1 1 280px;">
+                    <span class="badge badge-green" style="margin-right: 6px;"><?= count($pks) ?></span>
+                    <?= htmlspecialchars(implode(', ', array_column($pks, 'name'))) ?>.
+                    <?= $pkUsed ? 'Last used ' . local_date(max($pkUsed), 'M j, Y') . '.' : 'Not used yet.' ?>
+                    If they lost the device, remove them: it signs them out everywhere, and they sign in another way (their
+                    password, or a reset link by email) until they add new ones.
+                </div>
+                <form method="POST" action="<?= url('admin/users/passkeys-reset/' . (int) $user['id']) ?>" style="margin: 0;"
+                    onsubmit="return confirm('Remove every passkey of this user and sign them out everywhere? Make sure it is really them asking.');">
+                    <?php csrf_field(); ?>
+                    <button type="submit" class="btn btn-ghost">Remove passkeys</button>
+                </form>
+            <?php else: ?>
+                <div style="font-size: 13px; color: var(--text-2);">
+                    <span class="badge badge-gray" style="margin-right: 6px;">None</span>
+                    Only they can add one, from their profile page.
+                </div>
+            <?php endif; ?>
+        </div>
+    </div>
+
     <?php
     $cc = strtoupper((string) ($user['billing_country'] ?? '')) ?: (string) ($user['country'] ?? '');
     $ccName = $cc !== '' ? (countries()[$cc][0] ?? $cc) : null;

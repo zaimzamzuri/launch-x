@@ -35,7 +35,7 @@ Every SaaS needs the same list before it can take its first payment. LaunchX tic
 |:---|:---|
 | ✅ Sign-up, sign-in, password reset | ✅ Admin panel and statistics |
 | ✅ Google, GitHub, Microsoft, Apple, Facebook and your own SSO | ✅ Affiliate program |
-| ✅ Two-step sign-in | ✅ Support tickets and notices |
+| ✅ Passkeys and two-step sign-in | ✅ Support tickets and notices |
 | ✅ Plans, limits, team seats, payments and invoices | ✅ REST API and signed webhooks |
 | ✅ A store with guest checkout | ✅ Pages and emails in each member's language |
 | ✅ An installable app with free push | ⬜ **Your product.** That part's yours. |
@@ -51,7 +51,7 @@ No framework, no Composer or npm packages, no build step. A request runs the cod
 | **0** | third-party packages to update, audit or lose |
 | **0** | scripts, fonts or trackers from other servers, out of the box |
 | **~1 MB** | to download, all of it code you can read |
-| **782** | end-to-end tests, run before every release |
+| **853** | end-to-end tests, run before every release |
 
 <details>
 <summary>Every page we measured</summary>
@@ -92,8 +92,9 @@ PHP 8.4 with OPcache on a desktop processor, database on the same machine, media
 **Sign-in and security**
 - Google, GitHub, Microsoft, Apple and Facebook: only the ones you turn on show
 - Your customers' own SSO through any OpenID Connect provider
+- Passkeys: sign in with a face, fingerprint or device PIN, with nothing to type or phish
 - Two-step sign-in with recovery codes; require it for admins if you like
-- Every session ends when a password or two-step setting changes
+- Other sessions end when a password or two-step setting changes, or a passkey is removed
 
 </td>
 </tr>
@@ -235,7 +236,7 @@ views/                  plain PHP templates
 payments/               add a payment provider: one file
 database/migrations/    numbered, applied by php migrate.php
 helpers.php             auth(), setting(), url(), format_currency()…
-tests/run.php           782 end-to-end tests
+tests/run.php           853 end-to-end tests
 AGENTS.md               the house rules, for people and coding agents
 ```
 
@@ -300,7 +301,7 @@ No. Out of the box no page loads anything from another server and nothing is rep
 <details>
 <summary><b>Is it ready for real customers?</b></summary>
 
-It runs end to end, and 782 automated tests drive it like a browser before every release. It hasn't had an outside security review yet: read the code that handles money, try your payment setup in sandbox mode first, and report anything you find privately (see [SECURITY.md](SECURITY.md)).
+It runs end to end, and 853 automated tests drive it like a browser before every release. It hasn't had an outside security review yet: read the code that handles money, try your payment setup in sandbox mode first, and report anything you find privately (see [SECURITY.md](SECURITY.md)).
 </details>
 
 ## Docs

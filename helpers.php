@@ -2,7 +2,7 @@
 
 // The LaunchX release this copy is: raise it with each release (CHANGELOG.md)
 if (!defined('LAUNCHX_VERSION')) {
-    define('LAUNCHX_VERSION', '1.7.0');
+    define('LAUNCHX_VERSION', '1.8.0');
 }
 
 function logSystemError($level, $message, $file = null, $line = null, $trace = null)
@@ -822,20 +822,22 @@ function session_user(array $u): array
     return $u;
 }
 
-// What a signed-in session was opened with: the password and whether two-step sign-in is on.
-// When either changes on another device, sessions opened before the change end (auth_sync).
+// What a signed-in session was opened with: the password, whether two-step sign-in is on, and when
+// a passkey was last removed. When one changes on another device, sessions opened before the
+// change end (auth_sync). Accounts that never removed a passkey keep the stamp they had before 1.8.0.
 function auth_stamp(array $u): string
 {
-    return hash('sha256', (string) ($u['password'] ?? '') . '|' . (string) ($u['totp_enabled_at'] ?? ''));
+    return hash('sha256', (string) ($u['password'] ?? '') . '|' . (string) ($u['totp_enabled_at'] ?? '')
+        . (empty($u['passkeys_reset_at']) ? '' : '|' . $u['passkeys_reset_at']));
 }
 
-// After this session changed its own password or two-step sign-in, it stays signed in.
+// After this session changed its own password, two-step sign-in or passkeys, it stays signed in.
 function auth_restamp(): void
 {
     if (empty($_SESSION['user']['id'])) {
         return;
     }
-    $s = db()->prepare("SELECT password, totp_enabled_at FROM users WHERE id = ?");
+    $s = db()->prepare("SELECT * FROM users WHERE id = ?");
     $s->execute([$_SESSION['user']['id']]);
     if ($row = $s->fetch(PDO::FETCH_ASSOC)) {
         $_SESSION['auth_stamp'] = auth_stamp($row);
@@ -1171,6 +1173,7 @@ function admin_log_label($action)
         'user.access_given' => 'gave access to',
         'user.access_removed' => 'took away the plan and access of',
         'user.two_step_reset' => 'turned off two-step sign-in for',
+        'user.passkeys_removed' => 'removed the passkeys of',
         'users.exported' => 'downloaded the list of users',
         'payments.exported' => 'downloaded the list of payments',
         'orders.exported' => 'downloaded the list of store orders',
@@ -1839,6 +1842,15 @@ function user_data_export(int $id): array
         'connected_sign_ins' => array_map(fn($r) => ['provider' => $r['provider'], 'email' => $r['email'], 'name' => $r['name'],
             'connected' => $time($r['created_at']), 'last_used' => $time($r['last_used_at'])],
             $all("SELECT provider, email, name, created_at, last_used_at FROM user_identities WHERE user_id = ? ORDER BY id")),
+        // The passkeys' names and dates; their keys are public and of no use to anyone, so they're left out
+        'passkeys' => (function () use ($id, $time) {
+            try {
+                return array_map(fn($r) => ['name' => $r['name'], 'synced' => (bool) $r['backed_up'], 'added' => $time($r['created_at']),
+                    'last_used' => $time($r['last_used_at'])], Passkeys::forUser($id));
+            } catch (Throwable $e) {
+                return [];
+            }
+        })(),
         'payments' => array_map(fn($r) => ['order_number' => $r['order_number'], 'plan' => $r['plan_name'], 'amount' => (float) $r['amount'],
             'currency' => $r['currency_code'], 'days' => (int) $r['duration_days'], 'status' => $r['status'], 'paid_with' => $r['gateway'],
             'date' => $time($r['created_at']), 'access_until' => $time($r['expires_at'])],

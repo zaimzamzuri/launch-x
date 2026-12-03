@@ -2577,9 +2577,9 @@ if (!function_exists('preview_url')) {
         <div class="card">
             <div class="card-header" data-acc>
                 <div>
-                    <div class="card-title">Two-step sign-in</div>
+                    <div class="card-title">Two-step sign-in and passkeys</div>
                     <div class="card-sub" style="font-size: 11px; margin-top: 2px;">A code from an authenticator app after
-                        the password. Anyone can turn it on from their profile page.</div>
+                        the password, or a passkey instead of it. Members set both up on their profile page.</div>
                 </div>
                 <i class="fas fa-chevron-down chevron-icon" style="line-height: 1;"></i>
             </div>
@@ -2600,6 +2600,26 @@ if (!function_exists('preview_url')) {
                 <?php if (setting('twofa_admins_required', '0') !== '1' && !twofa_enabled(auth())): ?>
                     <div style="font-size: 12px; color: var(--text-2); margin-top: 14px;">Turn it on for yourself first, on
                         <a href="<?= url('user/' . hash_id(auth()['id'])) ?>#two-step" style="color: var(--accent-ink); font-weight: 600;">your profile page</a>.</div>
+                <?php endif; ?>
+                <div style="display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-top: 20px; padding-top: 20px; border-top: 1px solid var(--border);">
+                    <div>
+                        <div style="font-weight: 700; font-size: 13px; color: var(--text);">Passkeys</div>
+                        <div style="font-size: 11px; color: var(--text-3);">Members add one on their profile page, then sign in with
+                            their face, fingerprint or device PIN: no password to type, and nothing a fake site can catch. A passkey
+                            counts as both steps, so it doesn't ask for a code.</div>
+                    </div>
+                    <label class="switch">
+                        <input type="hidden" name="passkeys_enabled" value="0">
+                        <input type="checkbox" name="passkeys_enabled" value="1" aria-label="Let members sign in with passkeys" <?= Passkeys::enabled() ? 'checked' : '' ?>>
+                        <span class="slider"></span>
+                    </label>
+                </div>
+                <?php if (!Passkeys::siteCanUse()): ?>
+                    <div style="font-size: 12px; color: var(--text-2); margin-top: 14px;">
+                        <i class="fa-solid fa-circle-info" aria-hidden="true" style="color: var(--accent-ink);"></i>
+                        Browsers only offer passkeys on an https address with a domain name (or on localhost), so they stay
+                        hidden at <strong style="color: var(--text);"><?= htmlspecialchars(BASE_URL) ?></strong> until the site
+                        has one. Then set APP_URL in config.php to it.</div>
                 <?php endif; ?>
                 <div
                     style="margin-top: 24px; padding-top: 20px; border-top: 1px solid var(--border); text-align: right;">

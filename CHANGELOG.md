@@ -2,6 +2,28 @@
 
 Every release of LaunchX, newest first. After updating, always run `php migrate.php`.
 
+## 1.8.0 (2026-12-03)
+
+Run `php migrate.php` after updating: it adds passkeys and the "Passkey added" email (with a Malay copy).
+
+### New
+
+- **Passkeys: sign in with a face, fingerprint or device PIN.** No password to type, leak or guess, and nothing a fake copy of the sign-in page can catch: a passkey only works on the site it was made for.
+  - Members add one on their profile page (the **Passkeys** card) after typing their password, then sign in with **Sign in with a passkey**. Browsers that can also offer them in the email field's autofill.
+  - Passkeys in iCloud Keychain, Google Password Manager or a password manager follow the member to their other devices. The card says which are synced and which stay on one device, and when each was added and last used. Members can rename and remove them.
+  - A passkey counts as both steps of two-step sign-in, so it doesn't ask for a code.
+  - Each new passkey sends the member an email, in case it wasn't them. Removing one signs out their other devices.
+  - For a member who lost their device, Admin › Users › Edit has **Remove passkeys**: it signs them out everywhere and goes in the activity log.
+  - Admin › Settings › **Two-step sign-in and passkeys** can turn them off. They're on by default, and show where browsers allow them: on https with a domain name (set `APP_URL` in `config.php`), or on localhost.
+  - WebAuthn in plain PHP with openssl, no library. Every answer is checked: a one-time challenge, the site's address and name, that the device checked it's the member, the signature (ES256 or RS256), and the counter of keys that keep one.
+- The data download lists the member's passkeys (names and dates, never keys).
+
+### Changed
+
+- Removing a passkey also ends sessions on other devices. Sessions open before the update stay signed in.
+- The email field on the sign-in page tells the browser it can offer passkeys there (`autocomplete="username webauthn"`).
+- 853 end-to-end tests, with a new `passkeys` group (71).
+
 ## 1.7.0 (2026-12-03)
 
 Run `php migrate.php` after updating: it adds broadcasts by email, the unsubscribe choice, each member's country and last visit, and the "Broadcast" email (with a Malay copy).

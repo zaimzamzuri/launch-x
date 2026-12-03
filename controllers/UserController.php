@@ -69,6 +69,19 @@ class UserController
             unset($_SESSION['twofa_codes'], $_SESSION['twofa_msg']);
         }
 
+        // Passkeys: the member's list, and whether adding one asks for their password first
+        $passkeys = null;
+        if ($isOwn && Passkeys::available()) {
+            $passkeys = [
+                'list' => Passkeys::forUser((int) $user['id']),
+                'askPassword' => $hasPassword && !password_recently_confirmed(),
+                'twofa' => twofa_enabled($user),
+                'viewingAs' => !empty($_SESSION['original_admin_id']),
+                'message' => $_SESSION['passkey_msg'] ?? null,
+            ];
+            unset($_SESSION['passkey_msg']);
+        }
+
         // "Your data": download it, or delete the account
         $dataCard = null;
         if ($isOwn) {
@@ -81,7 +94,7 @@ class UserController
             unset($_SESSION['data_msg']);
         }
 
-        view('user/profile', compact('hash', 'user', 'affiliateName', 'isOwn', 'hasPassword', 'identities', 'socialProviders', 'apiKeys', 'newApiKey', 'twofa', 'dataCard'));
+        view('user/profile', compact('hash', 'user', 'affiliateName', 'isOwn', 'hasPassword', 'identities', 'socialProviders', 'apiKeys', 'newApiKey', 'twofa', 'passkeys', 'dataCard'));
     }
 
     public function update($hash)

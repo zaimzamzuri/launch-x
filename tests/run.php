@@ -5,7 +5,7 @@
 //
 //   php tests/run.php [app-url] [group ...]      e.g.  php tests/run.php http://127.0.0.1:8091 sso
 //
-// Groups: auth, sso, payments, mail, admin, api, billing, invoices, affiliates, teams, i18n, limits, broadcasts (default: all). Only run this against a TEST database: it deletes users
+// Groups: auth, sso, payments, mail, admin, api, billing, invoices, affiliates, teams, i18n, limits, broadcasts, passkeys (default: all). Only run this against a TEST database: it deletes users
 // whose email ends in @example.test and rewrites the sign-in settings.
 
 if (PHP_SAPI !== 'cli') {
@@ -13,7 +13,7 @@ if (PHP_SAPI !== 'cli') {
 }
 
 $APP = rtrim($argv[1] ?? 'http://127.0.0.1:8091', '/');
-$GROUPS = array_slice($argv, 2) ?: ['auth', 'sso', 'payments', 'mail', 'admin', 'api', 'billing', 'invoices', 'affiliates', 'teams', 'i18n', 'limits', 'broadcasts'];
+$GROUPS = array_slice($argv, 2) ?: ['auth', 'sso', 'payments', 'mail', 'admin', 'api', 'billing', 'invoices', 'affiliates', 'teams', 'i18n', 'limits', 'broadcasts', 'passkeys'];
 
 require __DIR__ . '/../config.php';
 require __DIR__ . '/../database.php';
@@ -3988,6 +3988,398 @@ if (in_array('broadcasts', $GROUPS, true)) {
 
     $bcClean();
     foreach ($keepBc as $k => $v) {
+        if ($v === null) {
+            q("DELETE FROM settings WHERE `key` = ?", [$k]);
+        } else {
+            set_setting($k, $v);
+        }
+    }
+    fresh_limits();
+}
+
+// ---- Passkeys --------------------------------------------------------------------------------
+
+// A small CBOR writer (['@t' => ...] is a text string, ['@m' => [[key, value], ...]] a map) and a
+// software passkey that stands in for a phone, a computer or a password manager.
+function cb($v): string
+{
+    $head = function (int $major, int $n): string {
+        if ($n < 24) {
+            return chr($major << 5 | $n);
+        }
+        if ($n < 256) {
+            return chr($major << 5 | 24) . chr($n);
+        }
+        return $n < 65536 ? chr($major << 5 | 25) . pack('n', $n) : chr($major << 5 | 26) . pack('N', $n);
+    };
+    if (is_array($v) && array_key_exists('@t', $v)) {
+        return $head(3, strlen($v['@t'])) . $v['@t'];
+    }
+    if (is_array($v) && array_key_exists('@m', $v)) {
+        $o = $head(5, count($v['@m']));
+        foreach ($v['@m'] as [$k, $x]) {
+            $o .= cb($k) . cb($x);
+        }
+        return $o;
+    }
+    if (is_int($v)) {
+        return $v >= 0 ? $head(0, $v) : $head(1, -1 - $v);
+    }
+    if (is_string($v)) {
+        return $head(2, strlen($v)) . $v;
+    }
+    $o = $head(4, count($v));
+    foreach ($v as $x) {
+        $o .= cb($x);
+    }
+    return $o;
+}
+
+function pk_b64u($s)
+{
+    return rtrim(strtr(base64_encode($s), '+/', '-_'), '=');
+}
+
+class SoftPasskey
+{
+    public $key;
+    public $id;
+    public $alg;
+    public $count = 0;
+    public $origin;
+
+    public function __construct(string $origin, int $alg = -7)
+    {
+        $this->origin = $origin;
+        $this->alg = $alg;
+        $this->key = $alg === -7
+            ? openssl_pkey_new(['private_key_type' => OPENSSL_KEYTYPE_EC, 'curve_name' => 'prime256v1'])
+            : openssl_pkey_new(['private_key_type' => OPENSSL_KEYTYPE_RSA, 'private_key_bits' => 2048]);
+        $this->id = random_bytes(32);
+    }
+
+    public function cose(): string
+    {
+        $d = openssl_pkey_get_details($this->key);
+        if ($this->alg === -7) {
+            $p = fn($v) => str_pad($v, 32, "\0", STR_PAD_LEFT);
+            return cb(['@m' => [[1, 2], [3, -7], [-1, 1], [-2, $p($d['ec']['x'])], [-3, $p($d['ec']['y'])]]]);
+        }
+        return cb(['@m' => [[1, 3], [3, -257], [-1, $d['rsa']['n']], [-2, $d['rsa']['e']]]]);
+    }
+
+    // Flags: 0x01 someone was there, 0x04 they proved it's them, 0x08 it can sync, 0x10 it synced,
+    // 0x40 a new key follows
+    public function authData(int $flags, bool $withKey, array $o): string
+    {
+        $a = hash('sha256', $o['rpId'] ?? 'localhost', true) . chr($flags) . pack('N', $this->count);
+        if ($withKey) {
+            $a .= str_repeat("\0", 16) . pack('n', strlen($this->id)) . $this->id . ($o['cose'] ?? $this->cose());
+        }
+        return $a;
+    }
+
+    public function clientData(string $type, string $challenge, array $o): string
+    {
+        return json_encode(['type' => $o['type'] ?? $type, 'challenge' => $o['challenge'] ?? $challenge,
+            'origin' => $o['origin'] ?? $this->origin, 'crossOrigin' => $o['crossOrigin'] ?? false]);
+    }
+
+    // What navigator.credentials.create() gives the page
+    public function create(array $options, array $o = []): array
+    {
+        $cdj = $this->clientData('webauthn.create', (string) ($options['challenge'] ?? ''), $o);
+        $ad = $this->authData($o['flags'] ?? 0x5d, true, $o);
+        $att = cb(['@m' => [[['@t' => 'fmt'], ['@t' => 'none']], [['@t' => 'attStmt'], ['@m' => []]], [['@t' => 'authData'], $ad]]]);
+        return ['id' => pk_b64u($this->id), 'clientDataJSON' => pk_b64u($cdj), 'attestationObject' => pk_b64u($att), 'transports' => ['internal', 'hybrid']];
+    }
+
+    // What navigator.credentials.get() gives the page
+    public function get(array $options, string $handle, array $o = []): array
+    {
+        $cdj = $this->clientData('webauthn.get', (string) ($options['challenge'] ?? ''), $o);
+        $ad = $this->authData($o['flags'] ?? 0x1d, false, $o);
+        openssl_sign($ad . hash('sha256', $o['signCdj'] ?? $cdj, true), $sig, $o['signWith'] ?? $this->key, OPENSSL_ALGO_SHA256);
+        return ['id' => pk_b64u($this->id), 'clientDataJSON' => pk_b64u($cdj), 'authenticatorData' => pk_b64u($ad),
+            'signature' => pk_b64u($sig), 'userHandle' => $o['userHandle'] ?? $handle];
+    }
+}
+
+// A JSON POST, as passkeys.js sends one
+function pk_post(Browser $b, string $url, array $body, array $headers = [])
+{
+    $r = $b->request('POST', $url, json_encode($body), array_merge(['Content-Type: application/json', 'Accept: application/json'], $headers));
+    $r['json'] = json_decode($r['body'], true) ?: [];
+    return $r;
+}
+
+function pk_login_pw(Browser $b, string $base, string $email, bool $remember = false)
+{
+    $page = $b->get("$base/login");
+    $f = ['_csrf' => Browser::csrf($page['body']), 'email' => $email, 'password' => 'correct horse battery'];
+    if ($remember) {
+        $f['remember'] = '1';
+    }
+    return $b->post("$base/login", $f);
+}
+
+if (in_array('passkeys', $GROUPS, true)) {
+    section('passkeys: where the button shows');
+    fresh_limits();
+    $keepPk = ['passkeys_enabled' => setting_fresh('passkeys_enabled'), 'twofa_admins_required' => setting_fresh('twofa_admins_required')];
+    set_setting('passkeys_enabled', '1');
+    set_setting('twofa_admins_required', '0');
+    // Browsers only offer passkeys on a name (localhost here), never on an IP address
+    $L = preg_replace('#//127\.0\.0\.1(?=[:/]|$)#', '//localhost', $APP);
+    $lp = parse_url($L);
+    $origin = $lp['scheme'] . '://' . $lp['host'] . (isset($lp['port']) ? ':' . $lp['port'] : '');
+    $UA = 'User-Agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
+    q("DELETE FROM users WHERE email LIKE 'pk-%@example.test'");
+    $pkUser = make_user('pk-owner@example.test', ['name' => 'Pia Passkey']);
+    $pkHash = hash_id($pkUser);
+
+    $r = (new Browser())->get("$L/login");
+    check('the sign-in page offers a passkey on localhost', body_has($r, 'id="pk-login"') && body_has($r, 'autocomplete="username webauthn"') && body_has($r, 'assets/passkeys.js'));
+    if (filter_var(parse_url($APP, PHP_URL_HOST), FILTER_VALIDATE_IP)) {
+        check('...but not on an IP address, where browsers refuse them', !body_has((new Browser())->get("$APP/login"), 'id="pk-login"'));
+    }
+    check('accounts that never removed a passkey keep the sign-in stamp they had before 1.8.0',
+        auth_stamp(['password' => 'h', 'totp_enabled_at' => null, 'passkeys_reset_at' => null]) === hash('sha256', 'h|')
+        && auth_stamp(['password' => 'h', 'totp_enabled_at' => null, 'passkeys_reset_at' => '2026-01-01 00:00:00']) !== hash('sha256', 'h|'));
+
+    section('passkeys: adding one');
+    $pb = new Browser();
+    pk_login_pw($pb, $L, 'pk-owner@example.test');
+    $prof = $pb->get("$L/user/$pkHash");
+    $tok = Browser::csrf($prof['body']);
+    check('the profile has a Passkeys card, with a password box for adding one', body_has($prof, 'id="passkeys"') && body_has($prof, 'id="pk-add"') && body_has($prof, 'id="pk-password-box"') && body_has($prof, 'Add a passkey'));
+    $r = pk_post($pb, "$L/user/passkeys/options", ['_csrf' => $tok]);
+    check('adding one asks for the password first', ($r['json']['ok'] ?? null) === false && !empty($r['json']['password']) && empty($r['json']['options']), $r['body']);
+    $r = pk_post($pb, "$L/user/passkeys/options", ['_csrf' => $tok, 'password' => 'wrong one']);
+    check('...and refuses a wrong one', ($r['json']['ok'] ?? null) === false && str_contains($r['json']['error'] ?? '', "isn't right"), $r['body']);
+    $r = pk_post($pb, "$L/user/passkeys/options", ['_csrf' => $tok, 'password' => 'correct horse battery']);
+    $opt = $r['json']['options'] ?? [];
+    $handle = (string) (row("SELECT passkey_handle FROM users WHERE id = ?", [$pkUser])['passkey_handle'] ?? '');
+    check('with it: options for this site, asking for face, finger or PIN, ES256 or RS256, no attestation', ($r['json']['ok'] ?? false) === true
+        && ($opt['rp']['id'] ?? '') === 'localhost' && ($opt['authenticatorSelection']['userVerification'] ?? '') === 'required'
+        && ($opt['authenticatorSelection']['residentKey'] ?? '') === 'required' && ($opt['attestation'] ?? '') === 'none'
+        && array_column($opt['pubKeyCredParams'] ?? [], 'alg') === [-7, -257]
+        && strlen((string) base64_decode(strtr((string) ($opt['challenge'] ?? ''), '-_', '+/'))) === 32, $r['body']);
+    check('the passkey knows the member by a random id, not their account number or email', strlen($handle) === 43 && ($opt['user']['id'] ?? '') === $handle
+        && ($opt['user']['name'] ?? '') === 'pk-owner@example.test' && ($opt['user']['displayName'] ?? '') === 'Pia Passkey');
+
+    $newOpts = fn() => pk_post($pb, "$L/user/passkeys/options", ['_csrf' => $tok])['json']['options'] ?? ['challenge' => ''];
+    $add = fn(array $cred) => pk_post($pb, "$L/user/passkeys", ['_csrf' => $tok, 'credential' => $cred], [$UA]);
+    $k1 = new SoftPasskey($origin);
+    $refuse = function (string $what, array $o, string $expect) use ($k1, $newOpts, $add, $pkUser) {
+        $r = $add($k1->create($newOpts(), $o));
+        check("refused: $what", ($r['json']['ok'] ?? null) === false && str_contains($r['json']['error'] ?? '', $expect)
+            && !row("SELECT id FROM passkeys WHERE user_id = ?", [$pkUser]), $r['body']);
+    };
+    $refuse('made on another address (origin)', ['origin' => 'http://evil.test:8091'], 'another site');
+    $refuse('made in a frame on another site', ['crossOrigin' => true], 'another site');
+    $refuse('made for another site name (RP ID)', ['rpId' => 'evil.test'], 'another site');
+    $refuse('an answer to another challenge', ['challenge' => pk_b64u(random_bytes(32))], 'took too long');
+    $refuse('a sign-in answer instead of a new passkey', ['type' => 'webauthn.get'], 'took too long');
+    $refuse("made without the device checking it's them", ['flags' => 0x41], 'check it');
+    $refuse('a kind of key it does not take (EdDSA)', ['cose' => cb(['@m' => [[1, 1], [3, -8], [-1, 6], [-2, random_bytes(32)]]])], "isn't supported");
+    $r = $add($k1->create(['challenge' => pk_b64u(random_bytes(32))]));
+    check('refused: an answer without asking first', ($r['json']['ok'] ?? null) === false && str_contains($r['json']['error'] ?? '', 'took too long'));
+    $r = $add(['id' => 'x', 'clientDataJSON' => '%%%', 'attestationObject' => '']);
+    check('refused: an answer that is not base64url', ($r['json']['ok'] ?? null) === false);
+
+    foreach (glob("$MAILDIR/*.eml") ?: [] as $f) {
+        if (stripos((string) file_get_contents($f), 'X-Envelope-To: <pk-owner@example.test>') !== false) {
+            @unlink($f);
+        }
+    }
+    $c1 = $k1->create($newOpts());
+    $r = $add($c1);
+    $pk1 = row("SELECT * FROM passkeys WHERE user_id = ?", [$pkUser]);
+    check('a good one is added, and the page goes back to the card', ($r['json']['ok'] ?? false) === true
+        && str_ends_with((string) ($r['json']['redirect'] ?? ''), "/user/$pkHash#passkeys") && $pk1, $r['body']);
+    check('it keeps the public key (ES256), the id as a hash to look up, and that it syncs', $pk1 && (int) $pk1['alg'] === -7
+        && $pk1['credential_hash'] === hash('sha256', $k1->id) && str_contains($pk1['public_key'], 'BEGIN PUBLIC KEY')
+        && (int) $pk1['backed_up'] === 1 && (int) $pk1['backup_eligible'] === 1 && $pk1['transports'] === 'internal,hybrid');
+    check('named after the browser and system it was made on', $pk1 && $pk1['name'] === 'Chrome on Windows', (string) ($pk1['name'] ?? ''));
+    $r = $add($c1);
+    check('the same answer twice is refused (a challenge works once)', ($r['json']['ok'] ?? null) === false
+        && (int) row("SELECT COUNT(*) n FROM passkeys WHERE user_id = ?", [$pkUser])['n'] === 1);
+    $msg = wait_mail_to('pk-owner@example.test');
+    check('the member gets an email that a passkey was added, with a link to review it', $msg
+        && str_contains(mb_decode_mimeheader((string) mail_header($msg, 'Subject')), 'A passkey was added')
+        && str_contains(mail_body($msg), 'Chrome on Windows') && str_contains(mail_body($msg), "/user/$pkHash#passkeys"));
+    $prof = $pb->get("$L/user/$pkHash");
+    check('the card lists it as synced, with a message', body_has($prof, 'Chrome on Windows') && body_has($prof, 'Synced across your devices')
+        && body_has($prof, 'Passkey added.') && body_has($prof, 'Add another passkey') && body_has($prof, '1 passkey'));
+    check('within 15 minutes of typing it, the password box is gone', !body_has($prof, 'id="pk-password-box"'));
+    $o2 = $newOpts();
+    check('the browser is told not to make a second one where one is (excludeCredentials)', in_array(pk_b64u($k1->id), array_column($o2['excludeCredentials'] ?? [], 'id'), true));
+    $r = $add($k1->create($o2));
+    check('adding the same passkey again is refused', str_contains($r['json']['error'] ?? '', 'already on your account'), $r['body']);
+    $k2 = new SoftPasskey($origin, -257);
+    $k2->count = 5;
+    $r = $add($k2->create($newOpts(), ['flags' => 0x45]));
+    $pk2 = row("SELECT * FROM passkeys WHERE credential_hash = ?", [hash('sha256', $k2->id)]);
+    check('an RS256 key that counts its uses (like a security key) is added, kept on one device', $pk2 && (int) $pk2['alg'] === -257
+        && (int) $pk2['sign_count'] === 5 && (int) $pk2['backed_up'] === 0, $r['body']);
+    check('the card says which one is on one device', body_has($pb->get("$L/user/$pkHash"), 'Kept on one device'));
+
+    $other = make_user('pk-other@example.test', ['name' => 'Otto Other']);
+    $obr = new Browser();
+    pk_login_pw($obr, $L, 'pk-other@example.test');
+    $otok = Browser::csrf($obr->get("$L/user/" . hash_id($other))['body']);
+    $oo = pk_post($obr, "$L/user/passkeys/options", ['_csrf' => $otok, 'password' => 'correct horse battery'])['json']['options'] ?? [];
+    $r = pk_post($obr, "$L/user/passkeys", ['_csrf' => $otok, 'credential' => $k1->create($oo)]);
+    check("another account can't take a passkey that's already someone's", str_contains($r['json']['error'] ?? '', "can't be added")
+        && (int) row("SELECT user_id FROM passkeys WHERE id = ?", [$pk1['id']])['user_id'] === $pkUser, $r['body']);
+    check('each member gets their own random id', ($oo['user']['id'] ?? '') !== '' && $oo['user']['id'] !== $handle);
+
+    section('passkeys: signing in');
+    $signIn = function (Browser $b, SoftPasskey $k, array $o = [], bool $remember = false) use ($L, $handle) {
+        $t = Browser::csrf($b->get("$L/login")['body']);
+        $opts = pk_post($b, "$L/login/passkey/options", ['_csrf' => $t])['json']['options'] ?? ['challenge' => ''];
+        $cred = $k->get($opts, $handle, $o);
+        $r = pk_post($b, "$L/login/passkey", ['_csrf' => $t, 'credential' => $cred, 'remember' => $remember ? 1 : 0]);
+        $r['cred'] = $cred;
+        return $r;
+    };
+    $bad = function (string $what, SoftPasskey $k, array $o, string $expect) use ($signIn, $L) {
+        $b = new Browser();
+        $r = $signIn($b, $k, $o);
+        check("refused: $what", ($r['json']['ok'] ?? null) === false && str_contains($r['json']['error'] ?? '', $expect)
+            && path_of($b->get("$L/dashboard")) === '/login', $r['body']);
+    };
+    $lb = new Browser();
+    $ltok = Browser::csrf($lb->get("$L/login")['body']);
+    check('asking without the CSRF token is refused', pk_post($lb, "$L/login/passkey/options", [])['status'] === 419);
+    $lo = pk_post($lb, "$L/login/passkey/options", ['_csrf' => $ltok])['json'];
+    check('options for any passkey of this site, asking for face, finger or PIN', ($lo['ok'] ?? false) === true
+        && ($lo['options']['rpId'] ?? '') === 'localhost' && ($lo['options']['allowCredentials'] ?? null) === []
+        && ($lo['options']['userVerification'] ?? '') === 'required');
+    $r = $signIn($lb, $k1);
+    check('a passkey signs in, without a password', ($r['json']['ok'] ?? false) === true && str_ends_with((string) ($r['json']['redirect'] ?? ''), '/dashboard')
+        && path_of($lb->get("$L/dashboard")) === '/dashboard', $r['body']);
+    $row1 = row("SELECT * FROM passkeys WHERE id = ?", [$pk1['id']]);
+    check('its last use is noted', $row1['last_used_at'] !== null && (int) $row1['sign_count'] === 0);
+    $rb = new Browser();
+    $t = Browser::csrf($rb->get("$L/login")['body']);
+    pk_post($rb, "$L/login/passkey/options", ['_csrf' => $t]);
+    $r = pk_post($rb, "$L/login/passkey", ['_csrf' => $t, 'credential' => $r['cred']]);
+    check('a signed answer sent again is refused (replay)', ($r['json']['ok'] ?? null) === false && path_of($rb->get("$L/dashboard")) === '/login');
+    $bad('a signature made with another key', $k1, ['signWith' => (new SoftPasskey($origin))->key], "didn't check out");
+    $bad('a signature over other data', $k1, ['signCdj' => '{"type":"webauthn.get"}'], "didn't check out");
+    $bad('a passkey this site never saw', new SoftPasskey($origin), [], "isn't on any account");
+    $bad("another member's id in the answer (user handle)", $k1, ['userHandle' => (string) ($oo['user']['id'] ?? 'x')], "doesn't match");
+    $bad('a user handle that is not base64url', $k1, ['userHandle' => '***'], "doesn't match");
+    $bad('made on another address', $k1, ['origin' => 'https://evil.test'], 'another site');
+    $bad('for another site name', $k1, ['rpId' => 'evil.test'], 'another site');
+    $bad("without the device checking it's them", $k1, ['flags' => 0x11], 'check it');
+    $k2->count = 6;
+    $r = $signIn(new Browser(), $k2, ['flags' => 0x05]);
+    check('a key that counts its uses signs in when the count goes up', ($r['json']['ok'] ?? false) === true
+        && (int) row("SELECT sign_count FROM passkeys WHERE id = ?", [$pk2['id']])['sign_count'] === 6, $r['body']);
+    $bad('the same count again (the key may have been copied)', $k2, ['flags' => 0x05], 'copied');
+    $k2->count = 3;
+    $bad('a count that went back', $k2, ['flags' => 0x05], 'copied');
+    $k2->count = 7;
+
+    q("UPDATE users SET totp_secret = 'JBSWY3DPEHPK3PXP', totp_enabled_at = NOW() WHERE id = ?", [$pkUser]);
+    $tb = new Browser();
+    $r = $signIn($tb, $k1, [], true);
+    check('with two-step sign-in on, a passkey goes straight in: it is both steps', ($r['json']['ok'] ?? false) === true && path_of($tb->get("$L/dashboard")) === '/dashboard', $r['body']);
+    check('"Remember me" works with a passkey too', (bool) $tb->cookie(REMEMBER_COOKIE));
+    check('while the password still asks for the code', path_of(pk_login_pw(new Browser(), $L, 'pk-owner@example.test')) === '/login/two-step');
+    check('and the card says a passkey is both steps', body_has($tb->get("$L/user/$pkHash"), 'counts as both steps'));
+    q("UPDATE users SET totp_secret = NULL, totp_enabled_at = NULL WHERE id = ?", [$pkUser]);
+    q("DELETE FROM remember_tokens WHERE user_id = ?", [$pkUser]);
+
+    q("UPDATE users SET email_verified_at = NULL WHERE id = ?", [$pkUser]);
+    $bad('an account whose email is not verified yet', $k1, [], 'verify your email');
+    q("UPDATE users SET email_verified_at = NOW() WHERE id = ?", [$pkUser]);
+
+    set_setting('passkeys_enabled', '0');
+    $b = new Browser();
+    $page = $b->get("$L/login");
+    $r = pk_post($b, "$L/login/passkey/options", ['_csrf' => Browser::csrf($page['body'])]);
+    $r2 = pk_post($b, "$L/login/passkey", ['_csrf' => Browser::csrf($page['body']), 'credential' => []]);
+    check('turned off in Settings: no button, and sign-in with one is refused', !body_has($page, 'id="pk-login"') && $r['status'] === 404 && $r2['status'] === 404);
+    pk_login_pw($b, $L, 'pk-owner@example.test');
+    $p = $b->get("$L/user/$pkHash");
+    $r = pk_post($b, "$L/user/passkeys/options", ['_csrf' => Browser::csrf($p['body'])]);
+    check('...and the profile has no Passkeys card, nor a way to add one', !body_has($p, 'id="passkeys"') && $r['status'] === 400);
+    set_setting('passkeys_enabled', '1');
+
+    fresh_limits();
+    $b = new Browser();
+    $t = Browser::csrf($b->get("$L/login")['body']);
+    for ($i = 0; $i < 30; $i++) {
+        pk_post($b, "$L/login/passkey", ['_csrf' => $t, 'credential' => []]);
+    }
+    $r = $signIn($b, $k1);
+    check('after 30 failed tries from one address, passkey sign-in waits 15 minutes', $r['status'] === 429 && str_contains($r['json']['error'] ?? '', 'Too many'), (string) $r['status']);
+    fresh_limits();
+
+    section('passkeys: renaming and removing');
+    $pb = new Browser();
+    pk_login_pw($pb, $L, 'pk-owner@example.test', true);
+    $elsewhere = new Browser();
+    $signIn($elsewhere, $k1);
+    $tok = Browser::csrf($pb->get("$L/user/$pkHash")['body']);
+    $pb->post("$L/user/passkeys/{$pk1['id']}/rename", ['_csrf' => $tok, 'name' => "  <b>Work</b>   laptop \n"]);
+    check('renamed, without tags or extra spaces', row("SELECT name FROM passkeys WHERE id = ?", [$pk1['id']])['name'] === 'Work laptop');
+    $obr->post("$L/user/passkeys/{$pk1['id']}/rename", ['_csrf' => $otok, 'name' => 'Hijacked']);
+    $obr->post("$L/user/passkeys/{$pk1['id']}/delete", ['_csrf' => $otok]);
+    check("someone else can't rename or remove it", row("SELECT name FROM passkeys WHERE id = ?", [$pk1['id']])['name'] === 'Work laptop');
+    check('a passkey from before still signs in elsewhere', path_of($elsewhere->get("$L/dashboard")) === '/dashboard');
+    $r = $pb->post("$L/user/passkeys/{$pk2['id']}/delete", ['_csrf' => $tok]);
+    check('removed, with a message', !row("SELECT id FROM passkeys WHERE id = ?", [$pk2['id']]) && body_has($r, 'Passkey removed.') && path_of($r) === "/user/$pkHash");
+    check('this device stays signed in and keeps its "Remember me"', path_of($pb->get("$L/dashboard")) === '/dashboard' && $pb->cookie(REMEMBER_COOKIE)
+        && (int) row("SELECT COUNT(*) n FROM remember_tokens WHERE user_id = ?", [$pkUser])['n'] === 1);
+    check('other devices that were signed in are signed out', path_of($elsewhere->get("$L/dashboard")) === '/login');
+    $bad('a removed passkey', $k2, ['flags' => 0x05], "isn't on any account");
+    $r = $pb->request('POST', "$L/user/data/download", ['_csrf' => $tok]);
+    $ex = json_decode($r['body'], true);
+    check('the data download lists the passkeys, without their keys', ($ex['passkeys'][0]['name'] ?? '') === 'Work laptop'
+        && ($ex['passkeys'][0]['synced'] ?? null) === true && !str_contains($r['body'], 'PUBLIC KEY') && !str_contains($r['body'], $pk1['credential_id']));
+
+    section('passkeys: what an admin can do');
+    $adm = make_user('pk-admin@example.test', ['name' => 'Pk Admin', 'role' => 'Admin']);
+    $ab = new Browser();
+    pk_login_pw($ab, $L, 'pk-admin@example.test');
+    $page = $ab->get("$L/admin/users/edit/$pkUser");
+    check("the member's page shows their passkeys, with a Remove passkeys button", body_has($page, 'Remove passkeys') && body_has($page, 'Work laptop'));
+    $ab->post("$L/admin/impersonate/$pkUser", ['_csrf' => Browser::csrf($page['body'])]);
+    $ip = $ab->get("$L/user/$pkHash");
+    $r = pk_post($ab, "$L/user/passkeys/options", ['_csrf' => Browser::csrf($ip['body'])]);
+    $r2 = pk_post($ab, "$L/user/passkeys", ['_csrf' => Browser::csrf($ip['body']), 'credential' => []]);
+    check("an admin viewing the site as the member can't add a passkey to their account", $r['status'] === 403 && $r2['status'] === 403
+        && !body_has($ip, 'id="pk-add"') && body_has($ip, 'Only they can add a passkey'), $r['body']);
+    $ab = new Browser();
+    pk_login_pw($ab, $L, 'pk-admin@example.test');
+    $page = $ab->get("$L/admin/users/edit/$pkUser");
+    $r = $ab->post("$L/admin/users/passkeys-reset/$pkUser", ['_csrf' => Browser::csrf($page['body'])]);
+    check('"Remove passkeys" removes them all and says so', !row("SELECT id FROM passkeys WHERE user_id = ?", [$pkUser]) && body_has($r, 'Removed 1 passkey from Pia Passkey'));
+    check('...and signs the member out everywhere, "Remember me" too', path_of($pb->get("$L/dashboard")) === '/login'
+        && !row("SELECT id FROM remember_tokens WHERE user_id = ?", [$pkUser]));
+    $log = row("SELECT * FROM admin_log WHERE action = 'user.passkeys_removed' ORDER BY id DESC LIMIT 1");
+    check('...and goes in the activity log', $log && (int) $log['target_id'] === $pkUser && (int) $log['actor_id'] === $adm
+        && body_has($ab->get("$L/admin/activity"), 'removed the passkeys of'));
+    $page = $ab->get("$L/admin/users/edit/$pkUser");
+    check('then the page says they have none', body_has($page, 'Only they can add one, from their profile page.'));
+    $page = $ab->get("$L/admin/settings");
+    check('Settings has the passkeys switch', body_has($page, 'Two-step sign-in and passkeys') && body_has($page, 'name="passkeys_enabled"'));
+    $ab->post("$L/admin/settings", ['_csrf' => Browser::csrf($page['body']), 'form_section' => 'twofa', 'twofa_admins_required' => '0', 'passkeys_enabled' => '0']);
+    check('...which saves', setting_fresh('passkeys_enabled') === '0');
+    set_setting('passkeys_enabled', '1');
+    if (filter_var(parse_url($APP, PHP_URL_HOST), FILTER_VALIDATE_IP)) {
+        $ab2 = new Browser();
+        login($ab2, 'pk-admin@example.test', 'correct horse battery');
+        check('on an IP address, Settings says why members see no passkeys', body_has($ab2->get("$APP/admin/settings"), 'Browsers only offer passkeys on an https address'));
+    }
+
+    q("DELETE FROM users WHERE email LIKE 'pk-%@example.test'");
+    foreach ($keepPk as $k => $v) {
         if ($v === null) {
             q("DELETE FROM settings WHERE `key` = ?", [$k]);
         } else {
