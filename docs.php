@@ -951,7 +951,7 @@ if (file_exists($fullFavPath)) {
                     <li><strong>PHP:</strong> 8.1 or newer</li>
                     <li><strong>Database:</strong> MySQL 8.0 or newer, or MariaDB 10.4 or newer</li>
                     <li><strong>Web server:</strong> Apache (with mod_rewrite) or Nginx</li>
-                    <li><strong>Tools:</strong> On Windows, <a href="https://zaimzamzuri.github.io/own-devkit/">OWN DevKit</a>
+                    <li><strong>Tools:</strong> On Windows, <a href="https://zaimzamzuri.my/own-devkit/">OWN DevKit</a>
                         (free) installs PHP and MariaDB for you and serves the project at <code>FOLDER.localhost</code>.
                         Any other PHP and MySQL setup works too.
                     </li>
@@ -1036,13 +1036,13 @@ Then run php migrate.php and php seed.php, then php create-admin.php.</pre>
 
             <section id="deploy-own">
                 <h2>Put it online with Project OWN (Open Web Node)</h2>
-                <p><a href="https://zaimzamzuri.github.io/project-own/">Project OWN (Open Web Node)</a> is a free
+                <p><a href="https://zaimzamzuri.my/project-own/">Project OWN (Open Web Node)</a> is a free
                     server panel you install on your own Linux server. It makes the site, the database and the HTTPS
                     certificate, and deploys from Git, so none of the web server setup in the next section is needed.</p>
                 <div class="step-list">
                     <div class="step-item">
                         <h3>1. Install the panel on your server</h3>
-                        <pre>curl -fsSL https://zaimzamzuri.github.io/project-own/install | sudo bash</pre>
+                        <pre>curl -fsSL https://zaimzamzuri.my/project-own/install | sudo bash</pre>
                     </div>
                     <div class="step-item">
                         <h3>2. Make the site and its database</h3>

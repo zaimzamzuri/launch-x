@@ -1,14 +1,14 @@
 <div align="center">
 
 <p>
-<a href="https://zaimzamzuri.github.io/launch-x/"><picture><source media="(prefers-color-scheme: dark)" srcset=".github/readme/hero-dark.svg"><img src=".github/readme/hero-light.svg" width="830" alt="LaunchX. Build the core. We handle the rest. A complete SaaS starter in plain PHP: no framework, no packages, no build step. MIT licence, PHP 8.1+, zero dependencies. Beside it, a launch panel counts down T−03, T−02, T−01, liftoff, and a rocket climbs an altimeter past sign-up, billing, teams, invoices, the store, affiliates, admin and the API, each switching from standby to go, up to the last line: your product. All systems go."></picture></a>
+<a href="https://zaimzamzuri.my/launch-x/"><picture><source media="(prefers-color-scheme: dark)" srcset=".github/readme/hero-dark.svg"><img src=".github/readme/hero-light.svg" width="830" alt="LaunchX. Build the core. We handle the rest. A complete SaaS starter in plain PHP: no framework, no packages, no build step. MIT licence, PHP 8.1+, zero dependencies. Beside it, a launch panel counts down T−03, T−02, T−01, liftoff, and a rocket climbs an altimeter past sign-up, billing, teams, invoices, the store, affiliates, admin and the API, each switching from standby to go, up to the last line: your product. All systems go."></picture></a>
 </p>
 
 **LaunchX is a complete SaaS starter in plain PHP. No framework, nothing to install, free.**<br>Sign-in, payments, invoices, a store, an admin panel and an API are done, so your time goes into your product.
 
 [![Release](https://img.shields.io/github/v/release/zaimzamzuri/launch-x?label=release&color=f97316)](https://github.com/zaimzamzuri/launch-x/releases) [![License: MIT](https://img.shields.io/badge/license-MIT-2563eb)](LICENSE) ![PHP 8.1+](https://img.shields.io/badge/PHP-8.1%2B-4f5b93) ![Dependencies: 0](https://img.shields.io/badge/dependencies-0-16a34a)
 
-**[Website](https://zaimzamzuri.github.io/launch-x/)** · [Quick start](#quick-start) · [What's inside](#whats-already-built) · [API](docs/API.md) · [Deploy](docs/DEPLOY.md) · [Changelog](CHANGELOG.md)
+**[Website](https://zaimzamzuri.my/launch-x/)** · [Quick start](#quick-start) · [What's inside](#whats-already-built) · [API](docs/API.md) · [Deploy](docs/DEPLOY.md) · [Changelog](CHANGELOG.md)
 
 </div>
 
@@ -21,8 +21,8 @@ git clone https://github.com/zaimzamzuri/launch-x.git && cd launch-x
 <br>
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="https://zaimzamzuri.github.io/launch-x/img/admin-dark.webp">
-  <img src="https://zaimzamzuri.github.io/launch-x/img/admin-light.webp" alt="The LaunchX admin statistics page: sign-ins, paying users, revenue today, this month and all time, new users, affiliate payouts and a revenue-by-month chart.">
+  <source media="(prefers-color-scheme: dark)" srcset="https://zaimzamzuri.my/launch-x/img/admin-dark.webp">
+  <img src="https://zaimzamzuri.my/launch-x/img/admin-light.webp" alt="The LaunchX admin statistics page: sign-ins, paying users, revenue today, this month and all time, new users, affiliate payouts and a revenue-by-month chart.">
 </picture>
 
 <p align="center"><sub>The admin's view of the business: sign-ins, paying users, revenue and payouts, with a chart drawn without a chart library.</sub></p>
@@ -202,32 +202,32 @@ Every module can be turned off from the admin panel. The full list, with every s
 <tr>
 <td width="50%" valign="top">
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="https://zaimzamzuri.github.io/launch-x/img/member-dark.webp">
-  <img src="https://zaimzamzuri.github.io/launch-x/img/member-light.webp" alt="A member's dashboard with their plan, notifications, support and two-step sign-in, recent payments and the latest notices.">
+  <source media="(prefers-color-scheme: dark)" srcset="https://zaimzamzuri.my/launch-x/img/member-dark.webp">
+  <img src="https://zaimzamzuri.my/launch-x/img/member-light.webp" alt="A member's dashboard with their plan, notifications, support and two-step sign-in, recent payments and the latest notices.">
 </picture>
 <p align="center"><b>The member dashboard</b></p>
 </td>
 <td width="50%" valign="top">
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="https://zaimzamzuri.github.io/launch-x/img/login-dark.webp">
-  <img src="https://zaimzamzuri.github.io/launch-x/img/login-light.webp" alt="The sign-in page with Google, GitHub, Microsoft and Company SSO buttons above the email and password form.">
+  <source media="(prefers-color-scheme: dark)" srcset="https://zaimzamzuri.my/launch-x/img/login-dark.webp">
+  <img src="https://zaimzamzuri.my/launch-x/img/login-light.webp" alt="The sign-in page with Google, GitHub, Microsoft and Company SSO buttons above the email and password form.">
 </picture>
 <p align="center"><b>Sign-in with the providers you pick</b></p>
 </td>
 </tr>
 <tr>
 <td valign="top">
-<img src="https://zaimzamzuri.github.io/launch-x/img/store-light.webp" alt="A sales page with a checkout: three items, Stripe as the payment method and a total.">
+<img src="https://zaimzamzuri.my/launch-x/img/store-light.webp" alt="A sales page with a checkout: three items, Stripe as the payment method and a total.">
 <p align="center"><b>A sales page with its checkout</b></p>
 </td>
 <td valign="top">
-<img src="https://zaimzamzuri.github.io/launch-x/img/invoice.webp" alt="Invoice INV-2026-00304 from Northwind Labs Ltd in Dublin to Farouk Studio in Kuala Lumpur: Lite, 30 days, $29.00, SST 8% $2.32, total $31.32, paid with Stripe.">
+<img src="https://zaimzamzuri.my/launch-x/img/invoice.webp" alt="Invoice INV-2026-00304 from Northwind Labs Ltd in Dublin to Farouk Studio in Kuala Lumpur: Lite, 30 days, $29.00, SST 8% $2.32, total $31.32, paid with Stripe.">
 <p align="center"><b>A numbered invoice for every payment</b></p>
 </td>
 </tr>
 <tr>
 <td colspan="2" align="center">
-<img src="https://zaimzamzuri.github.io/launch-x/img/mobile-dark.webp" width="260" alt="The member dashboard on a phone, in dark mode.">
+<img src="https://zaimzamzuri.my/launch-x/img/mobile-dark.webp" width="260" alt="The member dashboard on a phone, in dark mode.">
 <p align="center"><b>On a phone, in dark mode</b></p>
 </td>
 </tr>
@@ -265,9 +265,9 @@ php create-admin.php               # asks for your name, email and a password
 **T−1 · Put it online.** Point your web server at the `public` folder and sign in. No account ever ships with a known password.
 
 > [!TIP]
-> **The easy way on Windows:** [OWN DevKit](https://zaimzamzuri.github.io/own-devkit/) is a free, portable local web development environment. Add the LaunchX folder under **Projects** and it sets up PHP and MariaDB and serves it at `http://launch-x.localhost`.
+> **The easy way on Windows:** [OWN DevKit](https://zaimzamzuri.my/own-devkit/) is a free, portable local web development environment. Add the LaunchX folder under **Projects** and it sets up PHP and MariaDB and serves it at `http://launch-x.localhost`.
 
-**On your own server:** [Project OWN (Open Web Node)](https://zaimzamzuri.github.io/project-own/) is a free control panel for your own Linux server. It makes the site, the database and HTTPS, and deploys LaunchX from Git. The [deploy guide](docs/DEPLOY.md) covers it step by step, plus Nginx, Apache and the hourly task.
+**On your own server:** [Project OWN (Open Web Node)](https://zaimzamzuri.my/project-own/) is a free control panel for your own Linux server. It makes the site, the database and HTTPS, and deploys LaunchX from Git. The [deploy guide](docs/DEPLOY.md) covers it step by step, plus Nginx, Apache and the hourly task.
 
 **Updating:** `git pull`, then `php migrate.php`. Pictures uploaded from the admin live in `public/uploads`, so an update never touches them.
 
@@ -327,9 +327,9 @@ LaunchX is one of three free, open-source projects that fit together, from your 
 </picture>
 </p>
 
-1. **[OWN DevKit](https://zaimzamzuri.github.io/own-devkit/)**: build on your PC, with a portable local web development environment for Windows.
+1. **[OWN DevKit](https://zaimzamzuri.my/own-devkit/)**: build on your PC, with a portable local web development environment for Windows.
 2. **LaunchX**: start from a finished foundation: accounts, billing, a store, an admin panel and an API.
-3. **[Project OWN (Open Web Node)](https://zaimzamzuri.github.io/project-own/)**: run it on a server you own, with sites, databases, HTTPS, backups and Git deploys.
+3. **[Project OWN (Open Web Node)](https://zaimzamzuri.my/project-own/)**: run it on a server you own, with sites, databases, HTTPS, backups and Git deploys.
 
 <br>
 
@@ -455,12 +455,12 @@ Bug reports and pull requests are welcome: [CONTRIBUTING.md](CONTRIBUTING.md) ex
 <div align="center">
 <br>
 
-<a href="https://zaimzamzuri.github.io/launch-x/"><img src="https://zaimzamzuri.github.io/launch-x/img/logo.png" width="80" height="80" alt="LaunchX"></a>
+<a href="https://zaimzamzuri.my/launch-x/"><img src="https://zaimzamzuri.my/launch-x/img/logo.png" width="80" height="80" alt="LaunchX"></a>
 
 **Your product is the part that's left.**<br>Everything else is ready: free, fast, and yours to change.
 
-**[Get LaunchX](https://github.com/zaimzamzuri/launch-x/releases/latest)** · [Website](https://zaimzamzuri.github.io/launch-x/) · [Quick start](#quick-start)
+**[Get LaunchX](https://github.com/zaimzamzuri/launch-x/releases/latest)** · [Website](https://zaimzamzuri.my/launch-x/) · [Quick start](#quick-start)
 
 <br>
-<sub>More free tools by zaimzamzuri: <a href="https://zaimzamzuri.github.io/project-own/">Project OWN (Open Web Node)</a> · <a href="https://zaimzamzuri.github.io/own-devkit/">OWN DevKit</a> · <a href="https://zaimzamzuri.github.io/riftline/">Riftline</a> · <a href="https://zaimzamzuri.github.io/oled-saver/">OLED Saver</a> · <a href="https://zaimzamzuri.github.io/dns-picker/">DNS Picker</a> · <a href="https://zaimzamzuri.github.io/">All projects</a></sub>
+<sub>More free tools by zaimzamzuri: <a href="https://zaimzamzuri.my/project-own/">Project OWN (Open Web Node)</a> · <a href="https://zaimzamzuri.my/own-devkit/">OWN DevKit</a> · <a href="https://zaimzamzuri.my/riftline/">Riftline</a> · <a href="https://zaimzamzuri.my/oled-saver/">OLED Saver</a> · <a href="https://zaimzamzuri.my/dns-picker/">DNS Picker</a> · <a href="https://zaimzamzuri.my/">All projects</a></sub>
 </div>

@@ -9,7 +9,7 @@ LaunchX needs PHP 8.1 or newer and MySQL 8 or MariaDB 10.4 or newer. It has no C
 
 ## On your computer, with OWN DevKit
 
-[OWN DevKit](https://zaimzamzuri.github.io/own-devkit/) is a free, portable local web development environment for Windows.
+[OWN DevKit](https://zaimzamzuri.my/own-devkit/) is a free, portable local web development environment for Windows.
 
 1. Install it (PowerShell):
 
@@ -37,12 +37,12 @@ When the project is ready, **Publish** in OWN DevKit sends it to your Project OW
 
 ## On your server, with Project OWN (Open Web Node)
 
-[Project OWN (Open Web Node)](https://zaimzamzuri.github.io/project-own/) is a free server panel you install on your own Linux server. It makes the site, the database and the HTTPS certificate, and deploys from Git.
+[Project OWN (Open Web Node)](https://zaimzamzuri.my/project-own/) is a free server panel you install on your own Linux server. It makes the site, the database and the HTTPS certificate, and deploys from Git.
 
 1. Install the panel:
 
    ```sh
-   curl -fsSL https://zaimzamzuri.github.io/project-own/install | sudo bash
+   curl -fsSL https://zaimzamzuri.my/project-own/install | sudo bash
    ```
 
 2. In the panel, add a **PHP** site for your domain (PHP 8.1 or newer) with the web root set to `public`, and add a **MariaDB** database for it. HTTPS comes on by itself once the domain points at the server.
