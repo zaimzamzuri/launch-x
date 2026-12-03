@@ -34,6 +34,9 @@
                                         <div style="font-weight: 700; color: var(--text);">
                                             <?= htmlspecialchars(ucfirst(str_replace('_', ' ', $template['slug']))) ?>
                                         </div>
+                                        <?php foreach ($copies[(int) $template['id']] ?? [] as $lc): ?>
+                                            <span title="Has a copy in <?= htmlspecialchars(available_locales()[$lc]['english'] ?? $lc) ?>" style="background: var(--surface-2); border: 1px solid var(--border); color: var(--text-2); padding: 1px 6px; border-radius: 4px; font-size: 11px; font-weight: 700;"><?= htmlspecialchars(strtoupper($lc)) ?></span>
+                                        <?php endforeach; ?>
                                         <?php if ($isDisabled): ?>
                                             <span style="background: var(--error-soft); color: var(--error); padding: 2px 6px; border-radius: 4px; font-size: 11px; font-weight: 700;">Not sent</span>
                                         <?php endif; ?>

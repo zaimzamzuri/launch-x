@@ -65,34 +65,34 @@ final class Coupons
         $code = $c['code'];
         $now = time();
         if (!(int) $c['is_active'] || (!empty($c['starts_at']) && strtotime($c['starts_at']) > $now)) {
-            return "The code $code isn't valid right now.";
+            return t("The code {code} isn't valid right now.", ['code' => $code]);
         }
         if (!empty($c['ends_at']) && strtotime($c['ends_at']) <= $now) {
-            return "The code $code has ended.";
+            return t('The code {code} has ended.', ['code' => $code]);
         }
         if ($c['applies_to'] !== 'all' && $c['applies_to'] !== $kind) {
-            return $kind === 'plan' ? "The code $code is for the store, not for plans." : "The code $code is for plans, not for the store.";
+            return $kind === 'plan' ? t('The code {code} is for the store, not for plans.', ['code' => $code]) : t('The code {code} is for plans, not for the store.', ['code' => $code]);
         }
         if ($c['max_uses'] !== null && (int) $c['times_used'] >= (int) $c['max_uses']) {
-            return "The code $code has been used up.";
+            return t('The code {code} has been used up.', ['code' => $code]);
         }
         $only = self::ids($kind === 'plan' ? $c['plan_ids'] : $c['product_ids']);
         if ($itemId !== null && $only && !in_array($itemId, $only, true)) {
-            return "The code $code doesn't apply to " . ($kind === 'plan' ? 'this plan.' : 'this item.');
+            return $kind === 'plan' ? t("The code {code} doesn't apply to this plan.", ['code' => $code]) : t("The code {code} doesn't apply to this item.", ['code' => $code]);
         }
         if ($currency !== null && $c['kind'] === 'fixed' && self::amountIn($c, $currency) === null) {
-            return "The code $code doesn't work in " . strtoupper($currency) . '.';
+            return t("The code {code} doesn't work in {currency}.", ['code' => $code, 'currency' => strtoupper($currency)]);
         }
         $email = $email !== null ? strtolower(trim($email)) : null;
         if (($userId || $email) && $c['max_per_user'] !== null) {
             $s = db()->prepare("SELECT COUNT(*) FROM coupon_redemptions WHERE coupon_id = ? AND (user_id = ? OR email = ?)");
             $s->execute([$c['id'], $userId ?: 0, $email ?? '']);
             if ((int) $s->fetchColumn() >= (int) $c['max_per_user']) {
-                return "You've already used the code $code.";
+                return t("You've already used the code {code}.", ['code' => $code]);
             }
         }
         if ((int) $c['first_purchase'] && ($userId || $email) && self::hasBought($kind, $userId, $email)) {
-            return "The code $code is for a first purchase.";
+            return t('The code {code} is for a first purchase.', ['code' => $code]);
         }
         return null;
     }
@@ -120,10 +120,10 @@ final class Coupons
     public static function label(array $c, ?string $currency = null): string
     {
         if ($c['kind'] !== 'fixed') {
-            return rtrim(rtrim(number_format((float) $c['percent'], 2, '.', ''), '0'), '.') . '% off';
+            return t('{pct}% off', ['pct' => rtrim(rtrim(number_format((float) $c['percent'], 2, '.', ''), '0'), '.')]);
         }
         if ($currency !== null && ($a = self::amountIn($c, $currency)) !== null) {
-            return format_currency($a, $currency) . ' off';
+            return t('{amount} off', ['amount' => format_currency($a, $currency)]);
         }
         $all = json_decode((string) $c['amounts'], true);
         $parts = [];
@@ -132,7 +132,7 @@ final class Coupons
                 $parts[] = format_currency((float) $v, (string) $k);
             }
         }
-        return ($parts ? implode(' / ', $parts) : '0') . ' off';
+        return t('{amount} off', ['amount' => $parts ? implode(' / ', $parts) : '0']);
     }
 
     // A paid order that used a code: count the use, once per order

@@ -27,12 +27,12 @@ class AuthController
             $ipKey = 'login-ip:' . client_ip();
 
             if (rate_limited($emailKey, self::LOGIN_MAX_PER_EMAIL) || rate_limited($ipKey, self::LOGIN_MAX_PER_IP)) {
-                view('auth/login', ['error' => 'Too many sign-in attempts. Please wait 15 minutes and try again, or reset your password.']);
+                view('auth/login', ['error' => t('Too many sign-in attempts. Please wait 15 minutes and try again, or reset your password.')]);
                 return;
             }
 
             if (!verify_turnstile($_POST['cf-turnstile-response'] ?? '')) {
-                view('auth/login', ['error' => 'Captcha verification failed. Please complete the challenge and try again.']);
+                view('auth/login', ['error' => t('Captcha verification failed. Please complete the challenge and try again.')]);
                 return;
             }
 
@@ -41,7 +41,7 @@ class AuthController
             // Accounts made through a sign-in provider have no password until their owner sets one.
             if ($user && !empty($user['password']) && password_verify($password, $user['password'])) {
                 if ($user['email_verified_at'] === null && setting('disable_email_verify', '0') !== '1') {
-                    $error = 'Please verify your email address before signing in.';
+                    $error = t('Please verify your email address before signing in.');
                     $verifyEmail = $user['email'];
                 } else {
                     rate_limit_clear($emailKey);
@@ -59,9 +59,9 @@ class AuthController
             } else {
                 rate_limit_hit($emailKey, self::LOGIN_MAX_PER_EMAIL, self::LOGIN_WINDOW);
                 rate_limit_hit($ipKey, self::LOGIN_MAX_PER_IP, self::LOGIN_WINDOW);
-                $error = 'Invalid email or password.';
+                $error = t('Invalid email or password.');
                 if ($user && empty($user['password'])) {
-                    $error = 'This account signs in with a connected provider. Use the button above, or reset your password to set one.';
+                    $error = t('This account signs in with a connected provider. Use the button above, or reset your password to set one.');
                 }
             }
         }
@@ -99,12 +99,12 @@ class AuthController
             }
 
             if (!rate_limit_hit('register-ip:' . client_ip(), 10, 3600)) {
-                view('auth/register', ['error' => 'Too many sign-ups from your network. Please try again in an hour.', 'regCurrency' => $regCurrency]);
+                view('auth/register', ['error' => t('Too many sign-ups from your network. Please try again in an hour.'), 'regCurrency' => $regCurrency]);
                 return;
             }
 
             if (!verify_turnstile($_POST['cf-turnstile-response'] ?? '')) {
-                view('auth/register', ['error' => 'Captcha verification failed. Please complete the challenge and try again.', 'regCurrency' => $regCurrency]);
+                view('auth/register', ['error' => t('Captcha verification failed. Please complete the challenge and try again.'), 'regCurrency' => $regCurrency]);
                 return;
             }
 
@@ -118,23 +118,23 @@ class AuthController
             $password = (string) ($_POST['password'] ?? '');
 
             if (empty($name) || empty($email) || empty($password) || ($signupPhone === 'required' && $phoneNumber === '')) {
-                $error = "All fields are required.";
+                $error = t("All fields are required.");
             } elseif ($phoneNumber !== '' && $phone === null) {
-                $error = "Please enter a valid phone number.";
+                $error = t("Please enter a valid phone number.");
             } elseif (!filter_var($email, FILTER_VALIDATE_EMAIL) || strlen($email) > 100) {
-                $error = "Please enter a valid email address.";
+                $error = t("Please enter a valid email address.");
             } elseif (mb_strlen($name) > 100) {
-                $error = "Please enter a shorter name.";
+                $error = t("Please enter a shorter name.");
             } elseif (strlen($password) < 8) {
-                $error = "Password must be at least 8 characters.";
+                $error = t("Password must be at least 8 characters.");
             } else {
                 $existingEmail = User::where('email', '=', $email);
                 $existingPhone = $phone === null ? [] : User::where('phone', '=', $phone);
 
                 if (!empty($existingEmail)) {
-                    $error = "Email address is already registered.";
+                    $error = t("Email address is already registered.");
                 } elseif (!empty($existingPhone)) {
-                    $error = "Phone number is already registered.";
+                    $error = t("Phone number is already registered.");
                 } else {
                     $affiliateId = null;
                     if (!empty($_POST['affiliate_tag'])) {
@@ -161,12 +161,12 @@ class AuthController
 
                     if ($created) {
                         $newId = (int) db()->lastInsertId();
-                        db()->prepare("UPDATE users SET tracking_ok = ? WHERE id = ?")->execute([tracking_allowed() ? 1 : 0, $newId]);
+                        db()->prepare("UPDATE users SET tracking_ok = ?, locale = ? WHERE id = ?")->execute([tracking_allowed() ? 1 : 0, signup_locale(), $newId]);
                         Webhooks::event('user.created', (Webhooks::userById($newId) ?? []) + ['source' => 'signup']);
                         if ($skipVerify) {
                             // No verification step — sign the new user straight in.
                             loginUser(User::find($newId));
-                            flash('success', 'Welcome! Your account has been created.');
+                            flash('success', t('Welcome! Your account has been created.'));
                             redirect(url('dashboard'));
                         }
 
@@ -179,7 +179,7 @@ class AuthController
                         view('auth/verify_notice', ['email' => $email]);
                         return;
                     } else {
-                        $error = "Failed to create account. Please try again.";
+                        $error = t("Failed to create account. Please try again.");
                     }
                 }
             }
@@ -200,14 +200,14 @@ class AuthController
         $user = $stmt->fetch(PDO::FETCH_ASSOC);
 
         if (!$user) {
-            flash('error', 'That verification link is invalid or has expired. Sign in to get a new one.');
+            flash('error', t('That verification link is invalid or has expired. Sign in to get a new one.'));
             redirect(url('login'));
         }
 
         $this->markVerified($user['id']);
         twofa_begin(User::find($user['id']));
         loginUser(User::find($user['id']), 'email');
-        flash('success', 'Email verified successfully!');
+        flash('success', t('Email verified successfully!'));
         redirect(url('dashboard'));
     }
 
@@ -222,7 +222,7 @@ class AuthController
         $key = 'otp:' . $email;
 
         if (!rate_limit_hit($key, self::OTP_MAX_TRIES, self::OTP_TTL_MINUTES * 60) || !rate_limit_hit('otp-ip:' . client_ip(), 30, 900)) {
-            view('auth/verify_notice', ['email' => $email, 'error' => 'Too many wrong codes. Ask for a new code below.']);
+            view('auth/verify_notice', ['email' => $email, 'error' => t('Too many wrong codes. Ask for a new code below.')]);
             return;
         }
 
@@ -238,7 +238,7 @@ class AuthController
             $expired = $user && !empty($user['verification_expires']) && strtotime($user['verification_expires']) <= time();
             view('auth/verify_notice', [
                 'email' => $email,
-                'error' => $expired ? 'That code has expired. Ask for a new code below.' : 'Invalid code. Please check your email and try again.',
+                'error' => $expired ? t('That code has expired. Ask for a new code below.') : t('Invalid code. Please check your email and try again.'),
             ]);
             return;
         }
@@ -247,7 +247,7 @@ class AuthController
         $this->markVerified($user['id']);
         twofa_begin(User::find($user['id']));
         loginUser(User::find($user['id']), 'email');
-        flash('success', 'Welcome! Your account is now verified.');
+        flash('success', t('Welcome! Your account is now verified.'));
         redirect(url('dashboard'));
     }
 
@@ -269,7 +269,7 @@ class AuthController
 
         $email = strtolower(trim((string) ($_POST['email'] ?? '')));
         if (!rate_limit_hit('resend:' . $email, 3, 900) || !rate_limit_hit('resend-ip:' . client_ip(), 10, 900)) {
-            view('auth/verify_notice', ['email' => $email, 'error' => 'A code was sent recently. Please wait a few minutes before asking again.']);
+            view('auth/verify_notice', ['email' => $email, 'error' => t('A code was sent recently. Please wait a few minutes before asking again.')]);
             return;
         }
 
@@ -293,7 +293,7 @@ class AuthController
         // Same answer whether or not the address has an account, so this can't be used to probe emails.
         view('auth/verify_notice', [
             'email' => $email,
-            'success' => 'If that address has an account waiting for verification, a new code is on its way.',
+            'success' => t('If that address has an account waiting for verification, a new code is on its way.'),
         ]);
     }
 
@@ -310,7 +310,7 @@ class AuthController
             $email = strtolower(trim((string) ($_POST['email'] ?? '')));
 
             if (!rate_limit_hit('forgot-ip:' . client_ip(), 10, 900)) {
-                view('auth/forgot', ['error' => 'Too many requests. Please wait 15 minutes and try again.']);
+                view('auth/forgot', ['error' => t('Too many requests. Please wait 15 minutes and try again.')]);
                 return;
             }
 
@@ -330,7 +330,7 @@ class AuthController
             }
 
             // Always show success to prevent email enumeration
-            $success = "If an account exists with that email, a reset link has been sent.";
+            $success = t("If an account exists with that email, a reset link has been sent.");
         }
 
         view('auth/forgot', ['success' => $success, 'error' => $error]);
@@ -347,7 +347,7 @@ class AuthController
         $user = $stmt->fetch(PDO::FETCH_ASSOC);
 
         if (!$user) {
-            flash('error', 'That reset link is invalid or has expired. Ask for a new one below.');
+            flash('error', t('That reset link is invalid or has expired. Ask for a new one below.'));
             redirect(url('forgot-password'));
         }
 
@@ -358,9 +358,9 @@ class AuthController
             $confirm = (string) ($_POST['password_confirmation'] ?? '');
 
             if (strlen($password) < 8) {
-                $error = "Password must be at least 8 characters.";
+                $error = t("Password must be at least 8 characters.");
             } elseif ($password !== $confirm) {
-                $error = "Passwords do not match.";
+                $error = t("Passwords do not match.");
             } else {
                 $hashed = password_hash($password, PASSWORD_DEFAULT);
                 // The link proved the address, so the account counts as verified from here on.
@@ -370,7 +370,7 @@ class AuthController
                 remember_forget_all($user['id']);
                 rate_limit_clear('login-email:' . strtolower($user['email']));
 
-                flash('success', 'Password updated. You can now sign in.');
+                flash('success', t('Password updated. You can now sign in.'));
                 redirect(url('login'));
             }
         }

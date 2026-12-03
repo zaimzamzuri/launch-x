@@ -38,7 +38,7 @@ class ExtensionController
 
         $sourceDir = ROOT_PATH . '/extensions/ext-app';
         if (!is_dir($sourceDir)) {
-            die('Extension folder not found.');
+            die(t('Extension folder not found.'));
         }
 
         // Build-time configuration (all admin-driven).
@@ -58,7 +58,7 @@ class ExtensionController
 
         $zip = new ZipArchive();
         if ($zip->open($tmpZip, ZipArchive::CREATE | ZipArchive::OVERWRITE) !== true) {
-            die('Failed to create ZIP.');
+            die(t('Failed to create ZIP.'));
         }
 
         // (1) Prepend runtime config to background.js AND sidebar.js.

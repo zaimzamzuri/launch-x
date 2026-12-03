@@ -15,7 +15,7 @@ class SupportController
             $message = trim($_POST['message'] ?? '');
 
             if (empty($name) || empty($email) || empty($subject) || empty($message)) {
-                $error = "All fields are required.";
+                $error = t("All fields are required.");
             } else {
                 $stmt = db()->prepare("INSERT INTO support_tickets (user_id, name, email, subject, message, status) VALUES (?, ?, ?, ?, ?, ?)");
                 $stmt->execute([$user['id'] ?? null, $name, $email, $subject, $message, 'open']);

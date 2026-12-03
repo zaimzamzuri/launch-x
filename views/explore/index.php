@@ -18,8 +18,8 @@ $iconSlot = function ($it) use ($renderIcon) {
 <div class="page" style="max-width: 1100px;">
     <div class="page-header" style="display:flex; justify-content:space-between; align-items:center; gap:16px; flex-wrap:wrap;">
         <div>
-            <h1 class="page-title">Explore more</h1>
-            <div class="page-desc">Discover our other products &amp; tools.</div>
+            <h1 class="page-title"><?= te('Explore more') ?></h1>
+            <div class="page-desc"><?= te('Discover our other products & tools.') ?></div>
         </div>
         <?php if (!empty($isAdmin)): ?>
             <button type="button" class="btn btn-primary" onclick="exploreOpenAdd()" style="font-weight:700;">
@@ -42,7 +42,7 @@ $iconSlot = function ($it) use ($renderIcon) {
     <?php if (empty($items)): ?>
         <div class="card" style="text-align:center; padding:56px 20px; color: var(--text-3);">
             <i class="fas fa-compass" aria-hidden="true" style="font-size:40px; opacity:.5; margin:0 auto 14px; display:block;"></i>
-            <div style="font-size:15px; font-weight:600; color: var(--text-2);">Nothing here yet.</div>
+            <div style="font-size:15px; font-weight:600; color: var(--text-2);"><?= te('Nothing here yet.') ?></div>
             <?php if (!empty($isAdmin)): ?>
                 <p style="margin-top:6px; font-size:13px;">Click <strong>Add SaaS</strong> to feature your first product.</p>
             <?php endif; ?>
@@ -74,7 +74,7 @@ $iconSlot = function ($it) use ($renderIcon) {
                         <?php endif; ?>
                         <div class="explore-actions">
                             <a href="<?= htmlspecialchars($it['url']) ?>" target="_blank" rel="noopener" class="btn btn-primary" style="flex:1; justify-content:center;">
-                                Open <i class="fas fa-arrow-up-right-from-square" style="margin-left:6px; font-size:11px;"></i>
+                                <?= te('Open') ?> <i class="fas fa-arrow-up-right-from-square" style="margin-left:6px; font-size:11px;"></i>
                             </a>
                             <?php if (!empty($isAdmin)): ?>
                                 <button type="button" class="btn btn-ghost explore-mini" title="Edit"

@@ -57,7 +57,7 @@ class InvoiceController
         }
         db()->prepare("UPDATE users SET billing_name = ?, billing_address = ?, billing_country = ?, tax_id = ? WHERE id = ?")
             ->execute([$fields['name'] ?: null, $fields['address'] ?: null, $fields['country'] ?: null, $fields['tax_id'] ?: null, $user['id']]);
-        redirect_with(url('subscription#billing-details'), 'success', 'Your billing details were saved. Your next invoices show them.');
+        redirect_with(url('subscription#billing-details'), 'success', t('Your billing details were saved. Your next invoices show them.'));
     }
 
     // Billing details from a form: [['name','address','country','tax_id'], error or null]
@@ -68,16 +68,16 @@ class InvoiceController
         $country = strtoupper(trim((string) ($in['billing_country'] ?? '')));
         $taxId = trim(preg_replace('/\s+/', ' ', (string) ($in['tax_id'] ?? '')));
         if (mb_strlen($name) > 190) {
-            return [[], 'The name is too long: 190 characters at most.'];
+            return [[], t('The name is too long: 190 characters at most.')];
         }
         if (mb_strlen($address) > 500) {
-            return [[], 'The address is too long: 500 characters at most.'];
+            return [[], t('The address is too long: 500 characters at most.')];
         }
         if ($country !== '' && !isset(countries()[$country])) {
-            return [[], 'Please choose a country from the list.'];
+            return [[], t('Please choose a country from the list.')];
         }
         if ($taxId !== '' && !preg_match('/^[A-Za-z0-9][A-Za-z0-9 .\/-]{1,62}$/', $taxId)) {
-            return [[], 'The ' . Tax::idLabel() . ' can have letters, numbers, spaces, dots, dashes and slashes.'];
+            return [[], t('The {label} can have letters, numbers, spaces, dots, dashes and slashes.', ['label' => Tax::idLabel()])];
         }
         return [['name' => $name, 'address' => $address, 'country' => $country, 'tax_id' => strtoupper($taxId)], null];
     }

@@ -37,7 +37,8 @@ Every SaaS needs the same list before it can take its first payment. LaunchX tic
 | ✅ Google, GitHub, Microsoft, Apple, Facebook and your own SSO | ✅ Affiliate program |
 | ✅ Two-step sign-in | ✅ Support tickets and notices |
 | ✅ Plans, team seats, payments and invoices | ✅ REST API and signed webhooks |
-| ✅ A store with guest checkout | ⬜ **Your product.** That part's yours. |
+| ✅ A store with guest checkout | ✅ Pages and emails in each member's language |
+| ✅ An installable app with free push | ⬜ **Your product.** That part's yours. |
 
 ## Light by design
 
@@ -50,7 +51,7 @@ No framework, no Composer or npm packages, no build step. A request runs the cod
 | **0** | third-party packages to update, audit or lose |
 | **0** | scripts, fonts or trackers from other servers, out of the box |
 | **~1 MB** | to download, all of it code you can read |
-| **622** | end-to-end tests, run before every release |
+| **675** | end-to-end tests, run before every release |
 
 <details>
 <summary>Every page we measured</summary>
@@ -148,6 +149,7 @@ PHP 8.4 with OPcache on a desktop processor, database on the same machine, media
 
 **Members**
 - A dashboard with their plan, payments and notices, in their own time zone
+- Pages and emails in their own language: English and Bahasa Melayu built in, any other in one file
 - Support tickets, answered from the admin panel
 - An inbox, web push, and an installable app (PWA)
 - A browser extension that signs in with the same account
@@ -231,7 +233,7 @@ views/                  plain PHP templates
 payments/               add a payment provider: one file
 database/migrations/    numbered, applied by php migrate.php
 helpers.php             auth(), setting(), url(), format_currency()…
-tests/run.php           622 end-to-end tests
+tests/run.php           675 end-to-end tests
 AGENTS.md               the house rules, for people and coding agents
 ```
 
@@ -296,7 +298,7 @@ No. Out of the box no page loads anything from another server and nothing is rep
 <details>
 <summary><b>Is it ready for real customers?</b></summary>
 
-It runs end to end, and 622 automated tests drive it like a browser before every release. It hasn't had an outside security review yet: read the code that handles money, try your payment setup in sandbox mode first, and report anything you find privately (see [SECURITY.md](SECURITY.md)).
+It runs end to end, and 675 automated tests drive it like a browser before every release. It hasn't had an outside security review yet: read the code that handles money, try your payment setup in sandbox mode first, and report anything you find privately (see [SECURITY.md](SECURITY.md)).
 </details>
 
 ## Docs

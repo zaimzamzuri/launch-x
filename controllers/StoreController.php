@@ -29,7 +29,7 @@ class StoreController
             'products' => $products,
             'cur' => $cur,
             'currencies' => $this->switcherCurrencies(),
-            'seo' => ['title' => 'Store'],
+            'seo' => ['title' => t('Store')],
         ]);
     }
 
@@ -90,7 +90,7 @@ class StoreController
             }
             $offered = $page ? $this->pageProductIds($page) : [];
             if (!$page || empty($offered)) {
-                redirect_with(url($this->base()), 'error', 'Checkout is unavailable.');
+                redirect_with(url($this->base()), 'error', t('Checkout is unavailable.'));
             }
             // The buyer's selection (multi-product page) must be one of the offered products.
             $selSlug = trim((string) ($_POST['co_product'] ?? $_POST['product'] ?? ''));
@@ -112,20 +112,20 @@ class StoreController
             $source = $product;
         }
         if (!$product) {
-            redirect_with(url($this->base()), 'error', 'Product not found.');
+            redirect_with(url($this->base()), 'error', t('Product not found.'));
         }
 
         $cur = $this->storeCurrency();
         if (explicit_price($product, $cur['code']) === null) {
-            redirect_with($backUrl, 'error', 'This item is not sold in ' . $cur['code'] . '. Please choose another currency.');
+            redirect_with($backUrl, 'error', t('This item is not sold in {currency}. Please choose another currency.', ['currency' => $cur['code']]));
         }
         if (($product['delivery_type'] ?? '') === 'keys' && $this->keysLeft($product['id']) < 1) {
-            redirect_with($backUrl, 'error', 'This item is sold out.');
+            redirect_with($backUrl, 'error', t('This item is sold out.'));
         }
         $buyerEmail = trim((string) ($_POST['buyer_email'] ?? ''));
         $buyerName = trim((string) ($_POST['buyer_name'] ?? ''));
         if (!filter_var($buyerEmail, FILTER_VALIDATE_EMAIL)) {
-            redirect_with($backUrl, 'error', 'A valid email is required.');
+            redirect_with($backUrl, 'error', t('A valid email is required.'));
         }
 
         // Collect + validate custom fields (owned by the page/source) and shipping (owned by the product).
@@ -133,7 +133,7 @@ class StoreController
         foreach ($this->fieldsOf($source) as $f) {
             $val = trim((string) ($_POST['cf'][$f['key']] ?? ''));
             if ($f['required'] && $val === '') {
-                redirect_with($backUrl, 'error', 'Please fill in: ' . $f['label']);
+                redirect_with($backUrl, 'error', t('Please fill in: {field}', ['field' => $f['label']]));
             }
             if ($val !== '') {
                 $custom[$f['key']] = ['label' => $f['label'], 'value' => $val];
@@ -146,7 +146,7 @@ class StoreController
                 $shipping[$k] = trim((string) ($_POST['ship'][$k] ?? ''));
             }
             if ($shipping['address'] === '' || $shipping['country'] === '') {
-                redirect_with($backUrl, 'error', 'Shipping address is required.');
+                redirect_with($backUrl, 'error', t('Shipping address is required.'));
             }
         }
 
@@ -195,14 +195,14 @@ class StoreController
         $buyerName = trim((string) ($_POST['buyer_name'] ?? ''));
         $buyerPhone = $this->buyerPhone($backUrl);
         if (!filter_var($buyerEmail, FILTER_VALIDATE_EMAIL)) {
-            redirect_with($backUrl, 'error', 'A valid email is required.');
+            redirect_with($backUrl, 'error', t('A valid email is required.'));
         }
 
         $custom = [];
         foreach ($this->fieldsOf($page) as $f) {
             $val = trim((string) ($_POST['cf'][$f['key']] ?? ''));
             if ($f['required'] && $val === '') {
-                redirect_with($backUrl, 'error', 'Please fill in: ' . $f['label']);
+                redirect_with($backUrl, 'error', t('Please fill in: {field}', ['field' => $f['label']]));
             }
             if ($val !== '') {
                 $custom[$f['key']] = ['label' => $f['label'], 'value' => $val];
@@ -242,7 +242,7 @@ class StoreController
             ];
         }
         if (empty($lines)) {
-            redirect_with($backUrl, 'error', 'Please choose at least one item.');
+            redirect_with($backUrl, 'error', t('Please choose at least one item.'));
         }
 
         $subtotal = round($subtotal, $dp);
@@ -302,10 +302,10 @@ class StoreController
         $all = payment_gateways();
         $want = array_filter(array_map('trim', explode(',', (string) ($row['gateways'] ?? ''))));
         if (!isset($all[$gateway]) || !payment_gateway_enabled($gateway) || ($want && !in_array($gateway, $want, true))) {
-            redirect_with($backUrl, 'error', 'Please choose a payment method.');
+            redirect_with($backUrl, 'error', t('Please choose a payment method.'));
         }
         if (!payment_gateway_takes($gateway, $currency)) {
-            redirect_with($backUrl, 'error', $all[$gateway]['name'] . ' can\'t take payments in ' . strtoupper($currency) . '. Please choose another payment method.');
+            redirect_with($backUrl, 'error', t("{gateway} can't take payments in {currency}. Please choose another payment method.", ['gateway' => $all[$gateway]['name'], 'currency' => strtoupper($currency)]));
         }
     }
 
@@ -354,10 +354,10 @@ class StoreController
                 }
                 redirect($res['url']);
             }
-            redirect_with($backUrl, 'error', 'Could not start payment. Please try again.');
+            redirect_with($backUrl, 'error', t('Could not start payment. Please try again.'));
         } catch (Throwable $e) {
             logSystemError('error', 'Store checkout: ' . $e->getMessage(), __FILE__, __LINE__);
-            redirect_with($backUrl, 'error', 'Payment error. Please try again.');
+            redirect_with($backUrl, 'error', t('Payment error. Please try again.'));
         }
     }
 
@@ -429,7 +429,7 @@ class StoreController
             if ($order && $order['status'] === 'paid') {
                 redirect($this->afterPaymentUrl($order));
             }
-            redirect_with($this->afterPaymentUrl($order), 'error', 'Payment not completed.');
+            redirect_with($this->afterPaymentUrl($order), 'error', t('Payment not completed.'));
         }
         http_response_code(200);
         echo 'OK';
@@ -468,7 +468,7 @@ class StoreController
             'order' => $order,
             'invoice' => $order['status'] === 'paid' || $order['status'] === 'refunded' ? Invoices::find('store', (string) $order['order_number']) : null,
             'product' => $product,
-            'seo' => ['title' => 'Thank you'],
+            'seo' => ['title' => t('Thank you')],
             'pixels' => $pxSource ? $this->pixelsOf($pxSource) : ['meta_id' => '', 'tiktok_id' => ''],
         ]);
     }
@@ -688,20 +688,24 @@ class StoreController
         if (!$order || empty($order['buyer_email']) || !function_exists('send_template_mail_bg')) {
             return;
         }
-        $deliveryHtml = '';
-        if (!empty($order['delivered'])) {
-            $deliveryHtml = '<div style="margin:18px 0;padding:14px 16px;background:#f0fdf4;border:1px solid #86efac;border-radius:10px;">'
-                . '<strong>Your delivery:</strong><br><span style="font-family:monospace;word-break:break-all;">' . htmlspecialchars($order['delivered']) . '</span></div>';
-        }
-        send_template_mail_bg($order['buyer_email'], 'order_confirmation', [
-            'name' => $order['buyer_name'] ?: 'there',
-            'order_number' => $order['order_number'],
-            'product_name' => $order['product_name'],
-            'total' => format_currency((float) $order['total'], $order['currency_code']),
-            'delivery' => $deliveryHtml,
-            'order_url' => url($this->base() . '/thank-you?o=' . urlencode($order['token'])),
-            'app_name' => setting('app_name', 'LaunchX'),
-        ]);
+        // The fixed text below in the language the template goes out in (the buyer's account's, else
+        // this page's), also when a payment service's notice finishes the order
+        with_locale(mail_locale($order['buyer_email']), function () use ($order) {
+            $deliveryHtml = '';
+            if (!empty($order['delivered'])) {
+                $deliveryHtml = '<div style="margin:18px 0;padding:14px 16px;background:#f0fdf4;border:1px solid #86efac;border-radius:10px;">'
+                    . '<strong>' . te('Your delivery:') . '</strong><br><span style="font-family:monospace;word-break:break-all;">' . htmlspecialchars($order['delivered']) . '</span></div>';
+            }
+            send_template_mail_bg($order['buyer_email'], 'order_confirmation', [
+                'name' => $order['buyer_name'] ?: t('there'),
+                'order_number' => $order['order_number'],
+                'product_name' => $order['product_name'],
+                'total' => format_currency((float) $order['total'], $order['currency_code']),
+                'delivery' => $deliveryHtml,
+                'order_url' => url($this->base() . '/thank-you?o=' . urlencode($order['token'])),
+                'app_name' => setting('app_name', 'LaunchX'),
+            ]);
+        });
     }
 
     // $source carries the pixel IDs + CAPI tokens (a page for page sales, else the product).
@@ -825,7 +829,7 @@ class StoreController
         }
         $phone = phone_e164((string) ($_POST['buyer_phone_country'] ?? default_country()), $raw);
         if ($phone === null) {
-            redirect_with($backUrl, 'error', 'Please enter a valid phone number.');
+            redirect_with($backUrl, 'error', t('Please enter a valid phone number.'));
         }
         return $phone;
     }
@@ -957,20 +961,20 @@ class StoreController
             return '<div style="display:flex;justify-content:space-between;padding:3px 0;color:var(--text-2);"><span>' . $l . '</span><span>'
                 . ($minus ? '−' : '') . format_currency($v, $cur['code']) . '</span></div>';
         };
-        $h = $line('Subtotal', $t['subtotal']);
+        $h = $line(te('Subtotal'), $t['subtotal']);
         if (($t['discount'] ?? 0) > 0) {
-            $h .= $line('Code ' . htmlspecialchars((string) $couponCode), $t['discount'], true);
+            $h .= $line(te('Code {code}', ['code' => (string) $couponCode]), $t['discount'], true);
         }
         if ($t['tax'] > 0 && empty($t['tax_included'])) {
-            $h .= $line(htmlspecialchars($t['tax_label'] ?? 'Tax'), $t['tax']);
+            $h .= $line(htmlspecialchars($t['tax_label'] ?? t('Tax')), $t['tax']);
         } elseif (!empty($t['tax_reverse'])) {
-            $h .= $line(htmlspecialchars((($t['tax_name'] ?? '') ?: 'Tax') . ' 0%, reverse charge'), 0);
+            $h .= $line(te('{tax}, reverse charge', ['tax' => (($t['tax_name'] ?? '') ?: t('Tax')) . ' 0%']), 0);
         }
-        if ($t['shipping'] > 0) $h .= $line('Shipping', $t['shipping']);
+        if ($t['shipping'] > 0) $h .= $line(te('Shipping'), $t['shipping']);
         if ($t['fee'] > 0) $h .= $line(htmlspecialchars(setting('store_fee_label', 'Processing fee')), $t['fee']);
-        $h .= '<div style="display:flex;justify-content:space-between;padding:8px 0 0;font-weight:800;font-size:17px;"><span>Total</span><span style="color:var(--accent-ink);">' . format_currency($t['total'], $cur['code']) . '</span></div>';
+        $h .= '<div style="display:flex;justify-content:space-between;padding:8px 0 0;font-weight:800;font-size:17px;"><span>' . te('Total') . '</span><span style="color:var(--accent-ink);">' . format_currency($t['total'], $cur['code']) . '</span></div>';
         if ($t['tax'] > 0 && !empty($t['tax_included'])) {
-            $h .= '<div style="display:flex;justify-content:space-between;padding:4px 0 0;font-size:12.5px;color:var(--text-2);"><span>Includes ' . htmlspecialchars($t['tax_label'] ?? 'tax')
+            $h .= '<div style="display:flex;justify-content:space-between;padding:4px 0 0;font-size:12.5px;color:var(--text-2);"><span>' . te('Includes {tax}', ['tax' => $t['tax_label'] ?? t('tax')])
                 . '</span><span>' . format_currency($t['tax'], $cur['code']) . '</span></div>';
         }
         return $h;
@@ -988,7 +992,7 @@ class StoreController
         if (!$c) {
             rate_limit_hit('coupon:' . client_ip(), 10, 600);
         }
-        $why = $c ? Coupons::problem($c, 'store', $productId, $currency, auth()['id'] ?? null, $email) : "There's no code $code. Check it and try again.";
+        $why = $c ? Coupons::problem($c, 'store', $productId, $currency, auth()['id'] ?? null, $email) : t("There's no code {code}. Check it and try again.", ['code' => $code]);
         if ($why !== null) {
             redirect_with($backUrl, 'error', $why);
         }
@@ -1009,7 +1013,7 @@ class StoreController
         };
         $limitKey = 'coupon:' . client_ip();
         if (rate_limited($limitKey, 10)) {
-            $answer(['ok' => false, 'message' => 'Too many codes tried. Please wait a few minutes.']);
+            $answer(['ok' => false, 'message' => t('Too many codes tried. Please wait a few minutes.')]);
         }
         $code = Coupons::normalize((string) ($_POST['coupon'] ?? ''));
         $c = $code !== '' ? Coupons::find($code) : null;
@@ -1017,14 +1021,14 @@ class StoreController
             if ($code !== '') {
                 rate_limit_hit($limitKey, 10, 600);
             }
-            $answer(['ok' => false, 'message' => $code === '' ? 'Type a discount code.' : "There's no code $code. Check it and try again."]);
+            $answer(['ok' => false, 'message' => $code === '' ? t('Type a discount code.') : t("There's no code {code}. Check it and try again.", ['code' => $code])]);
         }
         $cur = $this->storeCurrency();
         $user = auth();
         $email = trim((string) ($_POST['buyer_email'] ?? ''));
         $email = filter_var($email, FILTER_VALIDATE_EMAIL) ? $email : ($user['email'] ?? null);
         $page = !empty($_POST['page']) ? $this->activePage((string) $_POST['page']) : null;
-        $label = 'Code ' . $c['code'] . ': ' . Coupons::label($c, $cur['code']) . '.';
+        $label = t('Code {code}: {discount}.', ['code' => $c['code'], 'discount' => Coupons::label($c, $cur['code'])]);
 
         if ($page && !empty($this->pageItems($page))) {
             $why = Coupons::problem($c, 'store', 0, $cur['code'], $user['id'] ?? null, $email);
@@ -1040,7 +1044,7 @@ class StoreController
             ? array_values(array_filter(array_map(fn($id) => $this->activeProductById($id), $this->pageProductIds($page))))
             : array_values(array_filter([$this->activeProduct((string) ($_POST['slug'] ?? ''))]));
         if (!$products) {
-            $answer(['ok' => false, 'message' => 'Checkout is unavailable.']);
+            $answer(['ok' => false, 'message' => t('Checkout is unavailable.')]);
         }
         $out = [];
         $why = null;

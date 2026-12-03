@@ -10,14 +10,13 @@
         <div class="status-badge">
             <div class="status-glow"></div>
             <i class="fas fa-tools"></i>
-            <span>Maintenance</span>
+            <span><?= te('Maintenance') ?></span>
         </div>
 
-        <h1 class="maintenance-title">We're fine-tuning <br><span>our platform</span></h1>
+        <h1 class="maintenance-title"><?= th("We're fine-tuning {br}{hl}our platform{/hl}", ['br' => '<br>', 'hl' => '<span>', '/hl' => '</span>']) ?></h1>
 
         <p class="maintenance-text">
-            We are currently performing scheduled maintenance to bring you new features and improvements.
-            We'll be back online in just a moment.
+            <?= te("We are currently performing scheduled maintenance to bring you new features and improvements. We'll be back online in just a moment.") ?>
         </p>
 
         <?php 
@@ -32,7 +31,7 @@
 
         <?php if ($until): ?>
             <div class="completion-meta">
-                <span class="meta-label">Estimated completion</span>
+                <span class="meta-label"><?= te('Estimated completion') ?></span>
                 <span class="meta-value" id="completionTime" data-utc="<?= date('c', strtotime($until)) ?>">
                     <?= date('h:i A | d M Y', strtotime($until)) ?>
                 </span>
@@ -41,17 +40,17 @@
             <div id="countdown" class="countdown-grid">
                 <div class="timer-card">
                     <span id="hours" class="timer-num">00</span>
-                    <span class="timer-tag">Hours</span>
+                    <span class="timer-tag"><?= te('Hours') ?></span>
                 </div>
                 <div class="timer-divider">:</div>
                 <div class="timer-card">
                     <span id="minutes" class="timer-num">00</span>
-                    <span class="timer-tag">Minutes</span>
+                    <span class="timer-tag"><?= te('Minutes') ?></span>
                 </div>
                 <div class="timer-divider">:</div>
                 <div class="timer-card">
                     <span id="seconds" class="timer-num">00</span>
-                    <span class="timer-tag">Seconds</span>
+                    <span class="timer-tag"><?= te('Seconds') ?></span>
                 </div>
             </div>
 
@@ -70,7 +69,7 @@
                     const diff = endTime - now;
 
                     if (diff < 0) {
-                        document.getElementById('countdown').innerHTML = "<div class='ready-badge'>Ready for launch!</div>";
+                        document.getElementById('countdown').innerHTML = "<div class='ready-badge'>" + <?= json_encode(te('Ready for launch!'), JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_UNESCAPED_UNICODE) ?> + "</div>";
                         return;
                     }
 
@@ -122,7 +121,7 @@
 
         <div class="card-footer">
             <div class="footer-line"></div>
-            <p>Thank you for your patience</p>
+            <p><?= te('Thank you for your patience') ?></p>
             <div class="footer-line"></div>
         </div>
     </div>

@@ -113,6 +113,7 @@ if ($isSecure) {
 
 checkRememberLogin();
 auth_sync();
+locale_boot($isSecure);
 
 require '../routes.php';
 

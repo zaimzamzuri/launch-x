@@ -39,6 +39,13 @@ Notes for anyone changing this code, people and coding agents alike. The rules i
 - `local_date($value, $format)` for every date or time shown on a page: it uses the member's time zone. `iso_date()` for `<time datetime>` and files.
 - Errors: `logSystemError($level, $message, $file, $line, $trace)`, never `error_log` directly.
 
+### Languages
+- Every word a member or guest sees goes through the translation helpers, with the English text as the key: `te('Save changes')` in HTML, `t('...')` in PHP (flash messages, JSON for member pages), `th('Read the {terms}', ['terms' => $linkHtml])` when a placeholder holds HTML, `tn('{n} day', '{n} days', $n)` for counts. In JavaScript: `js(t('...'))` inside an HTML attribute (`onclick="..."`), but `json_encode(t('...'), JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_UNESCAPED_UNICODE)` inside a `<script>` block (`js()` escapes for HTML, which breaks a script). Values go in `{placeholders}`; never glue translated pieces into a sentence.
+- Never pass `t()` as the default of `setting()`: a missing setting saves its default, which would keep one visitor's language for everyone. Write `setting('key') ?? t('...')`.
+- Then add the Malay line to [lang/ms.php](lang/ms.php) (Bahasa Melayu as written in Malaysia) and run `php scripts/lang.php --check`: it lists every line a language is missing. The `i18n` test fails while one is.
+- Not translated: the admin panel, API responses, logs, and anything an admin typed (plan names, page text, email templates, which have their own copies per language).
+- Emails to someone other than the visitor: `send_template_mail()` picks the recipient's language on its own; format dates and amounts for it inside `with_locale(user_locale($user), fn () => ...)`.
+
 ## Writing for the screen
 - Sentence case for headings, labels and buttons ("Save changes", not "Save Changes").
 - Plain words; say what happens and what to do next.
@@ -47,4 +54,4 @@ Notes for anyone changing this code, people and coding agents alike. The rules i
 - Pages must not scroll sideways on a 390 px phone.
 
 ## Tests
-End-to-end tests in [tests/run.php](tests/run.php) drive a running copy of the app like a browser. How to run them: [tests/README.md](tests/README.md). Run the groups your change touches (`auth`, `sso`, `payments`, `mail`, `admin`, `api`, `billing`, `invoices`, `affiliates`, `teams`), and `php -l` every changed file.
+End-to-end tests in [tests/run.php](tests/run.php) drive a running copy of the app like a browser. How to run them: [tests/README.md](tests/README.md). Run the groups your change touches (`auth`, `sso`, `payments`, `mail`, `admin`, `api`, `billing`, `invoices`, `affiliates`, `teams`, `i18n`), and `php -l` every changed file.

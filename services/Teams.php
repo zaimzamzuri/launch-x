@@ -168,13 +168,13 @@ final class Teams
     {
         $email = strtolower(trim($email));
         if (!filter_var($email, FILTER_VALIDATE_EMAIL) || strlen($email) > 190) {
-            return [false, 'Enter a valid email address.'];
+            return [false, t('Enter a valid email address.')];
         }
         if (!self::canOwn($owner)) {
-            return [false, "Your plan doesn't include a team."];
+            return [false, t("Your plan doesn't include a team.")];
         }
         if ($email === strtolower((string) $owner['email'])) {
-            return [false, "That's your own email. You already have access."];
+            return [false, t("That's your own email. You already have access.")];
         }
         $team = self::ensureFor($owner);
         $seats = self::seatsOf($owner);
@@ -183,14 +183,14 @@ final class Teams
         $have->execute([$team['id'], $email]);
         $row = $have->fetch(PDO::FETCH_ASSOC);
         if ($row && $row['joined_at'] !== null) {
-            return [false, 'That person is already on your team.'];
+            return [false, t('That person is already on your team.')];
         }
         $open = $row && !empty($row['invite_expires_at']) && strtotime($row['invite_expires_at']) > time();
         if (!$open && self::taken((int) $team['id']) >= $seats - 1) {
-            return [false, 'Every seat is taken. Remove someone or cancel an invite first, or move to a plan with more seats.'];
+            return [false, t('Every seat is taken. Remove someone or cancel an invite first, or move to a plan with more seats.')];
         }
         if (!rate_limit_hit('team-invite:' . $team['id'], self::INVITES_PER_HOUR, 3600)) {
-            return [false, 'Too many invites in the last hour. Please try again later.'];
+            return [false, t('Too many invites in the last hour. Please try again later.')];
         }
         [$token, $hash] = self::newToken();
         $until = date('Y-m-d H:i:s', time() + self::INVITE_DAYS * 86400);
@@ -220,7 +220,7 @@ final class Teams
         $s->execute([$memberId, $team['id'] ?? 0]);
         $email = $s->fetchColumn();
         if ($email === false) {
-            return [false, 'That invite is gone.'];
+            return [false, t('That invite is gone.')];
         }
         return self::invite($owner, (string) $email);
     }
@@ -247,20 +247,20 @@ final class Teams
     public static function joinProblem(array $invite, array $user): ?string
     {
         if ($invite['expired']) {
-            return 'This invite has run out. Ask ' . ($invite['owner_name'] ?: 'the owner') . ' to send a new one.';
+            return t('This invite has run out. Ask {name} to send a new one.', ['name' => $invite['owner_name'] ?: t('the owner')]);
         }
         if (strtolower((string) $user['email']) !== strtolower((string) $invite['email'])) {
-            return 'This invite is for ' . $invite['email'] . '. Sign in with that email address to join.';
+            return t('This invite is for {email}. Sign in with that email address to join.', ['email' => $invite['email']]);
         }
         if ((int) $invite['owner_id'] === (int) $user['id']) {
-            return 'This is your own team.';
+            return t('This is your own team.');
         }
         if (self::membership((int) $user['id'])) {
-            return "You're already on a team. Leave it first, from the Team page.";
+            return t("You're already on a team. Leave it first, from the Team page.");
         }
         $own = self::ofOwner((int) $user['id']);
         if ($own && self::taken((int) $own['id']) > 0) {
-            return 'You run a team of your own. Remove its members and invites first.';
+            return t('You run a team of your own. Remove its members and invites first.');
         }
         return null;
     }
@@ -270,14 +270,16 @@ final class Teams
     {
         $invite = self::findInvite($token);
         if (!$invite) {
-            return [false, 'This invite link is not valid any more. It may have been used, cancelled or replaced by a newer one.'];
+            return [false, t('This invite link is not valid any more. It may have been used, cancelled or replaced by a newer one.')];
         }
         if ($problem = self::joinProblem($invite, $user)) {
             return [false, $problem];
         }
         $owner = User::find((int) $invite['owner_id']) ?: null;
         if (!$owner || !self::canOwn($owner)) {
-            return [false, ($invite['owner_name'] ?: 'The owner') . "'s plan doesn't include a team right now."];
+            return [false, $invite['owner_name']
+                ? t("{name}'s plan doesn't include a team right now.", ['name' => $invite['owner_name']])
+                : t("The owner's plan doesn't include a team right now.")];
         }
         $db = db();
         $db->beginTransaction();
@@ -288,21 +290,21 @@ final class Teams
             $joined->execute([$invite['team_id']]);
             if ((int) $joined->fetchColumn() >= self::seatsOf($owner) - 1) {
                 $db->rollBack();
-                return [false, 'Every seat on this team is taken. Ask ' . ($invite['owner_name'] ?: 'the owner') . ' to free one up.'];
+                return [false, t('Every seat on this team is taken. Ask {name} to free one up.', ['name' => $invite['owner_name'] ?: t('the owner')])];
             }
             $up = $db->prepare("UPDATE team_members SET user_id = ?, joined_at = NOW(), token_hash = NULL, invite_expires_at = NULL
                 WHERE id = ? AND joined_at IS NULL AND token_hash = ?");
             $up->execute([(int) $user['id'], $invite['id'], hash('sha256', $token)]);
             if ($up->rowCount() !== 1) {
                 $db->rollBack();
-                return [false, 'This invite link is not valid any more.'];
+                return [false, t('This invite link is not valid any more.')];
             }
             $db->commit();
         } catch (PDOException $e) {
             if ($db->inTransaction()) {
                 $db->rollBack();
             }
-            return [false, "You're already on a team. Leave it first, from the Team page."];
+            return [false, t("You're already on a team. Leave it first, from the Team page.")];
         }
         self::forget((int) $user['id']);
         Webhooks::event('team.member_joined', self::eventData($invite['team_id'], $invite['team_name'], $owner, $user));
@@ -334,7 +336,7 @@ final class Teams
     {
         $name = trim(preg_replace('/\s+/u', ' ', $name));
         if ($name === '' || mb_strlen($name) > 100) {
-            return [false, 'Give the team a name of up to 100 characters.'];
+            return [false, t('Give the team a name of up to 100 characters.')];
         }
         $team = self::ensureFor($owner);
         db()->prepare("UPDATE teams SET name = ? WHERE id = ?")->execute([$name, $team['id']]);

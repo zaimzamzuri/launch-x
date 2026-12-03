@@ -1,5 +1,6 @@
 <!DOCTYPE html>
-<html lang="en" id="html-root">
+<?php $pageLocale = current_locale(); ?>
+<html lang="<?= htmlspecialchars($pageLocale) ?>" dir="<?= available_locales()[$pageLocale]['dir'] ?? 'ltr' ?>" id="html-root">
 
 <head>
     <script>
@@ -19,7 +20,7 @@
     $seoTitle = setting('seo_title');
     $appName = setting('app_name', 'LaunchX');
     $pageTitle = !empty($seoTitle) ? $seoTitle : $appName;
-    $seoDesc = setting('seo_description', 'Experience the next generation SaaS launcher with complete user and subscription management with ' . $appName . '.');
+    $seoDesc = setting('seo_description') ?? t('Experience the next generation SaaS launcher with complete user and subscription management with {app}.', ['app' => $appName]);
     $favicon = setting('app_favicon');
     if (empty($favicon)) {
         $favicon = file_exists(ROOT_PATH . '/public/assets/favicon.webp') ? 'assets/favicon.webp' : 'assets/favicon.png';
@@ -84,7 +85,7 @@
     <meta property="og:title" content="<?= htmlspecialchars($pageTitle) ?>">
     <meta property="og:description" content="<?= htmlspecialchars($seoDesc) ?>">
     <meta property="og:site_name" content="<?= htmlspecialchars($appName) ?>">
-    <meta property="og:locale" content="<?= htmlspecialchars(setting('og_locale', 'en_US')) ?>">
+    <meta property="og:locale" content="<?= htmlspecialchars($pageLocale === default_locale() ? setting('og_locale', 'en_US') : (lang_file($pageLocale)['og'] ?? setting('og_locale', 'en_US'))) ?>">
     <meta property="og:logo" content="<?= url(setting('og_logo_path', $faviconPath)) ?>">
     <?php if ($sharingBanner): ?>
         <meta property="og:image" content="<?= htmlspecialchars(url($sharingBanner)) ?>">
@@ -267,6 +268,24 @@
             display: flex;
             align-items: center;
             gap: 8px;
+            flex-shrink: 0;
+            padding-left: 8px;
+        }
+
+        /* Buttons keep to one line in every language; a long app name gives way instead */
+        .nav-link,
+        .nav-btn {
+            white-space: nowrap;
+        }
+
+        @media (max-width: 480px) {
+            nav.app-bar { padding: 0 14px; }
+            .nav-brand { display: block; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+            .nav-right { gap: 6px; }
+            .nav-link { padding: 6px 8px; }
+            .nav-btn { padding: 6px 11px; }
+            .lang-pick { padding: 0 9px; }
+            .lang-pick i { display: none; }
         }
 
         .nav-link {
@@ -341,6 +360,16 @@
             color: var(--text);
             background: var(--border);
         }
+
+        /* Language menu (helpers.php locale_menu) */
+        .lang-menu { margin: 0; display: inline-flex; }
+        .lang-pick { position: relative; display: inline-flex; align-items: center; gap: 6px; height: 34px; padding: 0 10px; border-radius: 7px;
+            background: var(--surface-2); border: 1px solid var(--border); color: var(--text-2); font-size: 12px; font-weight: 700;
+            letter-spacing: .04em; cursor: pointer; transition: color .15s, background .15s; }
+        .lang-pick:hover { color: var(--text); background: var(--border); }
+        .lang-pick:focus-within { outline: 2px solid var(--accent); outline-offset: 2px; }
+        .lang-pick i { font-size: 13px; }
+        .lang-pick select { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; font-size: 16px; border: 0; }
 
         .icon-sun,
         .icon-moon {
@@ -1382,9 +1411,9 @@
         <!-- Scrolling text -->
         <div style="flex:1; overflow:hidden; white-space:nowrap;">
             <div style="display:inline-block; padding-left:100%; animation:marquee 20s linear infinite; font-weight:600; font-size:14px;">
-                <?= htmlspecialchars(setting('campaign_text', 'Sale on now')) ?>
+                <?= htmlspecialchars(setting('campaign_text') ?? t('Sale on now')) ?>
                 &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;
-                <?= htmlspecialchars(setting('campaign_text', 'Sale on now')) ?>
+                <?= htmlspecialchars(setting('campaign_text') ?? t('Sale on now')) ?>
             </div>
         </div>
         <!-- Timer -->
@@ -1450,17 +1479,17 @@
     <?php if (isImpersonating()): ?>
         <div
             style="background: #fbbf24; color: #78350f; padding: 8px 24px; font-size: 12px; font-weight: 600; text-align: center; border-bottom: 1px solid #d97706;">
-            You are currently impersonating <strong><?= htmlspecialchars(auth()['name']) ?></strong>.
+            <?= th('You are currently impersonating {name}.', ['name' => '<strong>' . htmlspecialchars(auth()['name']) . '</strong>']) ?>
             <form method="POST" action="<?= url('admin/stop-impersonating') ?>" style="display:inline; margin:0">
                 <?php csrf_field(); ?>
-                <button type="submit" style="margin-left: 15px; color: #78350f; text-decoration: underline; background: none; border: 0; padding: 0; font: inherit; cursor: pointer;">Back to admin</button>
+                <button type="submit" style="margin-left: 15px; color: #78350f; text-decoration: underline; background: none; border: 0; padding: 0; font: inherit; cursor: pointer;"><?= te('Back to admin') ?></button>
             </form>
         </div>
     <?php endif; ?>
 
     <div class="app-shell">
         <?php if (auth() && isset($view) && ((!str_starts_with($view, 'home/') && !str_starts_with($view, 'store/')) || $view === 'dashboard/notifications')): ?>
-            <aside id="app-sidebar" aria-label="Menu">
+            <aside id="app-sidebar" aria-label="<?= te('Menu') ?>">
                 <?php include __DIR__ . '/partials/sidebar.php'; ?>
             </aside>
         <?php endif; ?>
@@ -1587,13 +1616,13 @@
             <div class="promo-container">
                 <div class="promo-img-wrapper" <?= !empty($promoUrl) ? 'onclick="window.location.href=\'' . url($promoUrl) . '\'"' : '' ?>
                     style="<?= empty($promoUrl) ? 'cursor: default;' : 'cursor: pointer;' ?>">
-                    <img src="<?= htmlspecialchars(url($promoImg)) ?>" alt="Promotion" class="promo-img">
+                    <img src="<?= htmlspecialchars(url($promoImg)) ?>" alt="<?= te('Promotion') ?>" class="promo-img">
                 </div>
                 <div class="promo-footer">
-                    <button class="promo-close-btn" onclick="closePromo()">Close</button>
+                    <button class="promo-close-btn" onclick="closePromo()"><?= te('Close') ?></button>
                     <label class="promo-opt-out">
                         <input type="checkbox" id="promo-opt-out-check">
-                        Don't show this for today
+                        <?= te("Don't show this for today") ?>
                     </label>
                 </div>
             </div>

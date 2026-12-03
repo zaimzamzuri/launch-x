@@ -105,7 +105,7 @@ final class Tax
     public static function label(array $t): string
     {
         $rate = rtrim(rtrim(number_format((float) ($t['rate'] ?? 0), 3, '.', ''), '0'), '.');
-        return trim(($t['name'] ?? '') ?: 'Tax') . ' ' . $rate . '%';
+        return trim(($t['name'] ?? '') ?: t('Tax')) . ' ' . $rate . '%';
     }
 
     // Where a buyer is, best guess: their billing country, else what Cloudflare or the IP lookup
@@ -169,6 +169,6 @@ final class Tax
     public static function idLabel(): string
     {
         $l = trim((string) setting('tax_id_label', 'Tax ID'));
-        return $l !== '' ? mb_substr($l, 0, 40) : 'Tax ID';
+        return $l !== '' ? mb_substr($l, 0, 40) : t('Tax ID');
     }
 }

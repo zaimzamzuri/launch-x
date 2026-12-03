@@ -156,15 +156,15 @@ class SubscriptionController
             $s->execute([(int) ($_POST['plan_id'] ?? 0)]);
             $plan = $s->fetch(PDO::FETCH_ASSOC) ?: null;
             if (!$plan) {
-                redirect_with(url('subscription'), 'error', 'Please choose a plan.');
+                redirect_with(url('subscription'), 'error', t('Please choose a plan.'));
             }
         }
         $days = trial_days_for($plan);
         if ($days < 1) {
-            redirect_with(url('subscription'), 'error', 'This plan has no free trial.');
+            redirect_with(url('subscription'), 'error', t('This plan has no free trial.'));
         }
         if (!trial_available($user)) {
-            redirect_with(url('subscription'), 'error', "A free trial is for new members, once. You can choose a plan below.");
+            redirect_with(url('subscription'), 'error', t("A free trial is for new members, once. You can choose a plan below."));
         }
 
         $db = db();
@@ -176,7 +176,7 @@ class SubscriptionController
             $take->execute([$days, $plan['id'] ?? null, $user['id']]);
             if ($take->rowCount() === 0) {
                 $db->rollBack();
-                redirect_with(url('subscription'), 'error', "A free trial is for new members, once. You can choose a plan below.");
+                redirect_with(url('subscription'), 'error', t("A free trial is for new members, once. You can choose a plan below."));
             }
             $order = 'TRIAL-' . str_pad((string) random_int(0, 999999), 6, '0', STR_PAD_LEFT) . '-' . date('ymd');
             $currency = !empty($user['currency_code']) && $plan ? strtoupper((string) $user['currency_code']) : global_currency()['code'];
@@ -189,12 +189,12 @@ class SubscriptionController
                 $db->rollBack();
             }
             logSystemError('error', 'Starting a free trial: ' . $e->getMessage(), __FILE__, __LINE__);
-            redirect_with(url('subscription'), 'error', "The free trial didn't start. Please try again.");
+            redirect_with(url('subscription'), 'error', t("The free trial didn't start. Please try again."));
         }
 
         $me = User::find((int) $user['id']);
         Webhooks::event('trial.started', ['user' => Webhooks::userData($me), 'plan' => $plan ? ['id' => (int) $plan['id'], 'name' => $plan['name']] : null, 'days' => $days]);
-        redirect_with(url('subscription'), 'success', "Your $days-day free trial has started. It ends on " . local_date($me['expires_at'], 'M j, Y') . '.');
+        redirect_with(url('subscription'), 'success', t('Your {n}-day free trial has started. It ends on {date}.', ['n' => $days, 'date' => local_date($me['expires_at'], 'M j, Y')]));
     }
 
     // POST subscription/coupon: apply a discount code to this member's plan page, or take it off.
@@ -206,7 +206,7 @@ class SubscriptionController
         }
         if (!empty($_POST['remove'])) {
             unset($_SESSION['plan_coupon']);
-            redirect_with(url('subscription'), 'success', 'The discount code was taken off.');
+            redirect_with(url('subscription'), 'success', t('The discount code was taken off.'));
         }
         $this->takeCoupon((string) ($_POST['code'] ?? ''));
         redirect(url('subscription'));
@@ -218,14 +218,14 @@ class SubscriptionController
         $user = auth();
         $limitKey = 'coupon:' . client_ip();
         if (rate_limited($limitKey, 10)) {
-            flash('error', 'Too many codes tried. Please wait a few minutes.');
+            flash('error', t('Too many codes tried. Please wait a few minutes.'));
             return;
         }
         $code = Coupons::normalize($typed);
         $c = $code !== '' ? Coupons::find($code) : null;
         if (!$c) {
             rate_limit_hit($limitKey, 10, 600);
-            flash('error', $code === '' ? 'Type a discount code.' : "There's no code $code. Check it and try again.");
+            flash('error', $code === '' ? t('Type a discount code.') : t("There's no code {code}. Check it and try again.", ['code' => $code]));
             return;
         }
         $why = Coupons::problem($c, 'plan', null, null, (int) $user['id'], $user['email']);
@@ -235,7 +235,7 @@ class SubscriptionController
         }
         $_SESSION['plan_coupon'] = $c['code'];
         $currency = setting('pricing_model', 'flexible') === 'fixed' && !empty($user['currency_code']) ? strtoupper((string) $user['currency_code']) : global_currency()['code'];
-        flash('success', 'The code ' . $c['code'] . ' is on: ' . Coupons::label($c, $currency) . '.');
+        flash('success', t('The code {code} is on: {discount}.', ['code' => $c['code'], 'discount' => Coupons::label($c, $currency)]));
     }
 
     public function sync($id)
@@ -250,7 +250,7 @@ class SubscriptionController
         $tx = $stmt->fetch(PDO::FETCH_ASSOC);
 
         if (!$tx) {
-            redirect_with(url('subscription?sync=failed'), 'error', 'Transaction not found.');
+            redirect_with(url('subscription?sync=failed'), 'error', t('Transaction not found.'));
         }
 
         if (!empty($tx['payment_id']) && strpos($tx['payment_id'], 'cs_') === 0) {
@@ -261,13 +261,13 @@ class SubscriptionController
                     $this->updateSubscription($tx['order_number'], 'paid', $session['payment_intent'] ?? null, 'Success', $session);
                     $_SESSION['payment_modal'] = [
                         'status' => '3',
-                        'description' => 'Success',
+                        'description' => t('Success'),
                         'order_number' => $tx['order_number']
                     ];
                 } else {
                     $_SESSION['payment_modal'] = [
                         'status' => '0',
-                        'description' => 'Stripe payment is still pending or not completed.',
+                        'description' => t('Stripe payment is still pending or not completed.'),
                         'order_number' => $tx['order_number']
                     ];
                 }
@@ -275,7 +275,7 @@ class SubscriptionController
             } catch (Exception $e) {
                 $_SESSION['payment_modal'] = [
                     'status' => '2',
-                    'description' => 'Stripe sync error: ' . $e->getMessage(),
+                    'description' => t('Stripe sync error: {error}', ['error' => $e->getMessage()]),
                     'order_number' => $tx['order_number']
                 ];
                 redirect(url('subscription'));
@@ -300,6 +300,8 @@ class SubscriptionController
                     $remoteStatus = (string) ($remoteTx['status'] ?? '');
                     $currentRemoteStatus = $remoteStatus;
                     $remoteDescription = $remoteTx['status_description'] ?? ($remoteStatus == '3' ? 'Success' : 'Still pending');
+                    // The same, in the member's language, for the modal (the stored description stays as is)
+                    $modalDescription = $remoteTx['status_description'] ?? ($remoteStatus == '3' ? t('Success') : t('Still pending'));
                     $statusMap = [
                         '0' => 'pending',
                         '1' => 'pending',
@@ -325,14 +327,14 @@ class SubscriptionController
             if ($foundMatch) {
                 $_SESSION['payment_modal'] = [
                     'status' => $currentRemoteStatus,
-                    'description' => $remoteDescription,
+                    'description' => $modalDescription,
                     'order_number' => $tx['order_number']
                 ];
                 redirect(url('subscription'));
             } else {
                 $_SESSION['payment_modal'] = [
                     'status' => '2', // Failed
-                    'description' => 'No matching record found on payment gateway for order ' . $tx['order_number'],
+                    'description' => t('No matching record found on payment gateway for order {order}', ['order' => $tx['order_number']]),
                     'order_number' => $tx['order_number']
                 ];
                 redirect(url('subscription'));
@@ -341,7 +343,7 @@ class SubscriptionController
         } catch (Exception $e) {
             $_SESSION['payment_modal'] = [
                 'status' => '2',
-                'description' => 'Sync error: ' . $e->getMessage(),
+                'description' => t('Sync error: {error}', ['error' => $e->getMessage()]),
                 'order_number' => $tx['order_number'] ?? 'N/A'
             ];
             redirect(url('subscription'));
@@ -357,27 +359,27 @@ class SubscriptionController
         $orderNumber = trim((string) ($_POST['order_number'] ?? ''));
 
         if ($orderNumber === '' || strlen($orderNumber) > 100) {
-            redirect_with(url('subscription'), 'error', 'Order number cannot be empty.');
+            redirect_with(url('subscription'), 'error', t('Order number cannot be empty.'));
         }
         if (!redeem_available()) {
-            redirect_with(url('subscription'), 'error', 'Redeeming is not available right now.');
+            redirect_with(url('subscription'), 'error', t('Redeeming is not available right now.'));
         }
         // Each try asks Bayarcash; a handful an hour is plenty for a person
         if (!rate_limit_hit('redeem:' . $user['id'], 10, 3600)) {
-            redirect_with(url('subscription'), 'error', 'Too many tries. Please wait an hour and try again.');
+            redirect_with(url('subscription'), 'error', t('Too many tries. Please wait an hour and try again.'));
         }
 
         // 1. Prevent duplicate redemption - check local database
         $stmt = db()->prepare("SELECT id FROM subscriptions WHERE order_number = ?");
         $stmt->execute([$orderNumber]);
         if ($stmt->fetch()) {
-            redirect_with(url('subscription'), 'error', 'This order number has already been redeemed.');
+            redirect_with(url('subscription'), 'error', t('This order number has already been redeemed.'));
         }
         // An order from this site's own store is never a payment link purchase
         $stmt = db()->prepare("SELECT id FROM orders WHERE order_number = ?");
         $stmt->execute([$orderNumber]);
         if ($stmt->fetch()) {
-            redirect_with(url('subscription'), 'error', 'That order was not paid through a payment link that can be redeemed here.');
+            redirect_with(url('subscription'), 'error', t('That order was not paid through a payment link that can be redeemed here.'));
         }
 
         // 2. Fetch from Bayarcash Gateway
@@ -397,13 +399,13 @@ class SubscriptionController
             }
 
             if (!$foundMatch) {
-                redirect_with(url('subscription'), 'error', 'No matching transaction found on the payment gateway.');
+                redirect_with(url('subscription'), 'error', t('No matching transaction found on the payment gateway.'));
             }
 
             // 3. Verify Payment Status on Gateway (Status 3 = Paid / Approved)
             $remoteStatus = (string) ($remoteTxToRedeem['status'] ?? '');
             if ($remoteStatus !== '3') {
-                redirect_with(url('subscription'), 'error', 'This transaction has not been paid successfully.');
+                redirect_with(url('subscription'), 'error', t('This transaction has not been paid successfully.'));
             }
 
             // 4. Verify Payer Email matches currently logged in User Email
@@ -411,13 +413,13 @@ class SubscriptionController
             $currentUserEmail = strtolower(trim($user['email']));
 
             if ($payerEmail !== $currentUserEmail) {
-                redirect_with(url('subscription'), 'error', 'Payment email does not match your account email.');
+                redirect_with(url('subscription'), 'error', t('Payment email does not match your account email.'));
             }
 
             // 4.5. Only purchases from the payment links the admin listed (redeem_available() needs one)
             $portalName = strtolower(trim((string) ($remoteTxToRedeem['portal'] ?? '')));
             if ($portalName === '' || !in_array($portalName, redeem_portals(), true)) {
-                redirect_with(url('subscription'), 'error', 'That order was not paid through a payment link that can be redeemed here.');
+                redirect_with(url('subscription'), 'error', t('That order was not paid through a payment link that can be redeemed here.'));
             }
 
             // 5. Record it in the subscriptions table first (no affiliate, no pixel): order_number is
@@ -447,7 +449,7 @@ class SubscriptionController
             } catch (PDOException $e) {
                 $db->rollBack();
                 if ($e->getCode() === '23000') {
-                    redirect_with(url('subscription'), 'error', 'This order number has already been redeemed.');
+                    redirect_with(url('subscription'), 'error', t('This order number has already been redeemed.'));
                 }
                 throw $e;
             }
@@ -455,7 +457,7 @@ class SubscriptionController
             // Set success modal info
             $_SESSION['payment_modal'] = [
                 'status' => '3',
-                'description' => 'Lifetime access redeemed. Thank you!',
+                'description' => t('Lifetime access redeemed. Thank you!'),
                 'order_number' => $orderNumber
             ];
 
@@ -463,7 +465,7 @@ class SubscriptionController
 
         } catch (Exception $e) {
             logSystemError('error', 'Redeem ' . $orderNumber . ': ' . $e->getMessage(), __FILE__, __LINE__);
-            redirect_with(url('subscription'), 'error', 'Could not check that order with the payment gateway. Please try again later.');
+            redirect_with(url('subscription'), 'error', t('Could not check that order with the payment gateway. Please try again later.'));
         }
     }
 
@@ -500,7 +502,7 @@ class SubscriptionController
             $plan = $stmt->fetch(PDO::FETCH_ASSOC);
             
             if (!$plan) {
-                redirect_with(url('subscription'), 'error', 'Invalid plan selected.');
+                redirect_with(url('subscription'), 'error', t('Invalid plan selected.'));
             }
 
             // Server-side tier lock: if user has active sub, only allow same plan
@@ -523,7 +525,7 @@ class SubscriptionController
 
                 if ($currentPlanIdRow && (int)$currentPlanIdRow !== $planId) {
                     if (!isset($_POST['agree_to_overwrite'])) {
-                        redirect_with(url('subscription'), 'error', 'Cannot change plans while subscription is active. Contact support.');
+                        redirect_with(url('subscription'), 'error', t('Cannot change plans while subscription is active. Contact support.'));
                     }
                 }
             }
@@ -532,7 +534,7 @@ class SubscriptionController
             // Multi-currency: charge in the user's tied currency using the plan's explicit price for it.
             $chargeCurrency = !empty($user['currency_code']) ? $user['currency_code'] : $chargeCurrency;
             if (explicit_price($plan, $chargeCurrency) === null) {
-                redirect_with(url('subscription'), 'error', 'This plan has no price in ' . strtoupper($chargeCurrency) . ' yet. Please choose another plan, or contact us.');
+                redirect_with(url('subscription'), 'error', t('This plan has no price in {currency} yet. Please choose another plan, or contact us.', ['currency' => strtoupper($chargeCurrency)]));
             }
             // The plan's price in that currency, after its discount or the campaign's (plan_offer)
             $amount = plan_offer($plan, $chargeCurrency)['price'];
@@ -572,7 +574,7 @@ class SubscriptionController
         }
         $amount = round($amount, currency_decimals($chargeCurrency));
         if ($amount <= 0) {
-            redirect_with(url('subscription'), 'error', 'That plan has no price to pay.');
+            redirect_with(url('subscription'), 'error', t('That plan has no price to pay.'));
         }
 
         // The discount code applied on the plan page, checked again for this plan, currency and member
@@ -582,10 +584,10 @@ class SubscriptionController
             $coupon = Coupons::find($code);
             $why = $coupon
                 ? Coupons::problem($coupon, 'plan', $pricingModel === 'fixed' ? (int) $planId : 0, $chargeCurrency, (int) $user['id'], $user['email'])
-                : "The code $code no longer exists.";
+                : t('The code {code} no longer exists.', ['code' => $code]);
             if ($why !== null) {
                 unset($_SESSION['plan_coupon']);
-                redirect_with(url('subscription'), 'error', $why . ' It has been taken off: check the price, then try again.');
+                redirect_with(url('subscription'), 'error', t('{problem} It has been taken off: check the price, then try again.', ['problem' => $why]));
             }
             $discount = Coupons::discount($coupon, $amount, $chargeCurrency);
             $amount = round($amount - $discount, currency_decimals($chargeCurrency));
@@ -607,10 +609,10 @@ class SubscriptionController
         if (!$free) {
             $gateway = payment_gateway($gatewayName);
             if ($gateway === null || !payment_gateway_enabled($gatewayName)) {
-                redirect_with(url('subscription'), 'error', 'Please choose a payment method.');
+                redirect_with(url('subscription'), 'error', t('Please choose a payment method.'));
             }
             if (!payment_gateway_takes($gatewayName, $chargeCurrency)) {
-                redirect_with(url('subscription'), 'error', $gateway['name'] . ' can\'t take payments in ' . strtoupper($chargeCurrency) . '. Please choose another payment method.');
+                redirect_with(url('subscription'), 'error', t("{gateway} can't take payments in {currency}. Please choose another payment method.", ['gateway' => $gateway['name'], 'currency' => strtoupper($chargeCurrency)]));
             }
         }
 
@@ -644,7 +646,7 @@ class SubscriptionController
 
         if ($free) {
             $this->updateSubscription($orderNumber, 'paid', null, 'Paid in full with the code ' . $coupon['code']);
-            $_SESSION['payment_modal'] = ['status' => '3', 'description' => 'Success', 'order_number' => $orderNumber];
+            $_SESSION['payment_modal'] = ['status' => '3', 'description' => t('Success'), 'order_number' => $orderNumber];
             redirect(url('subscription?payment=success'));
         }
 
@@ -685,7 +687,7 @@ class SubscriptionController
         }
         db()->prepare("UPDATE subscriptions SET status = 'failed', status_description = ? WHERE order_number = ? AND status = 'pending'")
             ->execute(['Could not start the payment', $orderNumber]);
-        redirect_with(url('subscription'), 'error', 'Could not start the payment. Please try again, or choose another payment method.');
+        redirect_with(url('subscription'), 'error', t('Could not start the payment. Please try again, or choose another payment method.'));
     }
 
     public function callback()
@@ -962,13 +964,13 @@ class SubscriptionController
             // The same "access updated" window Bayarcash payers get
             $_SESSION['payment_modal'] = [
                 'status' => '3',
-                'description' => 'Success',
+                'description' => t('Success'),
                 'order_number' => $orderNumber
             ];
             redirect(url('subscription?payment=success'));
         }
         
-        redirect_with(url('subscription?sync=failed'), 'error', 'Payment verification pending or failed.');
+        redirect_with(url('subscription?sync=failed'), 'error', t('Payment verification pending or failed.'));
     }
 
     // "Manage billing": Stripe's billing page for this member's own Stripe customer, made fresh each
@@ -977,7 +979,7 @@ class SubscriptionController
     {
         $me = User::find(auth()['id']);
         if (!billing_portal_available($me)) {
-            redirect_with(url('subscription'), 'error', "There's no billing page to open yet.");
+            redirect_with(url('subscription'), 'error', t("There's no billing page to open yet."));
         }
         $to = null;
         if (setting('gateway_stripe_enabled', '0') === '1' && !empty($me['stripe_customer_id'])) {
@@ -989,7 +991,7 @@ class SubscriptionController
         }
         $to = $to ?: trim((string) setting('stripe_portal_url', ''));
         if ($to === '' || !preg_match('#^https://#i', $to)) {
-            redirect_with(url('subscription'), 'error', "The billing page didn't open. Please try again in a minute, or contact support.");
+            redirect_with(url('subscription'), 'error', t("The billing page didn't open. Please try again in a minute, or contact support."));
         }
         header('Cache-Control: no-store');
         header('Location: ' . $to, true, 303);
@@ -1010,7 +1012,7 @@ class SubscriptionController
 
         // L2: per-user cooldown to avoid hammering the Stripe API.
         if (!empty($_SESSION['last_stripe_recheck']) && (time() - (int) $_SESSION['last_stripe_recheck']) < 30) {
-            $_SESSION['flash_error'] = 'Please wait a moment before rechecking again.';
+            $_SESSION['flash_error'] = t('Please wait a moment before rechecking again.');
             redirect(url('subscription'));
         }
         $_SESSION['last_stripe_recheck'] = time();
@@ -1023,13 +1025,13 @@ class SubscriptionController
             $customerId = $stripe->findCustomerIdByEmail($user['email']);
         }
         if (!$customerId) {
-            $_SESSION['flash_error'] = 'No Stripe customer was found for your account. If you just paid, wait a moment and try again.';
+            $_SESSION['flash_error'] = t('No Stripe customer was found for your account. If you just paid, wait a moment and try again.');
             redirect(url('subscription'));
         }
 
         $sub = $stripe->getActiveSubscription($customerId);
         if (!$sub) {
-            $_SESSION['flash_error'] = 'No active subscription was found on Stripe for your account.';
+            $_SESSION['flash_error'] = t('No active subscription was found on Stripe for your account.');
             redirect(url('subscription'));
         }
 
@@ -1050,7 +1052,7 @@ class SubscriptionController
             }
         }
         if (!$plan) {
-            $_SESSION['flash_error'] = 'Your Stripe subscription could not be matched to a plan on this site. Please contact support.';
+            $_SESSION['flash_error'] = t('Your Stripe subscription could not be matched to a plan on this site. Please contact support.');
             redirect(url('subscription'));
         }
 
@@ -1064,7 +1066,7 @@ class SubscriptionController
         // invoiced yet. Grant only against a real invoice id so the idempotency key matches the
         // webhook's (no double-grant) and there is an actual payment to credit.
         if (!$latestInvoice) {
-            $_SESSION['flash_error'] = 'Your subscription is still being set up on Stripe. Please try again in a minute.';
+            $_SESSION['flash_error'] = t('Your subscription is still being set up on Stripe. Please try again in a minute.');
             redirect(url('subscription'));
         }
 
@@ -1077,8 +1079,8 @@ class SubscriptionController
         $granted = $this->grantStripeRecurringAccess((int) $user['id'], $plan, $latestInvoice, $stripeSubId, $latestInvoice, $amount, $currency, 'Stripe recheck (manual)');
 
         $_SESSION['flash_success'] = $granted
-            ? 'Subscription verified with Stripe — your access has been updated.'
-            : 'Your subscription is already up to date.';
+            ? t('Subscription verified with Stripe — your access has been updated.')
+            : t('Your subscription is already up to date.');
         redirect(url('subscription'));
     }
 
@@ -1214,13 +1216,16 @@ class SubscriptionController
             ? $invoice['hosted_invoice_url'] : url('subscription');
         $attempt = (int) ($invoice['attempt_count'] ?? 1);
         if ($first && $u) {
-            send_template_mail_bg($u['email'], 'payment_failed', [
-                'name' => $u['name'],
-                'plan_name' => $plan['name'] ?? 'Pro',
-                'amount' => format_currency($amount, $currency),
-                'access_until' => local_date($u['expires_at'], 'j M Y', $u),
-                'pay_url' => $payUrl,
-            ]);
+            // The values in the email (the date) in the member's own language, as its template is
+            with_locale(user_locale($u), function () use ($u, $plan, $amount, $currency, $payUrl) {
+                send_template_mail_bg($u['email'], 'payment_failed', [
+                    'name' => $u['name'],
+                    'plan_name' => $plan['name'] ?? 'Pro',
+                    'amount' => format_currency($amount, $currency),
+                    'access_until' => local_date($u['expires_at'], 'j M Y', $u),
+                    'pay_url' => $payUrl,
+                ]);
+            });
         }
         admin_log('payment.failed', ['user', $userId, $u['email'] ?? ('#' . $userId)],
             ['amount' => $amount, 'currency' => $currency, 'attempt' => $attempt, 'access_until' => $u['expires_at'] ?? null, 'by' => 'Stripe'], 'system');
@@ -1667,29 +1672,32 @@ class SubscriptionController
         $warningUsers = $stmt->fetchAll(PDO::FETCH_ASSOC);
 
         foreach ($warningUsers as $user) {
-            $until = local_date($user['expires_at'], 'j M Y', $user);
-            if (!empty($user['payment_failed_at'])) {
-                send_template_mail_bg($user['email'], 'payment_retry_reminder', [
-                    'name' => $user['name'],
-                    'plan_name' => $user['plan_name'] ?? 'Pro',
-                    'access_until' => $until,
-                    'pay_url' => $billingUrl,
-                ]);
-            } elseif ((int) $user['in_trial'] === 1) {
-                send_template_mail_bg($user['email'], 'trial_ending', [
-                    'name' => $user['name'],
-                    'plan_name' => $user['plan_name'] ?? $appName,
-                    'days_left' => (string) max(1, (int) ceil((strtotime($user['expires_at']) - time()) / 86400)),
-                    'access_until' => $until,
-                    'billing_url' => $billingUrl,
-                ]);
-            } else {
-                send_template_mail_bg($user['email'], 'plan_expiry_warning', [
-                    'name' => $user['name'],
-                    'plan_name' => $user['plan_name'] ?? 'Pro',
-                    'billing_url' => $billingUrl
-                ]);
-            }
+            // The values in each email (its dates) in the member's own language, as its template is
+            with_locale(user_locale($user), function () use ($user, $appName, $billingUrl) {
+                $until = local_date($user['expires_at'], 'j M Y', $user);
+                if (!empty($user['payment_failed_at'])) {
+                    send_template_mail_bg($user['email'], 'payment_retry_reminder', [
+                        'name' => $user['name'],
+                        'plan_name' => $user['plan_name'] ?? 'Pro',
+                        'access_until' => $until,
+                        'pay_url' => $billingUrl,
+                    ]);
+                } elseif ((int) $user['in_trial'] === 1) {
+                    send_template_mail_bg($user['email'], 'trial_ending', [
+                        'name' => $user['name'],
+                        'plan_name' => $user['plan_name'] ?? $appName,
+                        'days_left' => (string) max(1, (int) ceil((strtotime($user['expires_at']) - time()) / 86400)),
+                        'access_until' => $until,
+                        'billing_url' => $billingUrl,
+                    ]);
+                } else {
+                    send_template_mail_bg($user['email'], 'plan_expiry_warning', [
+                        'name' => $user['name'],
+                        'plan_name' => $user['plan_name'] ?? 'Pro',
+                        'billing_url' => $billingUrl
+                    ]);
+                }
+            });
             $db->prepare("UPDATE users SET expiry_notice_sent_at = NOW() WHERE id = ?")->execute([$user['id']]);
         }
 
@@ -1708,11 +1716,13 @@ class SubscriptionController
         $expiredUsers = $stmt->fetchAll(PDO::FETCH_ASSOC);
 
         foreach ($expiredUsers as $user) {
-            send_template_mail_bg($user['email'], 'plan_expired', [
-                'name' => $user['name'],
-                'plan_name' => $user['plan_name'] ?? 'Pro',
-                'billing_url' => $billingUrl
-            ]);
+            with_locale(user_locale($user), function () use ($user, $billingUrl) {
+                send_template_mail_bg($user['email'], 'plan_expired', [
+                    'name' => $user['name'],
+                    'plan_name' => $user['plan_name'] ?? 'Pro',
+                    'billing_url' => $billingUrl
+                ]);
+            });
             $db->prepare("UPDATE users SET expired_notice_sent_at = NOW(), grace_from = NULL, payment_failed_at = NULL WHERE id = ?")->execute([$user['id']]);
             Webhooks::event('subscription.expired', Webhooks::userData($user) + ['plan_name' => $user['plan_name']]);
         }

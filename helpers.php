@@ -2,7 +2,7 @@
 
 // The LaunchX release this copy is: raise it with each release (CHANGELOG.md)
 if (!defined('LAUNCHX_VERSION')) {
-    define('LAUNCHX_VERSION', '1.4.0');
+    define('LAUNCHX_VERSION', '1.5.0');
 }
 
 function logSystemError($level, $message, $file = null, $line = null, $trace = null)
@@ -773,7 +773,7 @@ function auth_sync(): void
 
 function logoutUser()
 {
-    unset($_SESSION['user'], $_SESSION['original_admin_id'], $_SESSION['password_confirmed_at'], $_SESSION['auth_stamp']);
+    unset($_SESSION['user'], $_SESSION['original_admin_id'], $_SESSION['view_locale'], $_SESSION['password_confirmed_at'], $_SESSION['auth_stamp']);
     if (session_status() === PHP_SESSION_ACTIVE && !headers_sent()) {
         session_regenerate_id(true);
     }
@@ -784,7 +784,7 @@ function impersonateUser($user)
     if (!isset($_SESSION['original_admin_id'])) {
         $_SESSION['original_admin_id'] = auth()['id'];
     }
-    unset($_SESSION['password_confirmed_at']);
+    unset($_SESSION['password_confirmed_at'], $_SESSION['view_locale']);
     if (session_status() === PHP_SESSION_ACTIVE && !headers_sent()) {
         session_regenerate_id(true);
     }
@@ -796,7 +796,7 @@ function stopImpersonating()
 {
     if (isset($_SESSION['original_admin_id'])) {
         $adminId = $_SESSION['original_admin_id'];
-        unset($_SESSION['original_admin_id']);
+        unset($_SESSION['original_admin_id'], $_SESSION['view_locale']);
 
         $stmt = db()->prepare("SELECT * FROM users WHERE id=?");
         $stmt->execute([$adminId]);
@@ -1253,12 +1253,12 @@ function local_date($value, $format = 'j M Y', $user = null)
         if (is_int($value) || (is_string($value) && ctype_digit($value))) {
             $d = new DateTime('@' . (int) $value);
         } elseif (preg_match('/^\d{4}-\d{2}-\d{2}$/', (string) $value)) {
-            return (new DateTime((string) $value))->format($format);
+            return locale_format(new DateTime((string) $value), $format);
         } else {
             $d = new DateTime((string) $value, new DateTimeZone(date_default_timezone_get()));
         }
         $d->setTimezone(new DateTimeZone(user_timezone($user)));
-        return $d->format($format);
+        return locale_format($d, $format);
     } catch (Exception $e) {
         return (string) $value;
     }
@@ -1291,6 +1291,292 @@ function timezone_options()
         $groups[$region][$tz] = $label . ' (UTC' . $sign . sprintf('%02d:%02d', intdiv(abs($offset), 3600), intdiv(abs($offset) % 3600, 60)) . ')';
     }
     return $groups;
+}
+
+// ---- Languages --------------------------------------------------------------------------------
+// The text in the code is English. Each other language is one file in lang/ (lang/ms.php) that
+// maps the English text to its translation; a line it doesn't have shows in English. Members pick
+// their language on their profile; a guest's choice is kept in a cookie. The admin sets the
+// default and which languages are offered (Settings). `php scripts/lang.php ms` lists the lines a
+// language is missing. The admin panel stays in English.
+
+// One language file, read once per request: name, english, dir, og, months, strings...
+function lang_file(string $code): array
+{
+    static $files = [];
+    if (!array_key_exists($code, $files)) {
+        $data = [];
+        $path = __DIR__ . '/lang/' . $code . '.php';
+        if (preg_match('/^[a-z]{2,3}(?:-[A-Z]{2})?$/', $code) && is_file($path)) {
+            $data = include $path;
+        }
+        $files[$code] = is_array($data) ? $data : [];
+    }
+    return $files[$code];
+}
+
+// Every language in lang/: code => ['name' => its own name, 'english' => its English name, 'dir'].
+// English first, then by name.
+function available_locales(): array
+{
+    static $list = null;
+    if ($list === null) {
+        $list = [];
+        foreach (glob(__DIR__ . '/lang/*.php') ?: [] as $file) {
+            $code = basename($file, '.php');
+            if (!preg_match('/^[a-z]{2,3}(?:-[A-Z]{2})?$/', $code)) {
+                continue;
+            }
+            $f = lang_file($code);
+            $list[$code] = [
+                'name' => (string) ($f['name'] ?? $code),
+                'english' => (string) ($f['english'] ?? ($f['name'] ?? $code)),
+                'dir' => ($f['dir'] ?? 'ltr') === 'rtl' ? 'rtl' : 'ltr',
+            ];
+        }
+        $list['en'] ??= ['name' => 'English', 'english' => 'English', 'dir' => 'ltr'];
+        uksort($list, fn($a, $b) => $a === 'en' ? -1 : ($b === 'en' ? 1 : strcmp($list[$a]['name'], $list[$b]['name'])));
+    }
+    return $list;
+}
+
+// The language guests and new members get (Settings), English unless the admin picked another.
+function default_locale(): string
+{
+    $code = (string) setting('default_locale', 'en');
+    return isset(available_locales()[$code]) ? $code : 'en';
+}
+
+// The languages members can pick: the ones the admin ticked (all of them when none is), always
+// with the default.
+function enabled_locales(): array
+{
+    $all = available_locales();
+    $picked = array_filter(array_map('trim', explode(',', (string) setting('locales_enabled', ''))));
+    $list = $picked ? array_intersect_key($all, array_flip($picked)) : $all;
+    $default = default_locale();
+    if (!isset($list[$default])) {
+        $list = [$default => $all[$default]] + $list;
+    }
+    return $list;
+}
+
+// A language code if members can pick it, otherwise null.
+function valid_locale($code): ?string
+{
+    return is_string($code) && isset(enabled_locales()[$code]) ? $code : null;
+}
+
+// The best offered language for the browser's Accept-Language header, or null.
+function browser_locale(?string $header = null): ?string
+{
+    $header ??= (string) ($_SERVER['HTTP_ACCEPT_LANGUAGE'] ?? '');
+    if ($header === '' || strlen($header) > 512) {
+        return null;
+    }
+    $wanted = [];
+    foreach (explode(',', $header) as $i => $part) {
+        if (!preg_match('/^\s*([a-zA-Z]{1,8})(?:-([a-zA-Z0-9]{1,8}))?\s*(?:;\s*q\s*=\s*([01](?:\.\d{0,3})?))?\s*$/', $part, $m)) {
+            continue;
+        }
+        $q = isset($m[3]) && $m[3] !== '' ? (float) $m[3] : 1.0;
+        if ($q > 0) {
+            $wanted[] = [strtolower($m[1]), isset($m[2]) && $m[2] !== '' ? strtoupper($m[2]) : '', $q, $i];
+        }
+    }
+    usort($wanted, fn($a, $b) => [$b[2], $a[3]] <=> [$a[2], $b[3]]);
+    $offered = enabled_locales();
+    foreach ($wanted as [$lang, $region]) {
+        if ($region !== '' && isset($offered["$lang-$region"])) {
+            return "$lang-$region";
+        }
+        if (isset($offered[$lang])) {
+            return $lang;
+        }
+    }
+    return null;
+}
+
+// The language of this request: the member's own choice, a guest's choice (cookie), the browser's
+// language when the admin allows it, then the default. set_locale() overrides it.
+function &locale_state()
+{
+    static $code = null;
+    return $code;
+}
+
+function current_locale(): string
+{
+    $code = &locale_state();
+    if ($code === null) {
+        $user = auth();
+        $code = (!empty($_SESSION['original_admin_id']) ? valid_locale($_SESSION['view_locale'] ?? null) : null)
+            ?? valid_locale($user['locale'] ?? null)
+            ?? valid_locale($_COOKIE['lang'] ?? null)
+            ?? (setting('locale_detect', '1') === '1' ? browser_locale() : null)
+            ?? default_locale();
+    }
+    return $code;
+}
+
+// Use another language for the rest of this request (null: work it out again).
+function set_locale(?string $code): void
+{
+    $state = &locale_state();
+    $state = $code !== null && isset(available_locales()[$code]) ? $code : null;
+}
+
+// Run $fn in a language, then go back: mail to a member in theirs, from any page or a cron job.
+function with_locale(?string $code, callable $fn)
+{
+    $state = &locale_state();
+    $before = $state;
+    set_locale($code);
+    try {
+        return $fn();
+    } finally {
+        $state = $before;
+    }
+}
+
+// The language to write to a member in: the one they picked, else the default.
+function user_locale($user): string
+{
+    $code = is_array($user) ? ($user['locale'] ?? null) : null;
+    return valid_locale($code) ?? default_locale();
+}
+
+// The language saved for a new account: the one the guest was using, when it isn't the default
+// (null keeps them on the default, wherever the admin sets it later).
+function signup_locale(): ?string
+{
+    $code = current_locale();
+    return $code !== default_locale() ? $code : null;
+}
+
+// ?lang=ms on any page: a guest's choice, kept for a year. A member changes theirs on the profile
+// page or with the language menu (POST locale), which also saves it to their account.
+function locale_boot(bool $secure): void
+{
+    $pick = $_GET['lang'] ?? null;
+    if (is_string($pick) && valid_locale($pick) !== null) {
+        remember_locale($pick, $secure);
+    }
+}
+
+function remember_locale(string $code, ?bool $secure = null): void
+{
+    $_COOKIE['lang'] = $code;
+    set_locale(null);
+    if (!headers_sent()) {
+        setcookie('lang', $code, [
+            'expires' => time() + 31536000,
+            'path' => '/',
+            'secure' => $secure ?? ((isset($_SERVER['HTTPS']) && $_SERVER['HTTPS'] === 'on') || (($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? '') === 'https')),
+            'httponly' => true,
+            'samesite' => 'Lax',
+        ]);
+    }
+}
+
+// The text in this request's language, with {name} placeholders filled from $vars. Plain text:
+// use te() or th() in HTML.
+function t(string $text, array $vars = []): string
+{
+    $strings = lang_file(current_locale())['strings'] ?? null;
+    if ($strings && isset($strings[$text]) && $strings[$text] !== '') {
+        $text = $strings[$text];
+    }
+    if ($vars) {
+        $fill = [];
+        foreach ($vars as $k => $v) {
+            $fill['{' . $k . '}'] = (string) $v;
+        }
+        $text = strtr($text, $fill);
+    }
+    return $text;
+}
+
+// t() for HTML: the text and the values in it escaped.
+function te(string $text, array $vars = []): string
+{
+    return htmlspecialchars(t($text, $vars), ENT_QUOTES, 'UTF-8');
+}
+
+// t() for HTML with some placeholders filled with HTML (a link, <b>...</b>): the text is escaped,
+// the $html values are not, so escape anything a member typed before passing it.
+function th(string $text, array $html = []): string
+{
+    $out = te($text);
+    if ($html) {
+        $fill = [];
+        foreach ($html as $k => $v) {
+            $fill['{' . $k . '}'] = (string) $v;
+        }
+        $out = strtr($out, $fill);
+    }
+    return $out;
+}
+
+// One or many: tn('{n} person', '{n} people', $count). {n} is filled with the count.
+function tn(string $one, string $many, $n, array $vars = []): string
+{
+    return t((int) $n === 1 ? $one : $many, $vars + ['n' => $n]);
+}
+
+// A date formatted with date() letters in this request's language: the language's own order for
+// the formats it lists ('M j, Y' => 'j M Y'), and its month and day names and am/pm (M F D l A a).
+function locale_format(DateTimeInterface $d, string $format): string
+{
+    $lang = lang_file(current_locale());
+    $format = $lang['formats'][$format] ?? $format;
+    if ((empty($lang['months']) && empty($lang['ampm'])) || !preg_match('/[DlMFAa]/', $format)) {
+        return $d->format($format);
+    }
+    $out = '';
+    for ($i = 0, $n = strlen($format); $i < $n; $i++) {
+        $c = $format[$i];
+        if ($c === '\\') {
+            $out .= $format[++$i] ?? '';
+            continue;
+        }
+        $out .= match ($c) {
+            'M' => $lang['months_short'][(int) $d->format('n') - 1] ?? $d->format('M'),
+            'F' => $lang['months'][(int) $d->format('n') - 1] ?? $d->format('F'),
+            'D' => $lang['days_short'][(int) $d->format('w')] ?? $d->format('D'),
+            'l' => $lang['days'][(int) $d->format('w')] ?? $d->format('l'),
+            'A' => $lang['ampm'][$d->format('A') === 'AM' ? 0 : 1] ?? $d->format('A'),
+            'a' => isset($lang['ampm']) ? mb_strtolower($lang['ampm'][$d->format('A') === 'AM' ? 0 : 1]) : $d->format('a'),
+            default => $d->format($c),
+        };
+    }
+    return $out;
+}
+
+// The language menu (guests and members): a small form that posts to /locale. Nothing when only
+// one language is offered.
+function locale_menu(string $class = ''): string
+{
+    $list = enabled_locales();
+    if (count($list) < 2) {
+        return '';
+    }
+    $here = current_locale();
+    $back = (string) ($_SERVER['REQUEST_URI'] ?? '/');
+    $opts = '';
+    foreach ($list as $code => $l) {
+        $opts .= '<option value="' . htmlspecialchars($code) . '" lang="' . htmlspecialchars($code) . '"' . ($code === $here ? ' selected' : '') . '>' . htmlspecialchars($l['name']) . '</option>';
+    }
+    // The globe and the code (EN, MS) show; the real <select> lies over them, see-through, so it
+    // opens the device's own list of the languages by name.
+    return '<form method="POST" action="' . htmlspecialchars(url('locale')) . '" class="lang-menu ' . htmlspecialchars($class) . '">'
+        . '<input type="hidden" name="_csrf" value="' . csrf() . '">'
+        . '<input type="hidden" name="back" value="' . htmlspecialchars($back) . '">'
+        . '<label class="lang-pick" title="' . te('Language') . '">'
+        . '<i class="fa-solid fa-globe" aria-hidden="true"></i><span aria-hidden="true">' . htmlspecialchars(strtoupper(substr($here, 0, 2))) . '</span>'
+        . '<select name="locale" onchange="this.form.submit()" aria-label="' . te('Language') . '">' . $opts . '</select></label>'
+        . '<noscript><button type="submit" class="nav-link">' . te('Change') . '</button></noscript>'
+        . '</form>';
 }
 
 function hasRole($roles)
@@ -1404,7 +1690,7 @@ function user_data_export(int $id): array
         'bank_country', 'bank_swift_code', 'paypal_email', 'wise_email', 'crypto_wallet_address', 'crypto_network'])), fn($v) => $v !== null && $v !== '');
 
     $out = [
-        'about' => 'All the data ' . setting('app_name', 'LaunchX') . ' keeps about your account, as of ' . gmdate('c') . '.',
+        'about' => t('All the data {app} keeps about your account, as of {date}.', ['app' => setting('app_name', 'LaunchX'), 'date' => gmdate('c')]),
         'site' => rtrim(url(''), '/'),
         'account' => [
             'name' => $u['name'],
@@ -1989,32 +2275,75 @@ function send_mail($to, $subject, $body, $headers = [], $config = [], $templateS
 /**
  * Send an email based on a database template.
  */
-function send_template_mail($to, $templateSlug, $data = [])
+// The language an email to this address goes out in: $data['locale'] when given; a member's own
+// language (or the default); otherwise the language of the page that sent it (a guest buying, an
+// invite to someone without an account).
+function mail_locale($to, array $data = []): string
 {
-    $db = db();
-    $stmt = $db->prepare("SELECT * FROM email_templates WHERE slug = ?");
+    $asked = $data['locale'] ?? null;
+    if (is_string($asked) && isset(available_locales()[$asked])) {
+        return $asked;
+    }
+    try {
+        $s = db()->prepare("SELECT locale FROM users WHERE email = ? LIMIT 1");
+        $s->execute([(string) $to]);
+        $row = $s->fetch(PDO::FETCH_ASSOC);
+        if ($row) {
+            return user_locale($row);
+        }
+    } catch (Throwable $e) {
+        // before migration 016: no language column yet
+    }
+    return current_locale();
+}
+
+// A template's subject and body for one address, in its language when the template has a copy in
+// it (Admin > Emails), with the {{placeholders}} filled. Null when there's no such template.
+function email_template_render($to, $templateSlug, array $data = []): ?array
+{
+    $stmt = db()->prepare("SELECT * FROM email_templates WHERE slug = ?");
     $stmt->execute([$templateSlug]);
     $template = $stmt->fetch(PDO::FETCH_ASSOC);
-
     if (!$template) {
         error_log("Email template not found: $templateSlug");
-        return false;
+        return null;
     }
-
     $subject = $template['subject'];
     $body = $template['body'];
+
+    $locale = mail_locale($to, $data);
+    unset($data['locale']);
+    if ($locale !== 'en') {
+        try {
+            $tr = db()->prepare("SELECT subject, body FROM email_template_translations WHERE template_id = ? AND locale = ?");
+            $tr->execute([$template['id'], $locale]);
+            if (($copy = $tr->fetch(PDO::FETCH_ASSOC)) && trim((string) $copy['body']) !== '') {
+                $subject = trim((string) $copy['subject']) !== '' ? $copy['subject'] : $subject;
+                $body = $copy['body'];
+            }
+        } catch (Throwable $e) {
+            // before migration 016
+        }
+    }
 
     // Global defaults
     if (!isset($data['app_name'])) {
         $data['app_name'] = setting('app_name', 'LaunchX');
     }
-
     foreach ($data as $key => $val) {
-        $subject = str_replace('{{' . $key . '}}', $val, $subject);
-        $body = str_replace('{{' . $key . '}}', $val, $body);
+        $subject = str_replace('{{' . $key . '}}', (string) $val, $subject);
+        $body = str_replace('{{' . $key . '}}', (string) $val, $body);
     }
+    return [$subject, $body];
+}
 
-    return send_mail($to, $subject, $body, [], [], $templateSlug);
+function send_template_mail($to, $templateSlug, $data = [])
+{
+    $mail = email_template_render($to, $templateSlug, $data);
+    if ($mail === null) {
+        return false;
+    }
+    return send_mail($to, $mail[0], $mail[1], [], [], $templateSlug);
 }
 
 /**
@@ -2314,30 +2643,11 @@ function theme_accent_shades(string $hex): array
  */
 function send_template_mail_bg($to, $templateSlug, $data = [])
 {
-    $db = db();
-    $stmt = $db->prepare("SELECT * FROM email_templates WHERE slug = ?");
-    $stmt->execute([$templateSlug]);
-    $template = $stmt->fetch(PDO::FETCH_ASSOC);
-
-    if (!$template) {
-        error_log("Email template not found: $templateSlug");
+    $mail = email_template_render($to, $templateSlug, $data);
+    if ($mail === null) {
         return false;
     }
-
-    $subject = $template['subject'];
-    $body = $template['body'];
-
-    // Global defaults
-    if (!isset($data['app_name'])) {
-        $data['app_name'] = setting('app_name', 'LaunchX');
-    }
-
-    foreach ($data as $key => $val) {
-        $subject = str_replace('{{' . $key . '}}', $val, $subject);
-        $body = str_replace('{{' . $key . '}}', $val, $body);
-    }
-
-    return send_mail_bg($to, $subject, $body, $templateSlug);
+    return send_mail_bg($to, $mail[0], $mail[1], $templateSlug);
 }
 
 /**

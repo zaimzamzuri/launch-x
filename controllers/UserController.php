@@ -62,7 +62,7 @@ class UserController
                 'left' => $on ? twofa_recovery_left((int) $user['id']) : 0,
                 'required' => twofa_required_for($user),
                 'secret' => $on ? null : ($setup['secret'] ?? null),
-                'qr' => !$on && $setup ? QrCode::svg(totp_uri($setup['secret'], (string) $user['email']), ['size' => 176, 'label' => 'QR code for your authenticator app']) : null,
+                'qr' => !$on && $setup ? QrCode::svg(totp_uri($setup['secret'], (string) $user['email']), ['size' => 176, 'label' => t('QR code for your authenticator app')]) : null,
                 'codes' => $_SESSION['twofa_codes'] ?? null,
                 'message' => $_SESSION['twofa_msg'] ?? null,
             ];
@@ -121,13 +121,19 @@ class UserController
                 $timezone = $picked;
             }
         }
+        // The language for pages and emails: one the site offers, or "" for the site's default
+        $locale = $target['locale'] ?? null;
+        if (array_key_exists('locale', $_POST)) {
+            $pickedLocale = trim((string) $_POST['locale']);
+            $locale = $pickedLocale === '' ? null : (valid_locale($pickedLocale) ?? $locale);
+        }
 
         if ($name === '') {
-            flash('error', 'Name cannot be empty.');
+            flash('error', t('Name cannot be empty.'));
             redirect($back);
         }
         if (mb_strlen($name) > 100) {
-            flash('error', 'Please enter a shorter name.');
+            flash('error', t('Please enter a shorter name.'));
             redirect($back);
         }
         if (!in_array($payoutMethod, ['local_bank', 'international_bank', 'e_wallet', 'bank', 'paypal', 'wise', 'crypto'], true)) {
@@ -138,13 +144,13 @@ class UserController
             $typed = $phone;
             $phone = phone_e164(default_country(), $typed) ?? '';
             if ($phone === '') {
-                flash('error', 'Please enter a valid phone number, with its country code (for example +1 415 555 0123).');
+                flash('error', t('Please enter a valid phone number, with its country code (for example +1 415 555 0123).'));
                 redirect($back);
             }
             $existingPhone = User::where('phone', '=', $phone);
             // Make sure it's not another user's phone
             if (!empty($existingPhone) && (int) $existingPhone[0]['id'] !== $id) {
-                flash('error', 'Phone number is already registered by another user.');
+                flash('error', t('Phone number is already registered by another user.'));
                 redirect($back);
             }
         }
@@ -152,25 +158,25 @@ class UserController
         $changePassword = $password !== '';
         if ($changePassword) {
             if (strlen($password) < 8) {
-                flash('error', 'Password must be at least 8 characters.');
+                flash('error', t('Password must be at least 8 characters.'));
                 redirect($back);
             }
             // Changing your own password needs the current one (when there is one), so a session
             // left open on a shared computer can't be used to take the account over.
             if ($isOwn && !empty($target['password'])) {
                 if (!rate_limit_hit('pwchange:' . $id, 5, 900)) {
-                    flash('error', 'Too many attempts. Please wait 15 minutes.');
+                    flash('error', t('Too many attempts. Please wait 15 minutes.'));
                     redirect($back);
                 }
                 if (!password_verify((string) ($_POST['current_password'] ?? ''), $target['password'])) {
-                    flash('error', 'Your current password is not correct.');
+                    flash('error', t('Your current password is not correct.'));
                     redirect($back);
                 }
             }
         }
 
-        $stmt = db()->prepare("UPDATE users SET name = ?, phone = ?, payout_method = ?, bank_name = ?, bank_account_number = ?, bank_account_holder = ?, bank_country = ?, bank_swift_code = ?, paypal_email = ?, wise_email = ?, crypto_wallet_address = ?, crypto_network = ?, timezone = ? WHERE id = ?");
-        $stmt->execute([$name, $phone !== '' ? $phone : null, $payoutMethod, $bankName, $bankNumber, $bankHolder, $bankCountry, $bankSwift, $paypalEmail, $wiseEmail, $cryptoWallet, $cryptoNetwork, $timezone, $id]);
+        $stmt = db()->prepare("UPDATE users SET name = ?, phone = ?, payout_method = ?, bank_name = ?, bank_account_number = ?, bank_account_holder = ?, bank_country = ?, bank_swift_code = ?, paypal_email = ?, wise_email = ?, crypto_wallet_address = ?, crypto_network = ?, timezone = ?, locale = ? WHERE id = ?");
+        $stmt->execute([$name, $phone !== '' ? $phone : null, $payoutMethod, $bankName, $bankNumber, $bankHolder, $bankCountry, $bankSwift, $paypalEmail, $wiseEmail, $cryptoWallet, $cryptoNetwork, $timezone, $locale, $id]);
 
         if ($changePassword) {
             db()->prepare("UPDATE users SET password = ? WHERE id = ?")->execute([password_hash($password, PASSWORD_DEFAULT), $id]);
@@ -188,9 +194,12 @@ class UserController
             // Keep the signed-in copy of the user in step with the change.
             $_SESSION['user'] = session_user(User::find($id));
             auth_restamp();
+            if ($locale !== null && !isImpersonating()) {
+                remember_locale($locale); // and the message below in the new language
+            }
         }
 
-        flash('success', $changePassword ? 'Profile and password updated.' : 'Profile updated successfully!');
+        flash('success', $changePassword ? t('Profile and password updated.') : t('Profile updated successfully!'));
         redirect($back);
     }
 
@@ -205,6 +214,39 @@ class UserController
             db()->prepare("UPDATE users SET timezone = ? WHERE id = ?")->execute(['auto:' . $tz, $me['id']]);
         }
         http_response_code(204);
+        exit;
+    }
+
+    // POST locale: the language menu, for guests and members. A member's choice is saved to their
+    // account (while an admin is signed in as them, it lasts only for that visit); a guest's is kept
+    // in a cookie. Then back to the page it was picked on.
+    public function setLocale()
+    {
+        $code = valid_locale($_POST['locale'] ?? null);
+        if ($code !== null) {
+            $me = auth();
+            if ($me && isImpersonating()) {
+                $_SESSION['view_locale'] = $code;
+            } else {
+                remember_locale($code);
+                if ($me) {
+                    db()->prepare("UPDATE users SET locale = ? WHERE id = ?")->execute([$code, $me['id']]);
+                    $_SESSION['user']['locale'] = $code;
+                }
+            }
+        }
+        // Only a page of this site, without its ?lang=
+        $back = (string) ($_POST['back'] ?? '');
+        if (!preg_match('#^/(?![/\\\\])\S*$#', $back)) {
+            $back = url('');
+        } else {
+            $path = (string) parse_url($back, PHP_URL_PATH);
+            parse_str((string) parse_url($back, PHP_URL_QUERY), $q);
+            unset($q['lang']);
+            $back = $path . ($q ? '?' . http_build_query($q) : '');
+        }
+        header('Cache-Control: no-store');
+        header('Location: ' . $back, true, 303);
         exit;
     }
 

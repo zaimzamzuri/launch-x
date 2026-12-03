@@ -77,6 +77,7 @@ post('admin/users/two-step-reset/{id}', [TwoStepController::class, 'adminReset']
 // The developer API's pages (the API itself, /api/v1, is answered by ApiController before routing)
 post('user/api-keys', [DeveloperController::class, 'createKey'], ['authMiddleware']);
 post('user/timezone', [UserController::class, 'reportTimezone'], ['authMiddleware']);
+post('locale', [UserController::class, 'setLocale']);
 post('subscription/coupon', [SubscriptionController::class, 'applyCoupon'], ['authMiddleware']);
 post('subscription/trial', [SubscriptionController::class, 'startTrial'], ['authMiddleware']);
 post('user/api-keys/{id}/revoke', [DeveloperController::class, 'revokeKey'], ['authMiddleware']);

@@ -11,7 +11,7 @@ $cur = $co['cur'];
 $gateways = $co['gateways'];
 $fields = $co['fields'] ?? [];
 $currencies = $co['currencies'] ?? [];
-$err = flash_take('error') ?? (isset($_GET['cancelled']) ? 'Payment cancelled.' : '');
+$err = flash_take('error') ?? (isset($_GET['cancelled']) ? t('Payment cancelled.') : '');
 $multi = count($items) > 1;
 $first = $items[0];
 $p = $first['product'];
@@ -77,8 +77,8 @@ foreach ($items as $it) {
         <?php endforeach; ?>
         <input type="hidden" name="product" id="coSelProduct" value="<?= htmlspecialchars($p['slug']) ?>">
 
-        <div class="form-group"><label for="coBuyerName" class="form-label">Name</label><input id="coBuyerName" type="text" name="buyer_name" class="form-input" placeholder="Your name" autocomplete="name" value="<?= empty($co['preview']) ? htmlspecialchars((string) (auth()['name'] ?? '')) : '' ?>"></div>
-        <div class="form-group"><label for="coBuyerEmail" class="form-label">Email <span style="color:var(--error)">*</span></label><input id="coBuyerEmail" type="email" name="buyer_email" class="form-input" required placeholder="you@example.com" autocomplete="email" value="<?= empty($co['preview']) ? htmlspecialchars((string) (auth()['email'] ?? '')) : '' ?>"></div>
+        <div class="form-group"><label for="coBuyerName" class="form-label"><?= te('Name') ?></label><input id="coBuyerName" type="text" name="buyer_name" class="form-input" placeholder="<?= te('Your name') ?>" autocomplete="name" value="<?= empty($co['preview']) ? htmlspecialchars((string) (auth()['name'] ?? '')) : '' ?>"></div>
+        <div class="form-group"><label for="coBuyerEmail" class="form-label"><?= te('Email') ?> <span style="color:var(--error)">*</span></label><input id="coBuyerEmail" type="email" name="buyer_email" class="form-input" required placeholder="you@example.com" autocomplete="email" value="<?= empty($co['preview']) ? htmlspecialchars((string) (auth()['email'] ?? '')) : '' ?>"></div>
 
         <?php foreach ($fields as $f): ?>
             <div class="form-group">
@@ -88,7 +88,7 @@ foreach ($items as $it) {
                 <?php if ($f['type'] === 'textarea'): ?>
                     <textarea id="<?= $fid ?>" name="<?= $nm ?>" class="form-input" rows="3" <?= $req ?>></textarea>
                 <?php elseif ($f['type'] === 'select'): ?>
-                    <select id="<?= $fid ?>" name="<?= $nm ?>" class="form-input" <?= $req ?>><option value="">— choose —</option><?php foreach (($f['options'] ?? []) as $o): ?><option><?= htmlspecialchars($o) ?></option><?php endforeach; ?></select>
+                    <select id="<?= $fid ?>" name="<?= $nm ?>" class="form-input" <?= $req ?>><option value=""><?= te('— choose —') ?></option><?php foreach (($f['options'] ?? []) as $o): ?><option><?= htmlspecialchars($o) ?></option><?php endforeach; ?></select>
                 <?php else: ?>
                     <input id="<?= $fid ?>" type="<?= in_array($f['type'], ['email', 'number'], true) ? $f['type'] : 'text' ?>" name="<?= $nm ?>" class="form-input" <?= $req ?>>
                 <?php endif; ?>
@@ -99,21 +99,21 @@ foreach ($items as $it) {
 
         <?php // Shipping block: always rendered, shown/required toggled by JS per selected product. ?>
         <div id="coShipping" style="<?= (int) $p['requires_shipping'] === 1 ? '' : 'display:none;' ?>">
-            <div style="font-weight:700;font-size:13px;margin:18px 0 8px;color:var(--text-2);">Shipping address</div>
-            <div class="form-group"><input type="text" name="ship[name]" class="form-input" placeholder="Recipient name"></div>
-            <div class="form-group"><input type="text" name="ship[address]" class="form-input" placeholder="Address"></div>
+            <div style="font-weight:700;font-size:13px;margin:18px 0 8px;color:var(--text-2);"><?= te('Shipping address') ?></div>
+            <div class="form-group"><input type="text" name="ship[name]" class="form-input" placeholder="<?= te('Recipient name') ?>"></div>
+            <div class="form-group"><input type="text" name="ship[address]" class="form-input" placeholder="<?= te('Address') ?>"></div>
             <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
-                <div class="form-group"><input type="text" name="ship[city]" class="form-input" placeholder="City"></div>
-                <div class="form-group"><input type="text" name="ship[postcode]" class="form-input" placeholder="Postcode"></div>
+                <div class="form-group"><input type="text" name="ship[city]" class="form-input" placeholder="<?= te('City') ?>"></div>
+                <div class="form-group"><input type="text" name="ship[postcode]" class="form-input" placeholder="<?= te('Postcode') ?>"></div>
             </div>
             <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
-                <div class="form-group"><input type="text" name="ship[state]" class="form-input" placeholder="State"></div>
-                <div class="form-group"><input type="text" name="ship[country]" class="form-input" placeholder="Country"></div>
+                <div class="form-group"><input type="text" name="ship[state]" class="form-input" placeholder="<?= te('State') ?>"></div>
+                <div class="form-group"><input type="text" name="ship[country]" class="form-input" placeholder="<?= te('Country') ?>"></div>
             </div>
         </div>
 
         <?php if (count($gateways) > 0): ?>
-            <div style="font-weight:700;font-size:13px;margin:18px 0 8px;color:var(--text-2);">Payment method</div>
+            <div style="font-weight:700;font-size:13px;margin:18px 0 8px;color:var(--text-2);"><?= te('Payment method') ?></div>
             <?php foreach ($gateways as $i => $g): ?>
                 <label style="display:flex;align-items:center;gap:10px;padding:11px 14px;border:1px solid var(--border);border-radius:10px;margin-bottom:8px;cursor:pointer;">
                     <input type="radio" name="gateway" value="<?= htmlspecialchars($g) ?>" <?= $i === 0 ? 'checked' : '' ?> required>
@@ -122,7 +122,7 @@ foreach ($items as $it) {
                 </label>
             <?php endforeach; ?>
         <?php else: ?>
-            <div style="color:var(--error);font-size:13px;margin:14px 0;">No payment method is available right now.</div>
+            <div style="color:var(--error);font-size:13px;margin:14px 0;"><?= te('No payment method is available right now.') ?></div>
         <?php endif; ?>
 
         <?php require __DIR__ . '/_code.php'; ?>
@@ -132,11 +132,11 @@ foreach ($items as $it) {
         </div>
 
         <?php if (!empty($co['preview'])): ?>
-            <button type="button" disabled class="btn btn-primary" style="width:100%;margin-top:18px;padding:13px;font-weight:700;opacity:.65;cursor:not-allowed;">Pay <span id="coPayLabel"><?= format_currency($totals['total'], $cur['code']) ?></span> · preview</button>
+            <button type="button" disabled class="btn btn-primary" style="width:100%;margin-top:18px;padding:13px;font-weight:700;opacity:.65;cursor:not-allowed;"><?= th('Pay {amount} · preview', ['amount' => '<span id="coPayLabel">' . format_currency($totals['total'], $cur['code']) . '</span>']) ?></button>
         <?php elseif (count($gateways) > 0): ?>
-            <button type="submit" class="btn btn-primary" style="width:100%;margin-top:18px;padding:13px;font-weight:700;">Pay <span id="coPayLabel"><?= format_currency($totals['total'], $cur['code']) ?></span></button>
+            <button type="submit" class="btn btn-primary" style="width:100%;margin-top:18px;padding:13px;font-weight:700;"><?= th('Pay {amount}', ['amount' => '<span id="coPayLabel">' . format_currency($totals['total'], $cur['code']) . '</span>']) ?></button>
         <?php endif; ?>
-        <div style="text-align:center;font-size:11px;color:var(--text-3);margin-top:10px;"><i class="fa-solid fa-lock"></i> Secure checkout</div>
+        <div style="text-align:center;font-size:11px;color:var(--text-3);margin-top:10px;"><i class="fa-solid fa-lock"></i> <?= te('Secure checkout') ?></div>
     </form>
 </div>
 <script>
@@ -177,7 +177,7 @@ foreach ($items as $it) {
             if (!codeMsg || !codeData) return;
             var d = codeData.products[sel.value];
             codeMsg.style.color = d && d.applies ? 'var(--success)' : 'var(--text-2)';
-            codeMsg.textContent = d && d.applies ? codeData.message : 'The code ' + codeData.code + " doesn't apply to this item.";
+            codeMsg.textContent = d && d.applies ? codeData.message : <?= json_encode(t("The code {code} doesn't apply to this item."), JSON_HEX_TAG | JSON_HEX_AMP | JSON_UNESCAPED_UNICODE) ?>.replace('{code}', codeData.code);
         }
         LX_CODE(form, function (res) {
             codeData = res && res.ok ? res : null;

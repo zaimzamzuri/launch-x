@@ -11,7 +11,7 @@ class AccountController
     {
         $id = (int) auth()['id'];
         if (!rate_limit_hit('data-export:' . $id, 10, 3600)) {
-            $this->back('error', 'You downloaded your data a lot just now. Please try again in an hour.');
+            $this->back('error', t('You downloaded your data a lot just now. Please try again in an hour.'));
         }
         $data = user_data_export($id);
         $name = trim(preg_replace('/[^a-z0-9]+/', '-', strtolower((string) setting('app_name', 'LaunchX'))), '-');
@@ -29,29 +29,29 @@ class AccountController
             redirect(url('login'));
         }
         if (!empty($_SESSION['original_admin_id'])) {
-            $this->back('error', "You're viewing the site as this member. Go back to your own account first: admins delete members from Admin › Users.");
+            $this->back('error', t("You're viewing the site as this member. Go back to your own account first: admins delete members from Admin › Users."));
         }
         if (!rate_limit_hit('delete-account:' . $me['id'], 5, 900)) {
-            $this->back('error', 'Too many tries. Please wait 15 minutes and try again.');
+            $this->back('error', t('Too many tries. Please wait 15 minutes and try again.'));
         }
         if (strcasecmp(trim((string) ($_POST['confirm_email'] ?? '')), (string) $me['email']) !== 0) {
-            $this->back('error', "Type your email address exactly as it's shown, to confirm.");
+            $this->back('error', t("Type your email address exactly as it's shown, to confirm."));
         }
         if (!empty($me['password']) && !password_verify((string) ($_POST['password'] ?? ''), $me['password'])) {
-            $this->back('error', 'That password is not correct.');
+            $this->back('error', t('That password is not correct.'));
         }
         if (twofa_enabled($me) && !twofa_check($me, (string) ($_POST['code'] ?? ''))) {
-            $this->back('error', "That code didn't work. Enter the newest code from your app, or a recovery code.");
+            $this->back('error', t("That code didn't work. Enter the newest code from your app, or a recovery code."));
         }
         if (($me['role'] ?? '') === 'Admin' && (int) db()->query("SELECT COUNT(*) FROM users WHERE role = 'Admin'")->fetchColumn() <= 1) {
-            $this->back('error', "You're the only admin. Make someone else an admin first, so the site still has one.");
+            $this->back('error', t("You're the only admin. Make someone else an admin first, so the site still has one."));
         }
 
         delete_user_account((int) $me['id'], 'self');
         remember_forget();
         logoutUser();
         $_SESSION = [];
-        flash('success', 'Your account and its data have been deleted. Thank you for being here.');
+        flash('success', t('Your account and its data have been deleted. Thank you for being here.'));
         redirect(url('login'));
     }
 

@@ -31,14 +31,13 @@ ob_start(); ?>
 <div class="page">
     <div class="page-header" style="display: flex; justify-content: space-between; align-items: flex-start; gap: 20px;">
         <div>
-            <h1 class="page-title">Affiliate program</h1>
-            <div class="page-desc">Share <?= htmlspecialchars(setting('app_name', 'LaunchX')) ?> with your audience and
-                earn lifetime commissions on every transaction.
+            <h1 class="page-title"><?= te('Affiliate program') ?></h1>
+            <div class="page-desc"><?= te('Share {app} with your audience and earn lifetime commissions on every transaction.', ['app' => setting('app_name', 'LaunchX')]) ?>
             </div>
         </div>
         <a href="<?= url('affiliate/rankings') ?>" class="btn btn-ghost"
             style="padding: 8px 16px; border: 1px solid var(--border); white-space: nowrap;">
-            <i class="fas fa-trophy" style="margin-right: 8px; color: var(--warning);"></i> Rankings
+            <i class="fas fa-trophy" style="margin-right: 8px; color: var(--warning);"></i> <?= te('Rankings') ?>
         </a>
     </div>
 
@@ -141,7 +140,7 @@ ob_start(); ?>
                 <i class="fas fa-calendar-alt"></i>
             </div>
             <div>
-                <div class="stat-card-label">This month's earnings</div>
+                <div class="stat-card-label"><?= te("This month's earnings") ?></div>
                 <div class="stat-card-value" style="<?= $amountsStyle($monthlyEarnings) ?>"><?= format_amounts_html($monthlyEarnings) ?></div>
             </div>
         </div>
@@ -152,7 +151,7 @@ ob_start(); ?>
                 <i class="fas fa-wallet"></i>
             </div>
             <div>
-                <div class="stat-card-label">Lifetime earnings</div>
+                <div class="stat-card-label"><?= te('Lifetime earnings') ?></div>
                 <div class="stat-card-value" style="<?= $amountsStyle($totalEarnings) ?>"><?= format_amounts_html($totalEarnings) ?></div>
             </div>
         </div>
@@ -163,15 +162,14 @@ ob_start(); ?>
                 <i class="fas fa-percentage"></i>
             </div>
             <div>
-                <div class="stat-card-label">Commission rate</div>
+                <div class="stat-card-label"><?= te('Commission rate') ?></div>
                 <div class="stat-card-value">
                     <?= (float) ($isPro ? setting('affiliate_rate_pro', '30') : setting('affiliate_rate_free', '10')) ?>%
                 </div>
                 <?php if (!$isPro): ?>
                     <a href="<?= url('subscription') ?>"
                         style="font-size: 10px; color: var(--accent-ink); text-decoration: none; font-weight: 700; display: block; margin-top: 2px;">
-                        <span style="text-decoration: underline;">Upgrade</span> for
-                        <?= (float) setting('affiliate_rate_pro', '30') ?>% rate
+                        <?= th('{upgrade} for {rate}% rate', ['upgrade' => '<span style="text-decoration: underline;">' . te('Upgrade') . '</span>', 'rate' => (float) setting('affiliate_rate_pro', '30')]) ?>
                     </a>
                 <?php endif; ?>
             </div>
@@ -183,7 +181,7 @@ ob_start(); ?>
                 <i class="fas fa-users"></i>
             </div>
             <div>
-                <div class="stat-card-label">Referrals</div>
+                <div class="stat-card-label"><?= te('Referrals') ?></div>
                 <div class="stat-card-value"><?= number_format($totalReferralsCount) ?></div>
             </div>
         </div>
@@ -194,24 +192,22 @@ ob_start(); ?>
             <div class="withdrawal-header"
                 style="display: flex; justify-content: space-between; align-items: flex-end; flex-wrap: wrap; gap: 16px; margin-bottom: 16px;">
                 <div style="flex: 1; min-width: 200px;">
-                    <h3 style="margin: 0 0 4px 0; font-size: 16px; font-weight: 700; color: var(--text);">Withdrawal
-                        progress</h3>
+                    <h3 style="margin: 0 0 4px 0; font-size: 16px; font-weight: 700; color: var(--text);"><?= te('Withdrawal progress') ?></h3>
                     <?php $balances = $cycleEarnings ?: [strtoupper(current_currency_code()) => 0.0]; ?>
                     <div style="font-size: 13px; color: var(--text-2); line-height: 1.4;">
                         <?php if (count($balances) > 1): ?>
-                            You earn in more than one currency. Each one is paid on its own, once it reaches its minimum.
+                            <?= te('You earn in more than one currency. Each one is paid on its own, once it reaches its minimum.') ?>
                         <?php elseif (($onlyMin = affiliate_min_payout(array_key_first($balances))) > 0): ?>
-                            You need to reach <strong style="color: var(--text);"><?= htmlspecialchars(format_currency($onlyMin, array_key_first($balances))) ?></strong>
-                            to qualify for the next payout cycle.
+                            <?= th('You need to reach {amount} to qualify for the next payout cycle.', ['amount' => '<strong style="color: var(--text);">' . htmlspecialchars(format_currency($onlyMin, array_key_first($balances))) . '</strong>']) ?>
                         <?php else: ?>
-                            Any unpaid balance is paid on the next payout day.
+                            <?= te('Any unpaid balance is paid on the next payout day.') ?>
                         <?php endif; ?>
                     </div>
                 </div>
                 <div class="withdrawal-info" style="text-align: right; min-width: 150px; flex-shrink: 0;">
                     <a href="<?= url('user/' . hash_id(auth()['id'])) ?>"
                         style="font-size: 11px; color: var(--accent-ink); text-decoration: none; font-weight: 600; display: inline-block; margin-top: 4px;">
-                        <i class="fas fa-university"></i> Update bank details
+                        <i class="fas fa-university"></i> <?= te('Update bank details') ?>
                     </a>
                 </div>
             </div>
@@ -220,12 +216,12 @@ ob_start(); ?>
                 $minPayout = affiliate_min_payout($balCode);
                 $progress = $minPayout > 0 ? min(100, ($balance / $minPayout) * 100) : ($balance > 0 ? 100 : 0); ?>
                 <div style="display: flex; justify-content: space-between; align-items: baseline; gap: 12px; margin-bottom: 6px;">
-                    <span style="font-size: 12px; font-weight: 700; color: var(--text-2);"><?= count($balances) > 1 ? htmlspecialchars($balCode) : 'Unpaid balance' ?></span>
+                    <span style="font-size: 12px; font-weight: 700; color: var(--text-2);"><?= count($balances) > 1 ? htmlspecialchars($balCode) : te('Unpaid balance') ?></span>
                     <span style="font-size: 16px; font-weight: 800; color: var(--accent-ink);">
                         <?= htmlspecialchars(format_currency($balance, $balCode)) ?><?php if ($minPayout > 0): ?> / <?= htmlspecialchars(format_currency($minPayout, $balCode)) ?><?php endif; ?>
                     </span>
                 </div>
-                <div role="progressbar" aria-label="<?= htmlspecialchars($balCode) ?> balance toward the minimum payout" aria-valuemin="0" aria-valuemax="100" aria-valuenow="<?= (int) round($progress) ?>"
+                <div role="progressbar" aria-label="<?= te('{code} balance toward the minimum payout', ['code' => $balCode]) ?>" aria-valuemin="0" aria-valuemax="100" aria-valuenow="<?= (int) round($progress) ?>"
                     style="height: 8px; background: var(--surface-2); border: 1px solid var(--border); border-radius: 8px; overflow: hidden; margin-bottom: 16px;">
                     <div
                         style="width: <?= $progress ?>%; height: 100%; background: linear-gradient(90deg, var(--accent), #10b981); transition: width 0.5s ease;">
@@ -237,21 +233,17 @@ ob_start(); ?>
                 style="display: flex; align-items: flex-start; gap: 12px; padding: 12px; background: var(--accent-soft); border-radius: 8px;">
                 <i class="fas fa-info-circle" style="color: var(--accent-ink); margin-top: 2px;"></i>
                 <div style="font-size: 12px; color: var(--text-2); line-height: 1.5;">
-                    <?php $pDay = setting('affiliate_payout_day', '15'); ?>
-                    <strong style="color: var(--text);">Automatic payouts:</strong> Your commission will be
-                    automatically processed on the
-                    <strong><?= $pDay ?><?= in_array($pDay, [1, 21, 31]) ? 'st' : (in_array($pDay, [2, 22]) ? 'nd' : (in_array($pDay, [3, 23]) ? 'rd' : 'th')) ?>
-                        day of every month</strong> once your balance reaches the minimum.
+                    <?php $pDay = setting('affiliate_payout_day', '15');
+                    $pOrd = in_array($pDay, [1, 21, 31]) ? t('{n}st', ['n' => $pDay]) : (in_array($pDay, [2, 22]) ? t('{n}nd', ['n' => $pDay]) : (in_array($pDay, [3, 23]) ? t('{n}rd', ['n' => $pDay]) : t('{n}th', ['n' => $pDay]))); ?>
+                    <strong style="color: var(--text);"><?= te('Automatic payouts:') ?></strong> <?= th('Your commission will be automatically processed on the {when} once your balance reaches the minimum.', ['when' => '<strong>' . te('{day} day of every month', ['day' => $pOrd]) . '</strong>']) ?>
 
                     <span id="payout-note-toggle"
                         style="color: var(--accent-ink); cursor: pointer; font-weight: 700; margin-left: 4px;"
-                        onclick="togglePayoutNote()">Read more &gt;</span>
+                        onclick="togglePayoutNote()"><?= te('Read more >') ?></span>
 
                     <div id="payout-note"
                         style="display: none; margin-top: 8px; font-size: 11px; opacity: 0.8; border-top: 1px dashed var(--border); padding-top: 8px;">
-                        Note: If your unpaid balance does not meet the minimum threshold by the
-                        <strong><?= $pDay ?><?= in_array($pDay, [1, 21, 31]) ? 'st' : (in_array($pDay, [2, 22]) ? 'nd' : (in_array($pDay, [3, 23]) ? 'rd' : 'th')) ?></strong>,
-                        it will automatically carry forward to the next cycle.
+                        <?= th('Note: If your unpaid balance does not meet the minimum threshold by the {day}, it will automatically carry forward to the next cycle.', ['day' => '<strong>' . htmlspecialchars($pOrd) . '</strong>']) ?>
                     </div>
                 </div>
             </div>
@@ -262,16 +254,16 @@ ob_start(); ?>
 
     <div class="card" style="margin-bottom: 24px;">
         <div class="card-header" style="display: flex; justify-content: space-between; align-items: center;">
-            <h2 class="card-title">Your affiliate link</h2>
+            <h2 class="card-title"><?= te('Your affiliate link') ?></h2>
             <button type="submit" form="affiliate-link-form" class="btn btn-primary"
-                style="padding: 6px 16px; font-size: 13px;">Save link</button>
+                style="padding: 6px 16px; font-size: 13px;"><?= te('Save link') ?></button>
         </div>
         <div class="card-body">
-            <?php if ($error && strpos($error, 'affiliate link') !== false): ?>
+            <?php if ($error && ($errorField ?? null) === 'link'): ?>
                 <div
                     style="margin-bottom: 20px; padding: 12px; background: rgba(239, 68, 68, 0.1); border: 1px solid rgba(239, 68, 68, 0.2); border-radius: 8px; color: var(--error); font-size: 13px; display: flex; align-items: center; gap: 10px;">
                     <i class="fas fa-exclamation-triangle"></i>
-                    <strong>Error:</strong> <?= htmlspecialchars($error) ?>
+                    <strong><?= te('Error:') ?></strong> <?= htmlspecialchars($error) ?>
                 </div>
             <?php endif; ?>
 
@@ -279,16 +271,16 @@ ob_start(); ?>
                 style="display: flex; gap: 12px; align-items: flex-end; flex-wrap: wrap;">
                 <?php csrf_field(); ?>
                 <div class="form-group" style="flex: 1; min-width: 250px; margin-bottom: 0;">
-                    <label class="form-label" style="font-size: 13px;">Custom ID</label>
+                    <label class="form-label" style="font-size: 13px;"><?= te('Custom ID') ?></label>
                     <div
                         style="display: flex; align-items: center; background: var(--surface-2); border: 1px solid var(--border); border-radius: 8px; overflow: hidden;">
                         <span
                             style="padding: 10px 14px; background: var(--surface-2); color: var(--text-3); font-size: 14px; border-right: 1px solid var(--border); white-space: nowrap; flex-shrink: 0;">
                             <?= parse_url(url(''), PHP_URL_SCHEME) . '://' . parse_url(url(''), PHP_URL_HOST) ?>?i=
                         </span>
-                        <input type="text" name="affiliate_tag" class="form-input" aria-label="The end of your link"
+                        <input type="text" name="affiliate_tag" class="form-input" aria-label="<?= te('The end of your link') ?>"
                             style="border: none; border-radius: 0; box-shadow: none; flex: 1; min-width: 100px;"
-                            value="<?= htmlspecialchars($user['affiliate_tag'] ?? '') ?>" placeholder="custom-name"
+                            value="<?= htmlspecialchars($user['affiliate_tag'] ?? '') ?>" placeholder="<?= te('custom-name') ?>"
                             required>
                     </div>
                 </div>
@@ -300,7 +292,7 @@ ob_start(); ?>
                     <div style="flex: 1; min-width: 200px;">
                         <div
                             style="font-size: 12px; font-weight: 700; color: var(--success); text-transform: uppercase; margin-bottom: 4px;">
-                            Share this link</div>
+                            <?= te('Share this link') ?></div>
                         <?php $affLink = url('?i=' . urlencode($user['affiliate_tag'])); ?>
                         <div style="font-size: 16px; font-weight: 600; color: var(--text); word-break: break-all;"
                             id="affiliate-link-text">
@@ -310,7 +302,7 @@ ob_start(); ?>
                     <button type="button" class="btn btn-ghost"
                         style="color: var(--success); border: 1px solid rgba(16,185,129,0.3); padding: 8px 16px;"
                         data-link="<?= htmlspecialchars($affLink) ?>" onclick="copyAffiliateLink(this)">
-                        <i class="fas fa-copy" style="margin-right: 6px;"></i> Copy
+                        <i class="fas fa-copy" style="margin-right: 6px;"></i> <?= te('Copy') ?>
                     </button>
                 </div>
             <?php endif; ?>
@@ -320,10 +312,10 @@ ob_start(); ?>
     <!-- Referrals Table -->
     <div class="card">
         <div class="card-header" style="justify-content: space-between;">
-            <h3 class="card-title">Users invited</h3>
+            <h3 class="card-title"><?= te('Users invited') ?></h3>
             <?php if (!$isPro): ?>
                 <a href="<?= url('subscription') ?>" class="btn btn-primary" style="padding: 6px 12px; font-size: 11px;">
-                    Upgrade to see user details
+                    <?= te('Upgrade to see user details') ?>
                 </a>
             <?php endif; ?>
         </div>
@@ -333,13 +325,13 @@ ob_start(); ?>
                     <thead>
                         <tr style="border-bottom: 1px solid var(--border); background: var(--surface-2);">
                             <th style="padding: 16px; text-align: left; font-size: 13px; color: var(--text-3);">
-                                User
+                                <?= te('User') ?>
                             </th>
                             <th style="padding: 16px; text-align: left; font-size: 13px; color: var(--text-3);">
-                                Email
+                                <?= te('Email') ?>
                             </th>
                             <th style="padding: 16px; text-align: right; font-size: 13px; color: var(--text-3);">
-                                Joined</th>
+                                <?= te('Joined') ?></th>
                         </tr>
                     </thead>
                     <tbody>
@@ -353,7 +345,7 @@ ob_start(); ?>
                                             </path>
                                         </svg>
                                     </div>
-                                    <p>You haven't referred anyone yet. Share your link to get started!</p>
+                                    <p><?= te("You haven't referred anyone yet. Share your link to get started!") ?></p>
                                 </td>
                             </tr>
                         <?php else: ?>
@@ -393,15 +385,14 @@ ob_start(); ?>
             </div>
         </div>
         <div class="card-footer" style="padding: 12px 16px; text-align: center; border-top: 1px solid var(--border);">
-            <a href="<?= url('affiliate/referrals') ?>" class="btn btn-ghost" style="font-size: 13px;">View all
-                referrals</a>
+            <a href="<?= url('affiliate/referrals') ?>" class="btn btn-ghost" style="font-size: 13px;"><?= te('View all referrals') ?></a>
         </div>
     </div>
 
     <!-- Earnings history -->
     <div class="card" style="margin-top: 24px;">
         <div class="card-header">
-            <h3 class="card-title">Earnings history</h3>
+            <h3 class="card-title"><?= te('Earnings history') ?></h3>
         </div>
         <div class="card-body" style="padding: 0;">
             <div style="overflow-x: auto;">
@@ -409,15 +400,15 @@ ob_start(); ?>
                     <thead>
                         <tr style="border-bottom: 1px solid var(--border); background: var(--surface-2);">
                             <th style="padding: 16px; text-align: left; font-size: 13px; color: var(--text-3);">
-                                Date
+                                <?= te('Date') ?>
                             </th>
                             <th style="padding: 16px; text-align: left; font-size: 13px; color: var(--text-3);">
-                                Transaction</th>
+                                <?= te('Transaction') ?></th>
                             <th style="padding: 16px; text-align: center; font-size: 13px; color: var(--text-3);">
-                                Rate
+                                <?= te('Rate') ?>
                             </th>
                             <th style="padding: 16px; text-align: right; font-size: 13px; color: var(--text-3);">
-                                Commission earned</th>
+                                <?= te('Commission earned') ?></th>
                         </tr>
                     </thead>
                     <tbody>
@@ -431,7 +422,7 @@ ob_start(); ?>
                                             </path>
                                         </svg>
                                     </div>
-                                    <p>No earnings yet. When your referrals make a transaction, it will appear here.
+                                    <p><?= te('No earnings yet. When your referrals make a transaction, it will appear here.') ?>
                                     </p>
                                 </td>
                             </tr>
@@ -462,15 +453,14 @@ ob_start(); ?>
             </div>
         </div>
         <div class="card-footer" style="padding: 12px 16px; text-align: center; border-top: 1px solid var(--border);">
-            <a href="<?= url('affiliate/earnings') ?>" class="btn btn-ghost" style="font-size: 13px;">View all
-                earnings</a>
+            <a href="<?= url('affiliate/earnings') ?>" class="btn btn-ghost" style="font-size: 13px;"><?= te('View all earnings') ?></a>
         </div>
     </div>
 
     <!-- Withdrawal history -->
     <div class="card" style="margin-top: 24px; margin-bottom: 24px;">
         <div class="card-header">
-            <h3 class="card-title">Withdrawal history</h3>
+            <h3 class="card-title"><?= te('Withdrawal history') ?></h3>
         </div>
         <div class="card-body" style="padding: 0;">
             <div style="overflow-x: auto;">
@@ -479,16 +469,16 @@ ob_start(); ?>
                         <tr style="border-bottom: 1px solid var(--border); background: var(--surface-2);">
                             <th
                                 style="padding: 12px 16px; text-align: left; font-size: 11px; color: var(--text-3); text-transform: uppercase;">
-                                Date</th>
+                                <?= te('Date') ?></th>
                             <th
                                 style="padding: 12px 16px; text-align: left; font-size: 11px; color: var(--text-3); text-transform: uppercase;">
-                                Amount</th>
+                                <?= te('Amount') ?></th>
                             <th
                                 style="padding: 12px 16px; text-align: left; font-size: 11px; color: var(--text-3); text-transform: uppercase;">
-                                Status</th>
+                                <?= te('Status') ?></th>
                             <th
                                 style="padding: 12px 16px; text-align: left; font-size: 11px; color: var(--text-3); text-transform: uppercase;">
-                                Notes</th>
+                                <?= te('Notes') ?></th>
                         </tr>
                     </thead>
                     <tbody>
@@ -498,7 +488,7 @@ ob_start(); ?>
                                     <div style="margin-bottom: 12px; opacity: 0.5;">
                                         <i class="fa-solid fa-clock-rotate-left" style="font-size: 48px;"></i>
                                     </div>
-                                    <p>No withdrawals yet.</p>
+                                    <p><?= te('No withdrawals yet.') ?></p>
                                 </td>
                             </tr>
                         <?php else: ?>
@@ -521,15 +511,15 @@ ob_start(); ?>
                                             $sClass = 'badge-accent';
                                         ?>
                                         <span class="badge <?= $sClass ?>"
-                                            style="font-size: 10px;"><?= strtoupper($pr['status']) ?></span>
+                                            style="font-size: 10px;"><?= htmlspecialchars(mb_strtoupper(['processing' => t('Processing'), 'completed' => t('Completed'), 'failed' => t('Failed')][$pr['status']] ?? (string) $pr['status'])) ?></span>
                                     </td>
                                     <td style="padding: 12px 16px; font-size: 12px; color: var(--text-2);">
                                         <?php if ($pr['status'] === 'failed' && !empty($pr['notes'])): ?>
-                                            <span style="color: var(--error); font-weight: 600;">Action needed:</span>
+                                            <span style="color: var(--error); font-weight: 600;"><?= te('Action needed:') ?></span>
                                             <?= htmlspecialchars($pr['notes']) ?>
                                         <?php elseif (($pr['status'] === 'completed' || $pr['status'] === 'processing') && !empty($pr['bank_name'])): ?>
                                             <div style="font-size: 11px; line-height: 1.2;">
-                                                <span style="color: var(--text-3); font-size: 10px;">Sent to:</span><br>
+                                                <span style="color: var(--text-3); font-size: 10px;"><?= te('Sent to:') ?></span><br>
                                                 <strong><?= htmlspecialchars($pr['bank_name']) ?></strong>
                                                 (<?= htmlspecialchars($pr['bank_account_number']) ?>)
                                             </div>
@@ -545,20 +535,21 @@ ob_start(); ?>
             </div>
         </div>
         <div class="card-footer" style="padding: 12px 16px; text-align: center; border-top: 1px solid var(--border);">
-            <a href="<?= url('affiliate/payouts') ?>" class="btn btn-ghost" style="font-size: 13px;">View all
-                withdrawals</a>
+            <a href="<?= url('affiliate/payouts') ?>" class="btn btn-ghost" style="font-size: 13px;"><?= te('View all withdrawals') ?></a>
         </div>
     </div>
 </div>
 
 <script>
+    const affL = <?= json_encode(['copied' => t('Copied!'), 'less' => t('Show less'), 'more' => t('Read more >')], JSON_HEX_TAG | JSON_HEX_AMP | JSON_UNESCAPED_UNICODE) ?>;
     // Copies the link, and says so on the button. The Clipboard API needs HTTPS (or localhost):
     // elsewhere it falls back to a hidden textarea.
     function copyAffiliateLink(btn) {
         const text = btn.getAttribute('data-link');
         const done = () => {
             const orig = btn.innerHTML;
-            btn.innerHTML = '<i class="fas fa-check" style="margin-right: 6px;"></i> Copied!';
+            btn.innerHTML = '<i class="fas fa-check" style="margin-right: 6px;"></i> ';
+            btn.appendChild(document.createTextNode(affL.copied));
             setTimeout(() => { btn.innerHTML = orig; }, 1500);
         };
         const fallback = () => {
@@ -585,10 +576,10 @@ ob_start(); ?>
         const toggle = document.getElementById('payout-note-toggle');
         if (note.style.display === 'none') {
             note.style.display = 'block';
-            toggle.innerText = 'Show less';
+            toggle.innerText = affL.less;
         } else {
             note.style.display = 'none';
-            toggle.innerText = 'Read more >';
+            toggle.innerText = affL.more;
         }
     }
 </script>

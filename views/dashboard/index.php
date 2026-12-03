@@ -1,9 +1,10 @@
 <?php ob_start(); ?>
 <?php
-$tabTitle = 'Dashboard';
+$tabTitle = t('Dashboard');
 $name = trim(auth()['name'] ?? '');
-$first = $name !== '' ? explode(' ', $name)[0] : 'there';
+$first = $name !== '' ? explode(' ', $name)[0] : '';
 $billing = setting('billing_enabled', '1') === '1';
+$payStatus = ['pending' => t('Pending'), 'failed' => t('Failed'), 'refunded' => t('Refunded'), 'disputed' => t('Disputed'), 'cancelled' => t('Cancelled'), 'expired' => t('Expired')];
 ?>
 <style>
     .dash-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 16px; margin-top: 8px; }
@@ -37,23 +38,23 @@ $billing = setting('billing_enabled', '1') === '1';
 </style>
 <div class="page">
     <div class="page-header">
-        <h1 class="page-title">Welcome back, <?= htmlspecialchars($first) ?></h1>
-        <div class="page-desc">Your account at a glance.</div>
+        <h1 class="page-title"><?= $first !== '' ? te('Welcome back, {name}', ['name' => $first]) : te('Welcome back') ?></h1>
+        <div class="page-desc"><?= te('Your account at a glance.') ?></div>
     </div>
 
     <div class="dash-tiles">
         <?php if ($billing): ?>
             <a class="dash-tile" href="<?= url('subscription') ?>">
                 <span class="dt-icon"><i class="fa-solid fa-crown" aria-hidden="true"></i></span>
-                <span class="dt-label">Your plan</span>
+                <span class="dt-label"><?= te('Your plan') ?></span>
                 <?php if ($active): ?>
-                    <span class="dt-value"><?= htmlspecialchars($planName ?: 'Active') ?></span>
-                    <span class="dt-note"><?= $expires ? 'Active until ' . local_date($expires, 'M j, Y') : 'Active' ?></span>
-                    <span class="dt-go">Extend or change &rarr;</span>
+                    <span class="dt-value"><?= htmlspecialchars($planName ?: t('Active')) ?></span>
+                    <span class="dt-note"><?= $expires ? te('Active until {date}', ['date' => local_date($expires, 'M j, Y')]) : te('Active') ?></span>
+                    <span class="dt-go"><?= te('Extend or change') ?> &rarr;</span>
                 <?php else: ?>
-                    <span class="dt-value">Free</span>
-                    <span class="dt-note"><?= $expires ? 'Your plan ended on ' . local_date($expires, 'M j, Y') . '.' : 'Upgrade to get everything.' ?></span>
-                    <span class="dt-go">See plans &rarr;</span>
+                    <span class="dt-value"><?= te('Free') ?></span>
+                    <span class="dt-note"><?= $expires ? te('Your plan ended on {date}.', ['date' => local_date($expires, 'M j, Y')]) : te('Upgrade to get everything.') ?></span>
+                    <span class="dt-go"><?= te('See plans') ?> &rarr;</span>
                 <?php endif; ?>
             </a>
         <?php endif; ?>
@@ -61,25 +62,25 @@ $billing = setting('billing_enabled', '1') === '1';
         <?php if ($inbox): ?>
         <a class="dash-tile" href="<?= url('notifications') ?>">
             <span class="dt-icon"><i class="fa-solid fa-bell" aria-hidden="true"></i></span>
-            <span class="dt-label">Notifications</span>
-            <span class="dt-value"><?= $unread ? $unread . ' unread' : 'All read' ?></span>
-            <span class="dt-go">Open inbox &rarr;</span>
+            <span class="dt-label"><?= te('Notifications') ?></span>
+            <span class="dt-value"><?= $unread ? te('{n} unread', ['n' => (int) $unread]) : te('All read') ?></span>
+            <span class="dt-go"><?= te('Open inbox') ?> &rarr;</span>
         </a>
         <?php endif; ?>
 
         <a class="dash-tile" href="<?= url('support') ?>">
             <span class="dt-icon"><i class="fa-solid fa-headset" aria-hidden="true"></i></span>
-            <span class="dt-label">Support</span>
-            <span class="dt-value"><?= $openTickets ? $openTickets . ' open ticket' . ($openTickets === 1 ? '' : 's') : 'No open tickets' ?></span>
-            <span class="dt-go"><?= $openTickets ? 'See your tickets' : 'Ask a question' ?> &rarr;</span>
+            <span class="dt-label"><?= te('Support') ?></span>
+            <span class="dt-value"><?= $openTickets ? htmlspecialchars(tn('{n} open ticket', '{n} open tickets', $openTickets)) : te('No open tickets') ?></span>
+            <span class="dt-go"><?= $openTickets ? te('See your tickets') : te('Ask a question') ?> &rarr;</span>
         </a>
 
         <a class="dash-tile" href="<?= url('user/' . hash_id(auth()['id'])) ?>#two-step">
             <span class="dt-icon"><i class="fa-solid fa-shield-halved" aria-hidden="true"></i></span>
-            <span class="dt-label">Two-step sign-in</span>
-            <span class="dt-value"><?= $twofa ? 'On' : 'Off' ?></span>
-            <span class="dt-note"><?= $twofa ? 'Your account asks for a code after the password.' : 'Add a code from your phone, so a password alone can\'t open your account.' ?></span>
-            <span class="dt-go"><?= $twofa ? 'Manage' : 'Turn it on' ?> &rarr;</span>
+            <span class="dt-label"><?= te('Two-step sign-in') ?></span>
+            <span class="dt-value"><?= $twofa ? te('On') : te('Off') ?></span>
+            <span class="dt-note"><?= $twofa ? te('Your account asks for a code after the password.') : te('Add a code from your phone, so a password alone can\'t open your account.') ?></span>
+            <span class="dt-go"><?= $twofa ? te('Manage') : te('Turn it on') ?> &rarr;</span>
         </a>
     </div>
 
@@ -88,15 +89,15 @@ $billing = setting('billing_enabled', '1') === '1';
         <?php if ($payments): ?>
         <section class="card dash-list" aria-labelledby="dl-pay">
             <div class="card-header">
-                <h2 class="card-title" id="dl-pay">Recent payments</h2>
-                <a href="<?= url('subscription') ?>">All payments &rarr;</a>
+                <h2 class="card-title" id="dl-pay"><?= te('Recent payments') ?></h2>
+                <a href="<?= url('subscription') ?>"><?= te('All payments') ?> &rarr;</a>
             </div>
             <ul>
                 <?php foreach ($payments as $p): ?>
                 <li>
                     <div class="dl-main">
-                        <div class="dl-title"><?= htmlspecialchars($p['plan_name'] ?: 'Plan') ?></div>
-                        <div class="dl-sub"><?= local_date($p['created_at'], 'M j, Y') ?><?= $p['status'] !== 'paid' ? ' · ' . htmlspecialchars(ucfirst($p['status'])) : '' ?></div>
+                        <div class="dl-title"><?= htmlspecialchars($p['plan_name'] ?: t('Plan')) ?></div>
+                        <div class="dl-sub"><?= local_date($p['created_at'], 'M j, Y') ?><?= $p['status'] !== 'paid' ? ' · ' . htmlspecialchars($payStatus[$p['status']] ?? ucfirst($p['status'])) : '' ?></div>
                     </div>
                     <div class="dl-side"><?= htmlspecialchars(format_currency($p['amount'], $p['currency_code'] ?: null)) ?></div>
                 </li>
@@ -107,14 +108,14 @@ $billing = setting('billing_enabled', '1') === '1';
         <?php if ($notices): ?>
         <section class="card dash-list" aria-labelledby="dl-news">
             <div class="card-header">
-                <h2 class="card-title" id="dl-news">Latest notices</h2>
-                <a href="<?= url('notifications') ?>">Inbox &rarr;</a>
+                <h2 class="card-title" id="dl-news"><?= te('Latest notices') ?></h2>
+                <a href="<?= url('notifications') ?>"><?= te('Inbox') ?> &rarr;</a>
             </div>
             <ul>
                 <?php foreach ($notices as $n): ?>
                 <li>
                     <div class="dl-main">
-                        <div class="dl-title"><?php if (!$n['read_at']): ?><span class="dl-new" aria-hidden="true"></span><span class="sr-only">New: </span><?php endif; ?><?= htmlspecialchars($n['title']) ?></div>
+                        <div class="dl-title"><?php if (!$n['read_at']): ?><span class="dl-new" aria-hidden="true"></span><span class="sr-only"><?= te('New:') ?> </span><?php endif; ?><?= htmlspecialchars($n['title']) ?></div>
                         <div class="dl-sub"><?= htmlspecialchars($n['body']) ?></div>
                     </div>
                     <div class="dl-side" style="font-weight: 400; font-size: 12px; color: var(--text-2);"><?= local_date($n['created_at'], 'M j') ?></div>
@@ -130,7 +131,7 @@ $billing = setting('billing_enabled', '1') === '1';
         <form method="POST" action="<?= url('subscription/billing') ?>" style="margin-top: 20px;">
             <?php csrf_field(); ?>
             <button type="submit" class="btn btn-ghost" style="border: 1px solid var(--input-border); font-weight: 700;">
-                <i class="fas fa-gear" aria-hidden="true"></i> Manage billing
+                <i class="fas fa-gear" aria-hidden="true"></i> <?= te('Manage billing') ?>
             </button>
         </form>
     <?php endif; ?>

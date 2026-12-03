@@ -353,7 +353,7 @@
     }
 
     .pricing-card.popular::before {
-        content: 'RECOMMENDED';
+        content: <?= json_encode(mb_strtoupper(t('Recommended')), JSON_HEX_TAG | JSON_UNESCAPED_UNICODE) ?>;
         position: absolute;
         top: 20px;
         right: 20px;
@@ -508,18 +508,18 @@
 <div class="home-hero">
     <div class="hero-badge">
         <i class="fas fa-wand-magic-sparkles"></i>
-        <span>Built for developers and makers</span>
+        <span><?= te('Built for developers and makers') ?></span>
     </div>
-    <h1 class="hero-title">Launch your product faster with <span><?= htmlspecialchars(setting('app_name', 'LaunchX')) ?></span></h1>
-    <p class="hero-desc">Accounts, payments, a store and an admin panel, ready on day one. Light and fast: plain PHP with no framework and no build step.</p>
+    <h1 class="hero-title"><?= th('Launch your product faster with {app}', ['app' => '<span>' . htmlspecialchars(setting('app_name', 'LaunchX')) . '</span>']) ?></h1>
+    <p class="hero-desc"><?= te('Accounts, payments, a store and an admin panel, ready on day one. Light and fast: plain PHP with no framework and no build step.') ?></p>
     
     <div class="hero-ctas">
         <a href="<?= url('register') ?>" class="btn-hero-primary">
-            <span>Get started free</span>
+            <span><?= te('Get started free') ?></span>
             <i class="fas fa-arrow-right"></i>
         </a>
         <a href="<?= url('login') ?>" class="btn-hero-secondary">
-            <span>Sign in</span>
+            <span><?= te('Sign in') ?></span>
         </a>
     </div>
 
@@ -573,32 +573,32 @@
 </div>
 
 <div class="features-section">
-    <h2 class="section-title">Everything you need, built in</h2>
-    <p class="section-subtitle">No framework and nothing to compile. Clean PHP that runs on any host, from a first test to real customers.</p>
+    <h2 class="section-title"><?= te('Everything you need, built in') ?></h2>
+    <p class="section-subtitle"><?= te('No framework and nothing to compile. Clean PHP that runs on any host, from a first test to real customers.') ?></p>
 
     <div class="features-grid">
         <div class="feature-card">
             <div class="feature-icon">
                 <i class="fas fa-user-shield"></i>
             </div>
-            <h3 class="feature-card-title feature-name">Safe sign-in</h3>
-            <p class="feature-desc">Sign-up with email verification, two-step sign-in, sign-in with Google and other providers, and password reset.</p>
+            <h3 class="feature-card-title feature-name"><?= te('Safe sign-in') ?></h3>
+            <p class="feature-desc"><?= te('Sign-up with email verification, two-step sign-in, sign-in with Google and other providers, and password reset.') ?></p>
         </div>
 
         <div class="feature-card">
             <div class="feature-icon">
                 <i class="fas fa-sliders"></i>
             </div>
-            <h3 class="feature-card-title feature-name">One admin panel</h3>
-            <p class="feature-desc">Set your name, logo, colours, payments, email, search listing and installable app from one place.</p>
+            <h3 class="feature-card-title feature-name"><?= te('One admin panel') ?></h3>
+            <p class="feature-desc"><?= te('Set your name, logo, colours, payments, email, search listing and installable app from one place.') ?></p>
         </div>
 
         <div class="feature-card">
             <div class="feature-icon">
                 <i class="fas fa-puzzle-piece"></i>
             </div>
-            <h3 class="feature-card-title feature-name">Extension and API</h3>
-            <p class="feature-desc">A browser extension that signs in with the same accounts, and an API with webhooks for your own apps.</p>
+            <h3 class="feature-card-title feature-name"><?= te('Extension and API') ?></h3>
+            <p class="feature-desc"><?= te('A browser extension that signs in with the same accounts, and an API with webhooks for your own apps.') ?></p>
         </div>
     </div>
 </div>
@@ -606,8 +606,8 @@
 <?php if (setting('billing_enabled', '1') === '1'): ?>
 <div class="pricing-section">
     <div class="pricing-container">
-        <h2 class="section-title">Simple pricing</h2>
-        <p class="section-subtitle">Start free. Pay when you need more.</p>
+        <h2 class="section-title"><?= te('Simple pricing') ?></h2>
+        <p class="section-subtitle"><?= te('Start free. Pay when you need more.') ?></p>
 
         <?php
         // The real prices: each active plan (Admin > Plans), or the daily price with its discounts for
@@ -619,15 +619,15 @@
         <?php $featured = count($plans) > 1 ? intdiv(count($plans), 2) : 0; // the plan to highlight ?>
         <div class="pricing-grid<?= $fixedPricing && count($plans) >= 3 ? ' many' : '' ?>">
             <div class="pricing-card">
-                <div class="plan-name">Free</div>
+                <div class="plan-name"><?= te('Free') ?></div>
                 <?php $cc = current_currency(); ?>
                 <div class="plan-price"><?= htmlspecialchars(($cc['position'] ?? 'prefix') === 'postfix' ? '0 ' . $cc['symbol'] : $cc['symbol'] . ' 0') ?></div>
                 <ul class="plan-features">
-                    <li><i class="fas fa-check" aria-hidden="true"></i> Your own account in a minute</li>
-                    <li><i class="fas fa-check" aria-hidden="true"></i> Look around before you pay</li>
-                    <li><i class="fas fa-check" aria-hidden="true"></i> Upgrade whenever you're ready</li>
+                    <li><i class="fas fa-check" aria-hidden="true"></i> <?= te('Your own account in a minute') ?></li>
+                    <li><i class="fas fa-check" aria-hidden="true"></i> <?= te('Look around before you pay') ?></li>
+                    <li><i class="fas fa-check" aria-hidden="true"></i> <?= te("Upgrade whenever you're ready") ?></li>
                 </ul>
-                <a href="<?= url('register') ?>" class="plan-btn secondary">Start for free</a>
+                <a href="<?= url('register') ?>" class="plan-btn secondary"><?= te('Start for free') ?></a>
             </div>
 
             <?php if ($fixedPricing): ?>
@@ -647,18 +647,18 @@
                     <div class="pricing-card<?= $i === $featured ? ' popular' : '' ?>">
                         <div class="plan-name"><?= htmlspecialchars($plan['name']) ?></div>
                         <?php if ($offer['was'] !== null): ?>
-                            <div class="plan-was"><s><?= format_currency($offer['was'], $planCur) ?></s><?php if ($offer['sale'] !== null): ?> <span class="plan-sale"><?= htmlspecialchars($offer['sale']) ?> off</span><?php endif; ?></div>
+                            <div class="plan-was"><s><?= format_currency($offer['was'], $planCur) ?></s><?php if ($offer['sale'] !== null): ?> <span class="plan-sale"><?= te('{sale} off', ['sale' => $offer['sale']]) ?></span><?php endif; ?></div>
                         <?php endif; ?>
-                        <div class="plan-price"><?= format_currency($offer['price'], $planCur) ?> <span>/ <?= $days === 30 ? 'month' : ($days === 365 ? 'year' : $days . ' days') ?></span></div>
+                        <div class="plan-price"><?= format_currency($offer['price'], $planCur) ?> <span>/ <?= $days === 30 ? te('month') : ($days === 365 ? te('year') : htmlspecialchars(tn('{n} day', '{n} days', $days))) ?></span></div>
                         <ul class="plan-features">
                             <?php if ((int) ($plan['seats'] ?? 1) > 1): ?>
-                                <li><i class="fas fa-check" aria-hidden="true"></i> For up to <?= (int) $plan['seats'] ?> people</li>
+                                <li><i class="fas fa-check" aria-hidden="true"></i> <?= te('For up to {n} people', ['n' => (int) $plan['seats']]) ?></li>
                             <?php endif; ?>
                             <?php foreach ($features as $feature): ?>
                                 <li><i class="fas fa-check" aria-hidden="true"></i> <?= htmlspecialchars((string) preg_replace('/^[\p{So}\x{2022}\x{FE0F}*\-\s]+/u', '', $feature)) ?></li>
                             <?php endforeach; ?>
                         </ul>
-                        <a href="<?= url('register') ?>" class="plan-btn <?= $i === $featured ? 'primary' : 'secondary' ?>">Get <?= htmlspecialchars($plan['name']) ?></a>
+                        <a href="<?= url('register') ?>" class="plan-btn <?= $i === $featured ? 'primary' : 'secondary' ?>"><?= te('Get {plan}', ['plan' => $plan['name']]) ?></a>
                     </div>
                 <?php endforeach; ?>
             <?php else: ?>
@@ -671,17 +671,17 @@
                 $globalCode = global_currency()['code'];
                 ?>
                 <div class="pricing-card popular">
-                    <div class="plan-name">Pay as you go</div>
-                    <div class="plan-price"><?= format_currency($daily, $globalCode) ?> <span>/ day</span></div>
+                    <div class="plan-name"><?= te('Pay as you go') ?></div>
+                    <div class="plan-price"><?= format_currency($daily, $globalCode) ?> <span>/ <?= te('day') ?></span></div>
                     <ul class="plan-features">
-                        <li><i class="fas fa-check" aria-hidden="true"></i> Everything, for the days you choose</li>
-                        <li><i class="fas fa-check" aria-hidden="true"></i> From 3 days up to a year at a time</li>
+                        <li><i class="fas fa-check" aria-hidden="true"></i> <?= te('Everything, for the days you choose') ?></li>
+                        <li><i class="fas fa-check" aria-hidden="true"></i> <?= te('From 3 days up to a year at a time') ?></li>
                         <?php if ($bestCut > 0): ?>
-                            <li><i class="fas fa-check" aria-hidden="true"></i> Up to <?= $bestCut ?>% off longer stays</li>
+                            <li><i class="fas fa-check" aria-hidden="true"></i> <?= te('Up to {n}% off longer stays', ['n' => $bestCut]) ?></li>
                         <?php endif; ?>
-                        <li><i class="fas fa-check" aria-hidden="true"></i> No automatic renewal</li>
+                        <li><i class="fas fa-check" aria-hidden="true"></i> <?= te('No automatic renewal') ?></li>
                     </ul>
-                    <a href="<?= url('register') ?>" class="plan-btn primary">Get started</a>
+                    <a href="<?= url('register') ?>" class="plan-btn primary"><?= te('Get started') ?></a>
                 </div>
             <?php endif; ?>
         </div>
@@ -690,10 +690,10 @@
 <?php endif; ?>
 
 <div class="cta-section">
-    <h2 class="cta-title">Ready to launch your next project?</h2>
-    <p class="cta-desc">Create your account in a minute and see it for yourself.</p>
+    <h2 class="cta-title"><?= te('Ready to launch your next project?') ?></h2>
+    <p class="cta-desc"><?= te('Create your account in a minute and see it for yourself.') ?></p>
     <a href="<?= url('register') ?>" class="btn-hero-primary" style="padding: 16px 36px; font-size: 18px;">
-        <span>Create your account</span>
+        <span><?= te('Create your account') ?></span>
         <i class="fas fa-rocket"></i>
     </a>
 </div>

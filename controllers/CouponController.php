@@ -20,7 +20,7 @@ class CouponController
                 db()->prepare("INSERT INTO coupons (" . implode(', ', $cols) . ") VALUES (" . implode(', ', array_fill(0, count($cols), '?')) . ")")
                     ->execute(array_values($coupon));
                 $id = (int) db()->lastInsertId();
-                admin_log('coupon.created', ['coupon', $id, $coupon['code']], ['discount' => Coupons::label($coupon)]);
+                admin_log('coupon.created', ['coupon', $id, $coupon['code']], ['discount' => with_locale('en', fn() => Coupons::label($coupon))]);
                 redirect_with(url('admin/coupons'), 'success', 'The code ' . $coupon['code'] . ' is ready.');
             }
         }

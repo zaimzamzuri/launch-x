@@ -7,16 +7,16 @@
 
     <div class="error-card">
         <div class="error-code" aria-hidden="true">404</div>
-        <h1 class="error-title">Page not found</h1>
-        <p class="error-text">This page doesn't exist, or it has moved. Check the address, or go back to the home page.</p>
+        <h1 class="error-title"><?= te('Page not found') ?></h1>
+        <p class="error-text"><?= te("This page doesn't exist, or it has moved. Check the address, or go back to the home page.") ?></p>
         <div class="actions">
             <a href="<?= url('') ?>" class="btn-premium">
                 <i class="fas fa-house" aria-hidden="true"></i>
-                Home page
+                <?= te('Home page') ?>
             </a>
             <button type="button" onclick="history.back()" class="btn-outline">
                 <i class="fas fa-arrow-left" aria-hidden="true"></i>
-                Go back
+                <?= te('Go back') ?>
             </button>
         </div>
     </div>

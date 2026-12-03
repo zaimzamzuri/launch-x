@@ -20,24 +20,24 @@ $billOptions = function (string $selected) {
 ?>
 <?php if ($billAsk): ?>
     <div class="form-group">
-        <label for="coCountry" class="form-label">Country <span style="color:var(--error)">*</span></label>
+        <label for="coCountry" class="form-label"><?= te('Country') ?> <span style="color:var(--error)">*</span></label>
         <select id="coCountry" name="bill[country]" class="form-input" required aria-describedby="coCountryHelp" <?= $billOff ?>><?php $billOptions($billGuess); ?></select>
-        <div id="coCountryHelp" style="font-size:12px;color:var(--text-2);margin-top:4px;">The tax is the rate for your country.</div>
+        <div id="coCountryHelp" style="font-size:12px;color:var(--text-2);margin-top:4px;"><?= te('The tax is the rate for your country.') ?></div>
     </div>
 <?php endif; ?>
 <?php if ($billBiz): ?>
     <details class="co-biz" style="margin:4px 0 14px;" <?= array_filter($billPre) ? 'open' : '' ?>>
-        <summary style="cursor:pointer;font-weight:600;font-size:14px;color:var(--accent-ink);padding:6px 0;">Buying for a business? Add its details to the invoice</summary>
+        <summary style="cursor:pointer;font-weight:600;font-size:14px;color:var(--accent-ink);padding:6px 0;"><?= te('Buying for a business? Add its details to the invoice') ?></summary>
         <div style="padding-top:8px;">
-            <div class="form-group"><label for="coCompany" class="form-label">Company name</label>
+            <div class="form-group"><label for="coCompany" class="form-label"><?= te('Company name') ?></label>
                 <input id="coCompany" type="text" name="bill[company]" class="form-input" maxlength="190" value="<?= htmlspecialchars($billPre['company']) ?>" autocomplete="organization" <?= $billOff ?>></div>
             <div class="form-group"><label for="coTaxId" class="form-label"><?= htmlspecialchars(Tax::idLabel()) ?></label>
                 <input id="coTaxId" type="text" name="bill[tax_id]" class="form-input" maxlength="64" value="<?= htmlspecialchars($billPre['tax_id']) ?>" spellcheck="false" autocapitalize="characters" <?= $billOff ?>></div>
-            <div class="form-group"><label for="coAddress" class="form-label">Billing address</label>
+            <div class="form-group"><label for="coAddress" class="form-label"><?= te('Billing address') ?></label>
                 <textarea id="coAddress" name="bill[address]" class="form-input" rows="2" maxlength="500" autocomplete="street-address" <?= $billOff ?>><?= htmlspecialchars($billPre['address']) ?></textarea></div>
             <?php if (!$billAsk): ?>
-                <div class="form-group"><label for="coCountry" class="form-label">Country</label>
-                    <select id="coCountry" name="bill[country]" class="form-input" <?= $billOff ?>><option value="">Not given</option><?php $billOptions(Tax::country($billUser['billing_country'] ?? '')); ?></select></div>
+                <div class="form-group"><label for="coCountry" class="form-label"><?= te('Country') ?></label>
+                    <select id="coCountry" name="bill[country]" class="form-input" <?= $billOff ?>><option value=""><?= te('Not given') ?></option><?php $billOptions(Tax::country($billUser['billing_country'] ?? '')); ?></select></div>
             <?php endif; ?>
         </div>
     </details>

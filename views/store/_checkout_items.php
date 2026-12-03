@@ -10,7 +10,7 @@ $items = $co['items'];
 $gateways = $co['gateways'];
 $fields = $co['fields'] ?? [];
 $currencies = $co['currencies'] ?? [];
-$err = flash_take('error') ?? (isset($_GET['cancelled']) ? 'Payment cancelled.' : '');
+$err = flash_take('error') ?? (isset($_GET['cancelled']) ? t('Payment cancelled.') : '');
 $dp = currency_decimals($cur['code']);
 $money = fn($v) => number_format((float) $v, $dp);
 $preview = !empty($co['preview']);
@@ -38,7 +38,7 @@ $hasFee = $feePct > 0 || $feeFixed > 0;
         <form method="POST" action="<?= url('store/set-currency') ?>" style="margin-bottom:16px;text-align:right;">
             <?php csrf_field(); ?>
             <input type="hidden" name="redirect" value="<?= htmlspecialchars($co['redirect'] ?? '') ?>">
-            <select name="currency" class="form-input" aria-label="Currency" style="width:auto;display:inline-block;" onchange="this.form.submit()">
+            <select name="currency" class="form-input" aria-label="<?= te('Currency') ?>" style="width:auto;display:inline-block;" onchange="this.form.submit()">
                 <?php foreach ($currencies as $c): ?>
                     <option value="<?= htmlspecialchars($c['code']) ?>" <?= $c['code'] === $cur['code'] ? 'selected' : '' ?>><?= htmlspecialchars($c['code']) ?> (<?= htmlspecialchars($c['symbol']) ?>)</option>
                 <?php endforeach; ?>
@@ -56,8 +56,8 @@ $hasFee = $feePct > 0 || $feeFixed > 0;
             <input type="hidden" name="<?= htmlspecialchars($hk) ?>" value="<?= htmlspecialchars($hv) ?>">
         <?php endforeach; ?>
 
-        <div class="form-group"><label for="f-buyer-name" class="form-label">Name <span style="color:var(--error)">*</span></label><input id="f-buyer-name" type="text" name="buyer_name" class="form-input" required autocomplete="name" value="<?= $preview ? '' : htmlspecialchars((string) (auth()['name'] ?? '')) ?>" <?= $preview ? 'disabled' : '' ?>></div>
-        <div class="form-group"><label class="form-label">Phone number <span style="color:var(--error)">*</span></label>
+        <div class="form-group"><label for="f-buyer-name" class="form-label"><?= te('Name') ?> <span style="color:var(--error)">*</span></label><input id="f-buyer-name" type="text" name="buyer_name" class="form-input" required autocomplete="name" value="<?= $preview ? '' : htmlspecialchars((string) (auth()['name'] ?? '')) ?>" <?= $preview ? 'disabled' : '' ?>></div>
+        <div class="form-group"><label class="form-label"><?= te('Phone number') ?> <span style="color:var(--error)">*</span></label>
             <?php
             $phoneName = 'buyer_phone';
             $phoneValue = (string) (auth()['phone'] ?? '');
@@ -68,7 +68,7 @@ $hasFee = $feePct > 0 || $feeFixed > 0;
             require __DIR__ . '/../partials/phone.php';
             ?>
         </div>
-        <div class="form-group"><label for="f-buyer-email" class="form-label">Email <span style="color:var(--error)">*</span></label><input id="f-buyer-email" type="email" name="buyer_email" class="form-input" required autocomplete="email" placeholder="you@example.com" value="<?= $preview ? '' : htmlspecialchars((string) (auth()['email'] ?? '')) ?>" <?= $preview ? 'disabled' : '' ?>></div>
+        <div class="form-group"><label for="f-buyer-email" class="form-label"><?= te('Email') ?> <span style="color:var(--error)">*</span></label><input id="f-buyer-email" type="email" name="buyer_email" class="form-input" required autocomplete="email" placeholder="you@example.com" value="<?= $preview ? '' : htmlspecialchars((string) (auth()['email'] ?? '')) ?>" <?= $preview ? 'disabled' : '' ?>></div>
 
         <?php foreach ($fields as $f): ?>
             <div class="form-group">
@@ -78,7 +78,7 @@ $hasFee = $feePct > 0 || $feeFixed > 0;
                 <?php if ($f['type'] === 'textarea'): ?>
                     <textarea id="<?= $fid ?>" name="<?= $nm ?>" class="form-input" rows="3" <?= $req ?> <?= $preview ? 'disabled' : '' ?>></textarea>
                 <?php elseif ($f['type'] === 'select'): ?>
-                    <select id="<?= $fid ?>" name="<?= $nm ?>" class="form-input" <?= $req ?> <?= $preview ? 'disabled' : '' ?>><option value="">— choose —</option><?php foreach (($f['options'] ?? []) as $o): ?><option><?= htmlspecialchars($o) ?></option><?php endforeach; ?></select>
+                    <select id="<?= $fid ?>" name="<?= $nm ?>" class="form-input" <?= $req ?> <?= $preview ? 'disabled' : '' ?>><option value=""><?= te('— choose —') ?></option><?php foreach (($f['options'] ?? []) as $o): ?><option><?= htmlspecialchars($o) ?></option><?php endforeach; ?></select>
                 <?php else: ?>
                     <input id="<?= $fid ?>" type="<?= in_array($f['type'], ['email', 'number'], true) ? $f['type'] : 'text' ?>" name="<?= $nm ?>" class="form-input" <?= $req ?> <?= $preview ? 'disabled' : '' ?>>
                 <?php endif; ?>
@@ -87,7 +87,7 @@ $hasFee = $feePct > 0 || $feeFixed > 0;
 
         <table style="width:100%;border-collapse:collapse;font-size:14px;margin:8px 0 4px;">
             <thead><tr style="text-align:left;color:var(--text-2);font-size:12px;border-bottom:1px solid var(--border);">
-                <th style="padding:10px 8px;">Item</th><th style="padding:10px 8px;text-align:center;">Qty</th><th style="padding:10px 8px;text-align:right;">Amount</th>
+                <th style="padding:10px 8px;"><?= te('Item') ?></th><th style="padding:10px 8px;text-align:center;"><?= te('Qty') ?></th><th style="padding:10px 8px;text-align:right;"><?= te('Amount') ?></th>
             </tr></thead>
             <tbody>
                 <?php foreach ($items as $it): $i = $it['index']; ?>
@@ -103,18 +103,18 @@ $hasFee = $feePct > 0 || $feeFixed > 0;
                         </td>
                         <td style="padding:12px 8px;text-align:center;vertical-align:top;">
                             <?php if ($it['coming_soon']): ?>
-                                <span style="color:var(--info);font-weight:600;">Coming soon</span>
+                                <span style="color:var(--info);font-weight:600;"><?= te('Coming soon') ?></span>
                             <?php elseif (!$it['priced']): ?>
-                                <span style="color:var(--text-2);font-weight:600;">Not sold in <?= htmlspecialchars($cur['code']) ?></span>
+                                <span style="color:var(--text-2);font-weight:600;"><?= te('Not sold in {currency}', ['currency' => $cur['code']]) ?></span>
                             <?php elseif (!$it['available']): ?>
-                                <span style="color:var(--error);font-weight:600;">Out of stock</span>
+                                <span style="color:var(--error);font-weight:600;"><?= te('Out of stock') ?></span>
                             <?php elseif ($it['qty_enabled']): ?>
                                 <span style="display:inline-flex;align-items:stretch;border:1px solid var(--input-border);border-radius:8px;overflow:hidden;">
-                                    <button type="button" class="ck-dec" data-i="<?= $i ?>" aria-label="One fewer" style="border:none;background:var(--surface-2);color:var(--text);min-width:32px;min-height:32px;padding:0 10px;cursor:pointer;font-size:16px;line-height:1;">−</button>
-                                    <input type="number" name="item_qty[<?= $i ?>]" class="ck-qty" data-i="<?= $i ?>" value="1" min="1" aria-label="Quantity of <?= htmlspecialchars($it['name'] ?? 'this item') ?>" <?= $it['stock'] !== null ? 'max="' . (int) $it['stock'] . '"' : '' ?> style="width:46px;min-height:32px;border:none;text-align:center;background:transparent;color:var(--text);font-size:14px;" <?= $preview ? 'disabled' : '' ?>>
-                                    <button type="button" class="ck-inc" data-i="<?= $i ?>" aria-label="One more" style="border:none;background:var(--surface-2);color:var(--text);min-width:32px;min-height:32px;padding:0 10px;cursor:pointer;font-size:16px;line-height:1;">+</button>
+                                    <button type="button" class="ck-dec" data-i="<?= $i ?>" aria-label="<?= te('One fewer') ?>" style="border:none;background:var(--surface-2);color:var(--text);min-width:32px;min-height:32px;padding:0 10px;cursor:pointer;font-size:16px;line-height:1;">−</button>
+                                    <input type="number" name="item_qty[<?= $i ?>]" class="ck-qty" data-i="<?= $i ?>" value="1" min="1" aria-label="<?= isset($it['name']) ? te('Quantity of {item}', ['item' => $it['name']]) : te('Quantity of this item') ?>" <?= $it['stock'] !== null ? 'max="' . (int) $it['stock'] . '"' : '' ?> style="width:46px;min-height:32px;border:none;text-align:center;background:transparent;color:var(--text);font-size:14px;" <?= $preview ? 'disabled' : '' ?>>
+                                    <button type="button" class="ck-inc" data-i="<?= $i ?>" aria-label="<?= te('One more') ?>" style="border:none;background:var(--surface-2);color:var(--text);min-width:32px;min-height:32px;padding:0 10px;cursor:pointer;font-size:16px;line-height:1;">+</button>
                                 </span>
-                                <?php if ($it['stock'] !== null): ?><div style="font-size:11px;color:var(--text-3);margin-top:3px;"><?= (int) $it['stock'] ?> available</div><?php endif; ?>
+                                <?php if ($it['stock'] !== null): ?><div style="font-size:11px;color:var(--text-3);margin-top:3px;"><?= te('{n} available', ['n' => (int) $it['stock']]) ?></div><?php endif; ?>
                             <?php else: ?>
                                 1<input type="hidden" name="item_qty[<?= $i ?>]" value="1">
                             <?php endif; ?>
@@ -123,7 +123,7 @@ $hasFee = $feePct > 0 || $feeFixed > 0;
                             <?php if ($it['coming_soon'] || !$it['available']): ?>
                                 —
                             <?php elseif ($it['free']): ?>
-                                <span style="color:var(--success);">Free</span>
+                                <span style="color:var(--success);"><?= te('Free') ?></span>
                             <?php else: ?>
                                 <span class="ck-amt" data-i="<?= $i ?>"><?= htmlspecialchars(currency_join($sym, $money($it['price']))) ?></span>
                             <?php endif; ?>
@@ -136,7 +136,7 @@ $hasFee = $feePct > 0 || $feeFixed > 0;
         <div style="margin-top:16px;"><?php require __DIR__ . '/_billing.php'; ?></div>
 
         <?php if (count($gateways) > 0): ?>
-            <div style="font-weight:700;font-size:14px;margin:18px 0 8px;">Payment method</div>
+            <div style="font-weight:700;font-size:14px;margin:18px 0 8px;"><?= te('Payment method') ?></div>
             <?php foreach ($gateways as $idx => $g): ?>
                 <label style="display:block;border:1px solid <?= $idx === 0 ? 'var(--accent)' : 'var(--border)' ?>;border-radius:10px;margin-bottom:10px;cursor:pointer;overflow:hidden;">
                     <span style="display:flex;align-items:center;gap:10px;padding:12px 14px;background:<?= $idx === 0 ? 'color-mix(in srgb,var(--accent) 7%,transparent)' : 'transparent' ?>;">
@@ -149,34 +149,35 @@ $hasFee = $feePct > 0 || $feeFixed > 0;
                 </label>
             <?php endforeach; ?>
         <?php else: ?>
-            <div style="color:var(--error);font-size:13px;margin:14px 0;">No payment method is available right now.</div>
+            <div style="color:var(--error);font-size:13px;margin:14px 0;"><?= te('No payment method is available right now.') ?></div>
         <?php endif; ?>
 
         <?php require __DIR__ . '/_code.php'; ?>
 
         <div style="border-top:1px solid var(--border);margin-top:8px;padding-top:14px;">
-            <div style="display:flex;justify-content:space-between;font-size:14px;color:var(--text-2);padding:3px 0;"><span>Subtotal</span><span id="ckSubtotal"><?= htmlspecialchars(currency_join($sym, $money(0))) ?></span></div>
-            <div id="ckDiscountRow" style="display:none;justify-content:space-between;font-size:14px;color:var(--text-2);padding:3px 0;"><span id="ckDiscountName">Code</span><span id="ckDiscount"></span></div>
-            <div id="ckTaxRow" style="display:none;justify-content:space-between;font-size:14px;color:var(--text-2);padding:3px 0;"><span id="ckTaxName">Tax</span><span id="ckTax"><?= htmlspecialchars(currency_join($sym, $money(0))) ?></span></div>
-            <?php if ($hasFee): ?><div style="display:flex;justify-content:space-between;font-size:14px;color:var(--text-2);padding:3px 0;"><span>Payment fee</span><span id="ckFee"><?= htmlspecialchars(currency_join($sym, $money(0))) ?></span></div><?php endif; ?>
-            <div style="display:flex;justify-content:space-between;font-weight:800;font-size:20px;margin-top:6px;"><span>Total</span><span id="ckTotal"><?= htmlspecialchars(currency_join($sym, $money(0))) ?></span></div>
-            <div id="ckTaxInRow" style="display:none;justify-content:space-between;font-size:12.5px;color:var(--text-2);padding:4px 0 0;"><span id="ckTaxInName">Includes tax</span><span id="ckTaxIn"></span></div>
+            <div style="display:flex;justify-content:space-between;font-size:14px;color:var(--text-2);padding:3px 0;"><span><?= te('Subtotal') ?></span><span id="ckSubtotal"><?= htmlspecialchars(currency_join($sym, $money(0))) ?></span></div>
+            <div id="ckDiscountRow" style="display:none;justify-content:space-between;font-size:14px;color:var(--text-2);padding:3px 0;"><span id="ckDiscountName"><?= te('Code') ?></span><span id="ckDiscount"></span></div>
+            <div id="ckTaxRow" style="display:none;justify-content:space-between;font-size:14px;color:var(--text-2);padding:3px 0;"><span id="ckTaxName"><?= te('Tax') ?></span><span id="ckTax"><?= htmlspecialchars(currency_join($sym, $money(0))) ?></span></div>
+            <?php if ($hasFee): ?><div style="display:flex;justify-content:space-between;font-size:14px;color:var(--text-2);padding:3px 0;"><span><?= te('Payment fee') ?></span><span id="ckFee"><?= htmlspecialchars(currency_join($sym, $money(0))) ?></span></div><?php endif; ?>
+            <div style="display:flex;justify-content:space-between;font-weight:800;font-size:20px;margin-top:6px;"><span><?= te('Total') ?></span><span id="ckTotal"><?= htmlspecialchars(currency_join($sym, $money(0))) ?></span></div>
+            <div id="ckTaxInRow" style="display:none;justify-content:space-between;font-size:12.5px;color:var(--text-2);padding:4px 0 0;"><span id="ckTaxInName"><?= te('Includes tax') ?></span><span id="ckTaxIn"></span></div>
         </div>
 
         <?php if (count($gateways) > 0): ?>
-            <div style="text-align:center;font-size:12px;color:var(--text-2);margin:16px 0;"><i class="fa-solid fa-shield-halved" aria-hidden="true" style="color:var(--success);margin-right:6px;"></i>You pay on the payment provider's secure page</div>
+            <div style="text-align:center;font-size:12px;color:var(--text-2);margin:16px 0;"><i class="fa-solid fa-shield-halved" aria-hidden="true" style="color:var(--success);margin-right:6px;"></i><?= te("You pay on the payment provider's secure page") ?></div>
         <?php endif; ?>
 
         <?php if ($preview): ?>
-            <button type="button" disabled class="btn" style="width:100%;padding:14px;font-weight:800;background:#166534;color:#fff;border:none;border-radius:10px;cursor:not-allowed;">Complete payment (preview)</button>
+            <button type="button" disabled class="btn" style="width:100%;padding:14px;font-weight:800;background:#166534;color:#fff;border:none;border-radius:10px;cursor:not-allowed;"><?= te('Complete payment (preview)') ?></button>
         <?php elseif (count($gateways) > 0): ?>
-            <button type="submit" class="btn" style="width:100%;padding:14px;font-weight:800;background:#166534;color:#fff;border:none;border-radius:10px;">Complete payment</button>
+            <button type="submit" class="btn" style="width:100%;padding:14px;font-weight:800;background:#166534;color:#fff;border:none;border-radius:10px;"><?= te('Complete payment') ?></button>
         <?php endif; ?>
     </form>
-    <div style="text-align:center;font-size:12px;color:var(--text-2);margin-top:14px;">Check your email address: we send your receipt and download link there.</div>
+    <div style="text-align:center;font-size:12px;color:var(--text-2);margin-top:14px;"><?= te('Check your email address: we send your receipt and download link there.') ?></div>
 </div>
 <script>
     (function () {
+        var L = <?= json_encode(['reverse' => t('{tax}, reverse charge'), 'includes' => t('Includes {tax}'), 'code' => t('Code {code}')], JSON_HEX_TAG | JSON_HEX_AMP | JSON_UNESCAPED_UNICODE) ?>;
         var DATA = <?= json_encode(array_values(array_map(fn($it) => ['index' => $it['index'], 'price' => $it['price'], 'qty' => $it['qty_enabled'], 'avail' => $it['available'] && !$it['coming_soon']], $items))) ?>;
         var code = <?= json_encode($cur['code']) ?>, sym = <?= json_encode($sym) ?>;
         var form = document.getElementById('ckForm'); if (!form) return;
@@ -220,18 +221,18 @@ $hasFee = $feePct > 0 || $feeFixed > 0;
             var added = TAX.included ? 0 : tax;
             var fee = net + added > 0 && (feePct > 0 || feeFixed > 0) ? r((net + added) * feePct / 100 + feeFixed) : 0;
             var total = r(net + added + fee);
-            var label = t ? t.name + ' ' + (+t.rate) + '%' + (t.reverse ? ', reverse charge' : '') : '';
+            var label = t ? (t.reverse ? L.reverse : '{tax}').replace('{tax}', t.name + ' ' + (+t.rate) + '%') : '';
             var tr = document.getElementById('ckTaxRow'), ti = document.getElementById('ckTaxInRow');
             tr.style.display = t && (t.reverse || (tax > 0 && !TAX.included)) ? 'flex' : 'none';
             document.getElementById('ckTaxName').textContent = label;
             ti.style.display = t && tax > 0 && TAX.included ? 'flex' : 'none';
-            document.getElementById('ckTaxInName').textContent = 'Includes ' + label;
+            document.getElementById('ckTaxInName').textContent = L.includes.replace('{tax}', label);
             document.getElementById('ckTaxIn').textContent = fmt(tax);
             document.getElementById('ckSubtotal').textContent = fmt(subtotal);
             var dr = document.getElementById('ckDiscountRow');
             if (dr) {
                 dr.style.display = coupon ? 'flex' : 'none';
-                document.getElementById('ckDiscountName').textContent = coupon ? 'Code ' + coupon.code : '';
+                document.getElementById('ckDiscountName').textContent = coupon ? L.code.replace('{code}', coupon.code) : '';
                 document.getElementById('ckDiscount').textContent = '−' + fmt(off);
             }
             var te = document.getElementById('ckTax'); if (te) te.textContent = fmt(tax);

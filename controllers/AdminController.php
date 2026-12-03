@@ -55,7 +55,9 @@ class AdminController
                 'ext_mirror_link',
                 'bayarcash_redeem_portals',
                 'trial_days',
-                'billing_grace_days'
+                'billing_grace_days',
+                'default_locale',
+                'locale_detect'
             ];
 
             // Social & SSO sign-in (views/admin/_sso_settings.php)
@@ -130,6 +132,18 @@ class AdminController
                 if (!isset(countries()[$settings['default_country']])) {
                     unset($settings['default_country']);
                 }
+            }
+            // Languages: a file in lang/ for the default; the ones ticked (all ticked = "" so a new
+            // file in lang/ is offered at once)
+            if (isset($settings['default_locale']) && !isset(available_locales()[(string) $settings['default_locale']])) {
+                unset($settings['default_locale']);
+            }
+            if (isset($settings['locale_detect'])) {
+                $settings['locale_detect'] = $settings['locale_detect'] === '1' ? '1' : '0';
+            }
+            if (!empty($_POST['locales_form'])) {
+                $ticked = array_values(array_intersect(array_keys(available_locales()), array_map('strval', (array) ($_POST['locales_enabled'] ?? []))));
+                $settings['locales_enabled'] = count($ticked) === count(available_locales()) ? '' : implode(',', $ticked ?: [(string) ($settings['default_locale'] ?? default_locale())]);
             }
             if (isset($settings['signup_phone']) && !in_array($settings['signup_phone'], ['optional', 'required', 'off'], true)) {
                 unset($settings['signup_phone']);

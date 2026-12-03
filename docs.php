@@ -892,6 +892,7 @@ if (file_exists($fullFavPath)) {
                     <a href="#invoices" class="nav-link">Invoices</a>
                     <a href="#tax" class="nav-link">Tax by country</a>
                     <a href="#emails" class="nav-link">Email templates</a>
+                    <a href="#languages" class="nav-link">Languages</a>
                 </div>
 
                 <div class="nav-group">
@@ -1978,6 +1979,30 @@ curl -I https://yoursite.com/config.php    # MUST be 403/404, never 200</pre>
                     <li>Plan cards say how many people a plan covers. The admin sees a member's team on their page under
                         Admin &gt; Users. The API's <code>/me</code> shows the team, and the
                         <code>team.member_joined</code> and <code>team.member_left</code> webhooks report changes.</li>
+                </ul>
+            </section>
+
+            <section id="languages">
+                <h2>Languages</h2>
+                <p>Members read their pages and get their emails in their own language. LaunchX comes with English and
+                    Bahasa Melayu; the admin panel stays in English.</p>
+                <ul style="margin-top: 10px; margin-bottom: 20px;">
+                    <li style="margin-bottom: 12px;"><strong>Your default:</strong> Settings &gt; Identity and theme &gt;
+                        Region. Pick the <strong>Language</strong> guests and new members get first, tick the
+                        <strong>Languages members can pick</strong>, and choose whether guests get the language their
+                        browser asks for. With one language ticked, members see no language menu.</li>
+                    <li style="margin-bottom: 12px;"><strong>Members</strong> change theirs from the globe menu in the top bar
+                        or under <strong>Language</strong> on their profile. It's kept on their account, so it follows them
+                        to every device. A guest's choice is kept in a cookie, and someone who signs up keeps it.</li>
+                    <li style="margin-bottom: 12px;"><strong>Links in one language:</strong> add <code>?lang=ms</code> to any
+                        address (an ad, a post) to open the site in Malay.</li>
+                    <li style="margin-bottom: 12px;"><strong>Emails:</strong> under Admin &gt; Emails, each template has a tab
+                        per language. Members get the copy in their language, or the main email when there's none. Malay
+                        copies of the shipped emails are included.</li>
+                    <li><strong>Another language:</strong> copy <code>lang/ms.php</code> to <code>lang/fr.php</code> (or any
+                        code), change its name and month names and translate each line. Run
+                        <code>php scripts/lang.php fr</code> to see the lines still missing; a missing line shows in
+                        English, so nothing breaks while you work. Then tick it in Settings.</li>
                 </ul>
             </section>
 

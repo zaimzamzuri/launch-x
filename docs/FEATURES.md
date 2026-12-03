@@ -2,7 +2,7 @@
 
 ## Summary
 
-**LaunchX** is a self-hosted, white-label SaaS starter written in **vanilla PHP** (no framework, no Composer, no third-party packages), on **MySQL 8 or MariaDB 10.4** or newer. It has what a paid software product needs: sign-up and sign-in, subscriptions and payments (Stripe, Bayarcash, and any payment method added as one file), team plans that several people share, numbered invoices with PDFs, tax by country, prices in several currencies, an affiliate program, a store with sales pages and guest checkout, sign-in with Google, GitHub, Microsoft, Apple, Facebook or your own single sign-on, two-step sign-in, an API with signed webhooks, a starter browser extension that signs in with the site's accounts, web push and an installable app (PWA), support tickets, and admin tools: backups, error and cron logs, and an optional file manager and SQLite explorer.
+**LaunchX** is a self-hosted, white-label SaaS starter written in **vanilla PHP** (no framework, no Composer, no third-party packages), on **MySQL 8 or MariaDB 10.4** or newer. It has what a paid software product needs: sign-up and sign-in, subscriptions and payments (Stripe, Bayarcash, and any payment method added as one file), team plans that several people share, numbered invoices with PDFs, tax by country, prices in several currencies, an affiliate program, a store with sales pages and guest checkout, sign-in with Google, GitHub, Microsoft, Apple, Facebook or your own single sign-on, two-step sign-in, an API with signed webhooks, a starter browser extension that signs in with the site's accounts, web push and an installable app (PWA), support tickets, pages and emails in each member's language (English and Bahasa Melayu included, any other in one file), and admin tools: backups, error and cron logs, and an optional file manager and SQLite explorer.
 
 **Who it's for:** founders and agencies who want to sell a SaaS or digital product on low-cost or shared hosting, with their own branding, prices and currencies, without wiring together many outside services.
 
@@ -23,6 +23,7 @@
 - **Admin tools**: an activity log of who changed what, CSV downloads, scheduled database and file backups, statistics and traffic, error and cron logs, and, when switched on in `config.php`, a file manager with trash and a SQLite explorer.
 - **Marketing**: SEO and sharing tags, Meta and TikTok pixels for three audiences plus server-side purchase events, cookie consent, announcement and promo banners, sales campaigns.
 - **Explore**: a page of cards that point members to your other products.
+- **Languages**: member pages, sign-in, the store and emails in each member's language, picked on the profile or from a menu and saved on the account; guests get their browser's language or a `?lang=` link; the admin sets the default and the languages offered. English and Bahasa Melayu ship with it, and a new language is one file in `lang/`.
 - **Core**: router, middleware, settings that create themselves, CSRF protection, error watcher, migrations and seeder, and the built-in docs page.
 
 ## Contents
@@ -43,6 +44,7 @@
 14. [Admin tools: backups, files, databases and logs](#14-admin-tools-backups-files-databases-and-logs)
 15. [API and webhooks](#15-api-and-webhooks)
 16. [Explore page](#16-explore-page)
+17. [Languages](#17-languages)
 
 ---
 
@@ -199,6 +201,7 @@
 - **Your data: download it** — The "Your data" card on your own profile has **Download your data** (`POST /user/data/download`): one JSON file with the account, payout details, connected sign-ins, payments, store orders, support tickets, messages sent to you, API keys and affiliate commissions and payouts. Secrets are left out (password and token hashes, the two-step key, recovery codes), and so are other people: members you referred are only counted. Up to 10 downloads an hour.
 - **Your data: delete the account** — In the same card, **Delete your account** (`POST /user/delete`) asks for the email address typed out, the password (when the account has one; members who only use a sign-in provider have none) and a code from the authenticator app when two-step sign-in is on. It deletes as Admin › Users does, signs out every device and sends the `user.deleted` webhook. The only admin can't delete their own account, and an admin viewing the site as a member can't delete that member here. 5 tries per 15 minutes.
 - **Account currency on the user record** — Each account carries its own currency (set at registration by region), which `current_currency()` uses to render prices in the logged-in user's currency.
+- **Language** — Members pick the language of their pages and emails (shown when the site offers more than one); see §17.
 - **Time zone** — Dates and times are shown in each member's time zone (`local_date()`). While the profile's **Time zone** is *Automatic*, the browser reports its zone (`POST /user/timezone`, kept as `auto:Zone` in `users.timezone`) and it follows the member to another country; a zone chosen on the profile stays. An admin signed in as a member never passes on their own zone. Members with none yet see the site's time zone.
 
 ### Push notification tokens
@@ -675,6 +678,7 @@ LaunchX includes a starter Chrome extension (Manifest V3, side panel) that signs
 - **Save & test** — `POST /admin/emails/update/{id}` validates and persists (CSRF-protected); `POST /admin/emails/test/{id}` sends a test with sample values (order and code placeholders stay as `{{tags}}`) and reports the result.
 - **SMTP-not-configured warning** — Warns inline (with a Settings link) when `mail_host`/`mail_username` are empty.
 - **One-click placeholder copy** — A sticky sidebar lists each template's placeholders as copyable `{{tag}}` chips.
+- **A copy in each language** — A tab per language (`?in=ms`) edits the copy members who use that language get, with its own test send; **Remove this copy** hands them the main email again. The list shows which languages each template has. See §17.
 
 ### Web push (Firebase FCM)
 - **FCM v1 sender** — `services/FcmService.php` is a client with no dependencies, using the HTTP v1 API.
@@ -835,7 +839,7 @@ The Settings hub (`GET/POST /admin/settings`, rendered by `views/admin/settings.
 - **Application timezone** — `app_timezone` from the full PHP timezone list (with GMT offsets).
 
 ### Localisation and currency
-*(See §5 for the full multi-currency engine.)* Base currency (`currency_code`/`currency_symbol`/`currency_position`) and the visual Region → Currency map editor (`currency_map`) live here.
+The site's **Language**, the languages members can pick and whether guests get their browser's language (§17). *(See §5 for the full multi-currency engine.)* Base currency (`currency_code`/`currency_symbol`/`currency_position`) and the visual Region → Currency map editor (`currency_map`) live here.
 
 ### SEO and sharing
 - **SEO meta** — `seo_title` and `seo_description` (150–160 char recommendation).
@@ -980,6 +984,21 @@ The full reference, with examples, is [API.md](API.md).
 - **Cards for your other products** — `GET /explore` ("Explore more" in the member menu, for every signed-in member; no on/off setting) shows cards with a name, description, link, icon and sharing image, by `sort` then newest first.
 - **Managed on the page** — Admins add and edit cards with **Add SaaS** (`POST /explore/save`; name and link required, `https://` added when missing) and delete them with their images (`POST /explore/delete/{id}`). Images (PNG, JPG, WebP or GIF, checked by contents) are saved in `public/uploads/explore/`.
 - **Hidden cards** — Cards not marked "Visible to users" are shown only to admins, with a "Hidden" badge. Cards are stored in `explore_items` (migration `003_explore_items.php`).
+
+## 17. Languages
+
+- **Every member page in the member's language** — The member area, sign-in and sign-up, the plan, team and invoice pages, the store and checkout, the affiliate area, support, notices, error pages and the messages members see. English and Bahasa Melayu (Malaysia) come with it. The admin panel stays in English.
+- **A language per member** — Members pick theirs under **Language** on their profile or from the globe menu in the top bar. It's saved on their account (`users.locale`), so it follows them to every device. An admin signed in as a member can read the pages in another language for that visit without changing the member's choice.
+- **Guests** — The globe menu works signed out too (kept in a `lang` cookie for a year). `?lang=ms` on any address opens the site in that language, for ads and links aimed at one audience. A first visit gets the language the browser asks for when the site offers it (a setting, on by default). Someone who signs up keeps the language they were using.
+- **The admin's choice** — Settings › Identity and theme › Region: the **Language** guests and new members get first, the **Languages members can pick**, and whether to follow the browser's language. With one language offered, the menu and the profile field don't show.
+- **Emails in each language** — Every email template can have a copy in each language (Admin › Emails, one tab per language, with its own test send). A member gets the copy in their language, or the main email when there's none; a guest buying in the store, or someone invited to a team, gets the language of the page it was sent from. Dates in the email follow the same language, cron emails included. Malay copies of the nine shipped emails come with it; a template you had already rewritten gets none, so your text is never replaced.
+- **Dates** — Month and day names follow the language (`3 Dis 2026`, `Ahad`), in the member's time zone as before.
+- **A new language is one file** — Copy `lang/ms.php` to `lang/<code>.php` (`fr`, `de`, `pt-BR`…), set its name and month names, and translate each line: `'English text' => 'translation'`. It appears in Settings at once. `php scripts/lang.php <code>` lists the lines still missing and the ones no page uses any more, ready to paste; `php scripts/lang.php --check` fails when any language is missing a line. A missing line shows in English, so a language that's half done never breaks a page. Right-to-left languages set `'dir' => 'rtl'`.
+- **For developers** — `t('Text with {name}', ['name' => $v])` gives plain text, `te()` the same escaped for HTML, `th()` escaped text with HTML in its placeholders (a link, bold text), `tn()` one or many, `with_locale($code, fn)` runs code in another language (an email to someone else), `current_locale()` is this request's language. The key is the English text itself, so templates stay readable. `<html lang>`, `dir` and `og:locale` follow the page's language.
+- **API and webhooks** — `/me` has `locale`; `PATCH /me` changes it. The user data in webhooks has `locale`.
+- **Invoices** — The invoice page follows the member's language like every other page. The downloadable PDF uses the fonts built into every PDF reader, which cover languages written in Latin letters (English, Malay, French, German, Spanish…); for other scripts, the invoice page's **Print** button saves the same invoice as a PDF with every letter intact.
+- **Fits any language** — The top bar keeps its buttons on one line on a phone, however long the words get in a language; a long app name shortens instead.
+- **Light** — A language is a plain PHP array that OPcache keeps in memory: no database lookups and no files to parse on each page.
 
 ## How it fits together
 

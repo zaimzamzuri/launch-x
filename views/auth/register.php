@@ -1,4 +1,4 @@
-<?php ob_start(); $tabTitle = 'Create an account'; ?>
+<?php ob_start(); $tabTitle = t('Create an account'); ?>
 <style>
     .auth-container {
         display: flex;
@@ -199,8 +199,8 @@
             <div class="auth-icon">
                 <i class="fa-solid fa-user-plus" style="color: white; font-size: 26px;"></i>
             </div>
-            <h1 class="auth-title">Create account</h1>
-            <p class="auth-desc">Get started with your free account today.</p>
+            <h1 class="auth-title"><?= te('Create account') ?></h1>
+            <p class="auth-desc"><?= te('Get started with your free account today.') ?></p>
         </div>
 
         <?php if (!empty($error)): ?>
@@ -221,13 +221,13 @@
                 style="position: absolute; left: -9999px; top: -9999px;">
 
             <div class="auth-input-wrapper">
-                <input aria-label="Full name" name="name" type="text" class="auth-input" placeholder="Full name" autocomplete="name" maxlength="100"
+                <input aria-label="<?= te('Full name') ?>" name="name" type="text" class="auth-input" placeholder="<?= te('Full name') ?>" autocomplete="name" maxlength="100"
                     value="<?= htmlspecialchars((string) ($_POST['name'] ?? '')) ?>" required>
                 <i class="fa-solid fa-user"></i>
             </div>
 
             <div class="auth-input-wrapper">
-                <input aria-label="Email address" name="email" type="email" class="auth-input" placeholder="Email address" autocomplete="email"
+                <input aria-label="<?= te('Email address') ?>" name="email" type="email" class="auth-input" placeholder="<?= te('Email address') ?>" autocomplete="email"
                     maxlength="100" value="<?= htmlspecialchars((string) ($_POST['email'] ?? '')) ?>" required>
                 <i class="fa-solid fa-envelope"></i>
             </div>
@@ -247,7 +247,7 @@
             <?php endif; ?>
 
             <div class="auth-input-wrapper">
-                <input aria-label="Password (at least 8 characters)" name="password" type="password" class="auth-input" placeholder="Password (at least 8 characters)"
+                <input aria-label="<?= te('Password (at least 8 characters)') ?>" name="password" type="password" class="auth-input" placeholder="<?= te('Password (at least 8 characters)') ?>"
                     autocomplete="new-password" required>
                 <i class="fa-solid fa-lock"></i>
             </div>
@@ -258,12 +258,12 @@
                 <script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>
             <?php endif; ?>
 
-            <button type="submit" class="auth-btn">Create your account</button>
+            <button type="submit" class="auth-btn"><?= te('Create your account') ?></button>
         </form>
 
         <div class="auth-footer">
-            Already have an account?
-            <a href="<?= url('login') ?>" class="auth-link">Sign in here</a>
+            <?= te('Already have an account?') ?>
+            <a href="<?= url('login') ?>" class="auth-link"><?= te('Sign in here') ?></a>
         </div>
     </div>
 </div>

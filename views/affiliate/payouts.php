@@ -12,11 +12,11 @@ ob_start(); ?>
     <div class="page-header"
         style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 16px;">
         <div>
-            <h1 class="page-title">Withdrawal history</h1>
-            <div class="page-desc">Complete record of your payout requests and their status.</div>
+            <h1 class="page-title"><?= te('Withdrawal history') ?></h1>
+            <div class="page-desc"><?= te('Complete record of your payout requests and their status.') ?></div>
         </div>
         <a href="<?= url('affiliate') ?>" class="btn btn-ghost" style="font-size: 13px;">
-            <i class="fas fa-arrow-left" style="margin-right: 8px;"></i> Back to the affiliate program
+            <i class="fas fa-arrow-left" style="margin-right: 8px;"></i> <?= te('Back to the affiliate program') ?>
         </a>
     </div>
 
@@ -28,23 +28,23 @@ ob_start(); ?>
                         <tr style="border-bottom: 1px solid var(--border); background: var(--surface-2);">
                             <th
                                 style="padding: 16px; text-align: left; font-size: 11px; color: var(--text-3); text-transform: uppercase;">
-                                Date</th>
+                                <?= te('Date') ?></th>
                             <th
                                 style="padding: 16px; text-align: left; font-size: 11px; color: var(--text-3); text-transform: uppercase;">
-                                Amount</th>
+                                <?= te('Amount') ?></th>
                             <th
                                 style="padding: 16px; text-align: left; font-size: 11px; color: var(--text-3); text-transform: uppercase;">
-                                Status</th>
+                                <?= te('Status') ?></th>
                             <th
                                 style="padding: 16px; text-align: left; font-size: 11px; color: var(--text-3); text-transform: uppercase;">
-                                Notes</th>
+                                <?= te('Notes') ?></th>
                         </tr>
                     </thead>
                     <tbody>
                         <?php if (empty($payouts)): ?>
                             <tr>
                                 <td colspan="4" style="padding: 40px 16px; text-align: center; color: var(--text-3);">
-                                    <p>No withdrawals yet.</p>
+                                    <p><?= te('No withdrawals yet.') ?></p>
                                 </td>
                             </tr>
                         <?php else: ?>
@@ -67,16 +67,16 @@ ob_start(); ?>
                                             $sClass = 'badge-accent';
                                         ?>
                                         <span class="badge <?= $sClass ?>" style="font-size: 10px;">
-                                            <?= strtoupper($pr['status']) ?>
+                                            <?= htmlspecialchars(mb_strtoupper(['processing' => t('Processing'), 'completed' => t('Completed'), 'failed' => t('Failed')][$pr['status']] ?? (string) $pr['status'])) ?>
                                         </span>
                                     </td>
                                     <td style="padding: 16px 16px; font-size: 12px; color: var(--text-2);">
                                         <?php if ($pr['status'] === 'failed' && !empty($pr['notes'])): ?>
-                                            <span style="color: var(--error); font-weight: 600;">Action needed:</span>
+                                            <span style="color: var(--error); font-weight: 600;"><?= te('Action needed:') ?></span>
                                             <?= htmlspecialchars($pr['notes']) ?>
                                         <?php elseif (($pr['status'] === 'completed' || $pr['status'] === 'processing') && !empty($pr['bank_name'])): ?>
                                             <div style="font-size: 11px; line-height: 1.2;">
-                                                <span style="color: var(--text-3); font-size: 10px;">Sent to:</span><br>
+                                                <span style="color: var(--text-3); font-size: 10px;"><?= te('Sent to:') ?></span><br>
                                                 <strong><?= htmlspecialchars($pr['bank_name']) ?></strong> (<?= htmlspecialchars($pr['bank_account_number']) ?>)
                                             </div>
                                         <?php else: ?>

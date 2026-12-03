@@ -5,12 +5,12 @@ $e = fn($v) => htmlspecialchars((string) $v, ENT_QUOTES, 'UTF-8');
 $favicon = setting('app_favicon') ?: (file_exists(ROOT_PATH . '/public/assets/favicon.webp') ? 'assets/favicon.webp' : 'assets/favicon.png');
 ?>
 <!DOCTYPE html>
-<html lang="en">
+<html lang="<?= htmlspecialchars(current_locale()) ?>">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="robots" content="noindex, nofollow">
-    <title>Invoice <?= $e($doc['number']) ?> · <?= $e($doc['seller_name']) ?></title>
+    <title><?= te('Invoice {number}', ['number' => $doc['number']]) ?> · <?= $e($doc['seller_name']) ?></title>
     <link rel="icon" href="<?= $e(url($favicon)) ?>">
     <script>
         (function () {
@@ -78,10 +78,10 @@ $favicon = setting('app_favicon') ?: (file_exists(ROOT_PATH . '/public/assets/fa
 </head>
 <body>
     <div class="bar">
-        <strong>Invoice <?= $e($doc['number']) ?></strong>
+        <strong><?= te('Invoice {number}', ['number' => $doc['number']]) ?></strong>
         <div class="actions">
-            <a class="btn btn-primary" href="<?= $e(Invoices::url($inv, true)) ?>">Download PDF</a>
-            <button type="button" class="btn" onclick="window.print()">Print</button>
+            <a class="btn btn-primary" href="<?= $e(Invoices::url($inv, true)) ?>"><?= te('Download PDF') ?></a>
+            <button type="button" class="btn" onclick="window.print()"><?= te('Print') ?></button>
         </div>
     </div>
     <main class="paper">
@@ -93,19 +93,19 @@ $favicon = setting('app_favicon') ?: (file_exists(ROOT_PATH . '/public/assets/fa
                 </ul>
             </div>
             <div class="title" style="flex: 0 1 auto;">
-                <h1>INVOICE</h1>
+                <h1><?= $e(mb_strtoupper(t('Invoice'))) ?></h1>
                 <table class="meta">
-                    <tr><th scope="row">Invoice number</th><td><?= $e($doc['number']) ?></td></tr>
-                    <tr><th scope="row">Date</th><td><?= $e($doc['date']) ?></td></tr>
-                    <tr><th scope="row">Order</th><td><?= $e($doc['order']) ?></td></tr>
-                    <?php if ($doc['paid_with'] !== ''): ?><tr><th scope="row">Paid with</th><td><?= $e($doc['paid_with']) ?></td></tr><?php endif; ?>
-                    <tr><th scope="row">Status</th><td class="<?= $doc['paid'] ? 'status-paid' : 'status-off' ?>"><?= $e($doc['status']) ?></td></tr>
+                    <tr><th scope="row"><?= te('Invoice number') ?></th><td><?= $e($doc['number']) ?></td></tr>
+                    <tr><th scope="row"><?= te('Date') ?></th><td><?= $e($doc['date']) ?></td></tr>
+                    <tr><th scope="row"><?= te('Order') ?></th><td><?= $e($doc['order']) ?></td></tr>
+                    <?php if ($doc['paid_with'] !== ''): ?><tr><th scope="row"><?= te('Paid with') ?></th><td><?= $e($doc['paid_with']) ?></td></tr><?php endif; ?>
+                    <tr><th scope="row"><?= te('Status') ?></th><td class="<?= $doc['paid'] ? 'status-paid' : 'status-off' ?>"><?= $e($doc['status']) ?></td></tr>
                 </table>
             </div>
         </div>
 
         <div class="billto">
-            <div class="label">Bill to</div>
+            <div class="label"><?= te('Bill to') ?></div>
             <div class="buyer-name"><?= $e($doc['buyer_name']) ?></div>
             <ul class="lines-of muted">
                 <?php foreach ($doc['buyer_lines'] as $l): ?><li><?= $e($l) ?></li><?php endforeach; ?>
@@ -114,7 +114,7 @@ $favicon = setting('app_favicon') ?: (file_exists(ROOT_PATH . '/public/assets/fa
 
         <table class="items">
             <thead>
-                <tr><th scope="col">Description</th><th scope="col" class="num qty">Qty</th><th scope="col" class="num unit">Unit price</th><th scope="col" class="num">Amount</th></tr>
+                <tr><th scope="col"><?= te('Description') ?></th><th scope="col" class="num qty"><?= te('Qty') ?></th><th scope="col" class="num unit"><?= te('Unit price') ?></th><th scope="col" class="num"><?= te('Amount') ?></th></tr>
             </thead>
             <tbody>
                 <?php foreach ($doc['rows'] as [$desc, $qty, $unit, $amount]): ?>

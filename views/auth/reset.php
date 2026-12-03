@@ -8,8 +8,8 @@
                     d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z" />
             </svg>
         </div>
-        <h1 class="page-title">Set new password</h1>
-        <div class="page-desc">Please enter your new password below.</div>
+        <h1 class="page-title"><?= te('Set new password') ?></h1>
+        <div class="page-desc"><?= te('Please enter your new password below.') ?></div>
     </div>
 
     <?php if (!empty($error)): ?>
@@ -23,17 +23,16 @@
             <form method="POST">
                 <?php csrf_field(); ?>
                 <div class="form-group">
-                    <label for="f-password" class="form-label">New password</label>
-                    <input id="f-password" name="password" type="password" class="form-input" placeholder="At least 8 characters"
+                    <label for="f-password" class="form-label"><?= te('New password') ?></label>
+                    <input id="f-password" name="password" type="password" class="form-input" placeholder="<?= te('At least 8 characters') ?>"
                         required minlength="8">
                 </div>
                 <div class="form-group">
-                    <label for="f-password-confirmation" class="form-label">Type it again</label>
+                    <label for="f-password-confirmation" class="form-label"><?= te('Type it again') ?></label>
                     <input id="f-password-confirmation" name="password_confirmation" type="password" class="form-input"
-                        placeholder="Repeat new password" required>
+                        placeholder="<?= te('Repeat new password') ?>" required>
                 </div>
-                <button type="submit" class="btn btn-primary" style="width:100%;justify-content:center;">Reset
-                    password</button>
+                <button type="submit" class="btn btn-primary" style="width:100%;justify-content:center;"><?= te('Reset password') ?></button>
             </form>
         </div>
     </div>

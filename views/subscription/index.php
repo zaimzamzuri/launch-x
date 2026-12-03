@@ -20,16 +20,19 @@ if ($activeCampaign) {
     $d180 = (int) setting('discount_180_364', 25);
     $d365 = (int) setting('discount_365', 35);
 }
+// A payment's status, as the billing history shows it
+$txStatus = ['paid' => t('Paid'), 'pending' => t('Pending'), 'failed' => t('Failed'), 'cancelled' => t('Cancelled'),
+    'refunded' => t('Refunded'), 'disputed' => t('Disputed'), 'trial' => t('Free trial')];
 ?>
 <div class="page">
     <div class="page-header" style="display:flex; justify-content:space-between; align-items:center; gap:16px;">
         <div>
-            <h1 class="page-title">Subscription</h1>
+            <h1 class="page-title"><?= te('Subscription') ?></h1>
             <div class="page-desc">
                 <?php if (setting('pricing_model', 'flexible') === 'fixed'): ?>
-                    Select a premium package to stay active and scale your business.
+                    <?= te('Select a premium package to stay active and scale your business.') ?>
                 <?php else: ?>
-                    Stay active and scale your business with flexible daily pricing.
+                    <?= te('Stay active and scale your business with flexible daily pricing.') ?>
                 <?php endif; ?>
             </div>
         </div>
@@ -49,8 +52,8 @@ if ($activeCampaign) {
                 <form method="POST" action="<?= url('subscription/recheck') ?>" style="margin: 0;">
                     <?php csrf_field(); ?>
                     <button type="submit" class="btn btn-ghost" style="border: 1px solid var(--input-border); font-weight: 700;"
-                        title="Paid with Stripe, but your access hasn't changed? This asks Stripe again.">
-                        <i class="fas fa-rotate" aria-hidden="true" style="margin-right: 6px;"></i> Check my payment
+                        title="<?= te("Paid with Stripe, but your access hasn't changed? This asks Stripe again.") ?>">
+                        <i class="fas fa-rotate" aria-hidden="true" style="margin-right: 6px;"></i> <?= te('Check my payment') ?>
                     </button>
                 </form>
             <?php endif; ?>
@@ -58,8 +61,8 @@ if ($activeCampaign) {
                 <form method="POST" action="<?= url('subscription/billing') ?>" style="margin: 0;">
                     <?php csrf_field(); ?>
                     <button type="submit" class="btn btn-ghost" style="border: 1px solid var(--input-border); font-weight: 700;"
-                        title="Your card, invoices and renewals, on Stripe">
-                        <i class="fas fa-gear" aria-hidden="true" style="margin-right: 6px;"></i> Manage billing
+                        title="<?= te('Your card, invoices and renewals, on Stripe') ?>">
+                        <i class="fas fa-gear" aria-hidden="true" style="margin-right: 6px;"></i> <?= te('Manage billing') ?>
                     </button>
                 </form>
             <?php endif; ?>
@@ -73,22 +76,21 @@ if ($activeCampaign) {
     <?php endif; ?>
 
     <?php if (isset($_GET['payment']) && $_GET['payment'] === 'success'): ?>
-        <div class="alert alert-success">Thank you! Your access has been successfully updated.</div>
+        <div class="alert alert-success"><?= te('Thank you! Your access has been successfully updated.') ?></div>
     <?php elseif (isset($_GET['payment']) && $_GET['payment'] === 'failed'): ?>
-        <div class="alert alert-error">Payment failed or was cancelled. Please try again.</div>
+        <div class="alert alert-error"><?= te('Payment failed or was cancelled. Please try again.') ?></div>
     <?php endif; ?>
 
     <?php if (!empty($paymentFailed)): ?>
         <div class="alert alert-error" role="alert" style="display: flex; align-items: center; gap: 12px; flex-wrap: wrap;">
             <div style="flex: 1 1 260px; min-width: 0;">
-                <strong>Your last payment didn't go through.</strong>
-                Your access continues until <?= htmlspecialchars(local_date($expiresAt, 'M d, Y')) ?> while it's tried again.
-                Update your card to keep it after that.
+                <strong><?= te("Your last payment didn't go through.") ?></strong>
+                <?= te("Your access continues until {date} while it's tried again. Update your card to keep it after that.", ['date' => local_date($expiresAt, 'M d, Y')]) ?>
             </div>
             <?php if (billing_portal_available(auth())): ?>
                 <form method="POST" action="<?= url('subscription/billing') ?>" style="margin: 0;">
                     <?php csrf_field(); ?>
-                    <button type="submit" class="btn btn-primary" style="white-space: nowrap;">Update payment</button>
+                    <button type="submit" class="btn btn-primary" style="white-space: nowrap;"><?= te('Update payment') ?></button>
                 </form>
             <?php endif; ?>
         </div>
@@ -134,22 +136,24 @@ if ($activeCampaign) {
                 <?php if (!empty($coupon)): ?>
                     <i class="fas fa-tags" aria-hidden="true" style="color: var(--success);"></i>
                     <div style="flex: 1 1 220px; min-width: 0; color: var(--text-2); font-size: 14px;">
-                        <strong style="color: var(--text);">Code <?= htmlspecialchars($coupon['code']) ?></strong>:
-                        <?= htmlspecialchars(Coupons::label($coupon, current_currency_code())) ?>. The prices below include it.
+                        <?= th('{code}: {discount}. The prices below include it.', [
+                            'code' => '<strong style="color: var(--text);">' . te('Code {code}', ['code' => $coupon['code']]) . '</strong>',
+                            'discount' => htmlspecialchars(Coupons::label($coupon, current_currency_code())),
+                        ]) ?>
                     </div>
                     <form method="POST" action="<?= url('subscription/coupon') ?>" style="margin: 0;">
                         <?php csrf_field(); ?>
                         <input type="hidden" name="remove" value="1">
-                        <button type="submit" class="btn btn-ghost" style="border: 1px solid var(--input-border);">Remove</button>
+                        <button type="submit" class="btn btn-ghost" style="border: 1px solid var(--input-border);"><?= te('Remove') ?></button>
                     </form>
                 <?php else: ?>
                     <form method="POST" action="<?= url('subscription/coupon') ?>" style="margin: 0; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; flex: 1;">
                         <?php csrf_field(); ?>
-                        <label for="f-coupon" style="font-weight: 700; font-size: 14px; color: var(--text);">Have a discount code?</label>
+                        <label for="f-coupon" style="font-weight: 700; font-size: 14px; color: var(--text);"><?= te('Have a discount code?') ?></label>
                         <div style="display: flex; gap: 10px; flex: 1 1 240px; max-width: 360px; min-width: 0;">
                             <input id="f-coupon" type="text" name="code" class="form-input" maxlength="40" required autocomplete="off"
                                 spellcheck="false" autocapitalize="characters" style="flex: 1; min-width: 0; text-transform: uppercase;">
-                            <button type="submit" class="btn btn-ghost" style="border: 1px solid var(--input-border); flex: none;">Apply</button>
+                            <button type="submit" class="btn btn-ghost" style="border: 1px solid var(--input-border); flex: none;"><?= te('Apply') ?></button>
                         </div>
                     </form>
                 <?php endif; ?>
@@ -161,13 +165,13 @@ if ($activeCampaign) {
         <p class="tax-note" style="margin: -8px 0 20px; font-size: 13.5px; color: var(--text-2);">
             <i class="fas fa-receipt" aria-hidden="true" style="margin-right: 6px;"></i>
             <?php if ($tax['reverse']): ?>
-                No <?= htmlspecialchars($tax['name']) ?>: as a business outside <?= htmlspecialchars(country_name(Tax::sellerCountry())) ?>, you account for it (reverse charge).
+                <?= te('No {tax}: as a business outside {country}, you account for it (reverse charge).', ['tax' => $tax['name'], 'country' => country_name(Tax::sellerCountry())]) ?>
             <?php elseif ($tax['included']): ?>
-                Prices include <?= htmlspecialchars(Tax::label($tax)) ?> for <?= htmlspecialchars(country_name($taxCountry)) ?>.
+                <?= te('Prices include {tax} for {country}.', ['tax' => Tax::label($tax), 'country' => country_name($taxCountry)]) ?>
             <?php else: ?>
-                <?= htmlspecialchars(Tax::label($tax)) ?> for <?= htmlspecialchars(country_name($taxCountry)) ?> is added at checkout.
+                <?= te('{tax} for {country} is added at checkout.', ['tax' => Tax::label($tax), 'country' => country_name($taxCountry)]) ?>
             <?php endif; ?>
-            <?php if (!empty($showBilling)): ?><a href="#billing-details" style="color: var(--accent-ink); font-weight: 600; margin-left: 4px;">Change your country</a><?php endif; ?>
+            <?php if (!empty($showBilling)): ?><a href="#billing-details" style="color: var(--accent-ink); font-weight: 600; margin-left: 4px;"><?= te('Change your country') ?></a><?php endif; ?>
         </p>
     <?php endif; ?>
 
@@ -175,12 +179,12 @@ if ($activeCampaign) {
         <div class="card" style="margin-bottom: 24px; border: 1px solid var(--accent-border); background: var(--accent-soft);">
             <div class="card-body" style="padding: 20px 24px; display: flex; align-items: center; gap: 16px; flex-wrap: wrap;">
                 <div style="flex: 1 1 240px; min-width: 0;">
-                    <div style="font-weight: 800; font-size: 16px; color: var(--text);">Try it free for <?= (int) $trialDays ?> days</div>
-                    <div style="font-size: 13px; color: var(--text-2); margin-top: 2px;">Full access, and no card needed. Pay only if you stay.</div>
+                    <div style="font-weight: 800; font-size: 16px; color: var(--text);"><?= htmlspecialchars(tn('Try it free for {n} day', 'Try it free for {n} days', (int) $trialDays)) ?></div>
+                    <div style="font-size: 13px; color: var(--text-2); margin-top: 2px;"><?= te('Full access, and no card needed. Pay only if you stay.') ?></div>
                 </div>
                 <form method="POST" action="<?= url('subscription/trial') ?>" style="margin: 0;">
                     <?php csrf_field(); ?>
-                    <button type="submit" class="btn btn-primary">Start my free trial</button>
+                    <button type="submit" class="btn btn-primary"><?= te('Start my free trial') ?></button>
                 </form>
             </div>
         </div>
@@ -194,23 +198,23 @@ if ($activeCampaign) {
                 <div style="flex: 1 1 240px; min-width: 0;">
                     <div style="font-weight: 800; font-size: 15px; color: var(--text);">
                         <?php if ($team['active']): ?>
-                            You have access through <?= htmlspecialchars($team['team']) ?><?= $team['until'] ? ' until ' . local_date($team['until'], 'M d, Y') : '' ?>
+                            <?= $team['until'] ? te('You have access through {team} until {date}', ['team' => $team['team'], 'date' => local_date($team['until'], 'M d, Y')]) : te('You have access through {team}', ['team' => $team['team']]) ?>
                         <?php else: ?>
-                            <?= htmlspecialchars($team['team']) ?> gives you no access right now
+                            <?= te('{team} gives you no access right now', ['team' => $team['team']]) ?>
                         <?php endif; ?>
                     </div>
                     <div style="font-size: 13px; color: var(--text-2); margin-top: 2px;">
-                        <?= $team['active'] ? htmlspecialchars($team['owner']) . "'s plan covers you, so there's nothing to pay. A plan of your own still adds to it: you keep whichever lasts longer."
-                            : ($team['owner_active'] ? 'Every seat is taken by people who joined first.' : htmlspecialchars($team['owner']) . "'s plan has ended.") . ' You can get access of your own below.' ?>
+                        <?= $team['active'] ? te("{owner}'s plan covers you, so there's nothing to pay. A plan of your own still adds to it: you keep whichever lasts longer.", ['owner' => $team['owner']])
+                            : ($team['owner_active'] ? te('Every seat is taken by people who joined first. You can get access of your own below.') : te("{owner}'s plan has ended. You can get access of your own below.", ['owner' => $team['owner']])) ?>
                     </div>
                 </div>
-                <a href="<?= url('team') ?>" class="btn btn-ghost" style="border: 1px solid var(--border);">Team page</a>
+                <a href="<?= url('team') ?>" class="btn btn-ghost" style="border: 1px solid var(--border);"><?= te('Team page') ?></a>
             </div>
         </div>
     <?php elseif (!empty($ownsTeam)): ?>
         <div style="margin: -8px 0 20px; font-size: 13px; color: var(--text-2);">
             <i class="fas fa-user-group" aria-hidden="true" style="margin-right: 6px; color: var(--accent-ink);"></i>
-            Your plan covers a team. <a href="<?= url('team') ?>" style="color: var(--accent-ink); font-weight: 600;">Invite people</a> to share it.
+            <?= th('Your plan covers a team. {link} to share it.', ['link' => '<a href="' . url('team') . '" style="color: var(--accent-ink); font-weight: 600;">' . te('Invite people') . '</a>']) ?>
         </div>
     <?php endif; ?>
 
@@ -225,23 +229,23 @@ if ($activeCampaign) {
                     <?php
                     $timeLeft = strtotime($expiresAt) - time();
                     $daysLeft = ceil($timeLeft / 86400);
-                    $planDisplayName = ($currentPlanName && setting('pricing_model', 'flexible') === 'fixed') ? $currentPlanName : 'Pro membership';
+                    $planDisplayName = ($currentPlanName && setting('pricing_model', 'flexible') === 'fixed') ? $currentPlanName : t('Pro membership');
                     ?>
                     <div style="display: flex; align-items: center; gap: 8px; margin-bottom: 8px;">
-                        <div class="badge badge-accent"><?= !empty($inTrial) ? 'Free trial' : 'Active subscription' ?></div>
+                        <div class="badge badge-accent"><?= !empty($inTrial) ? te('Free trial') : te('Active subscription') ?></div>
                         <div style="font-size: 13px; font-weight: 700; color: var(--success);">
-                            <i class="fas fa-clock" style="margin-right: 4px;"></i> <?= $daysLeft ?> days left
+                            <i class="fas fa-clock" style="margin-right: 4px;"></i> <?= htmlspecialchars(tn('{n} day left', '{n} days left', (int) $daysLeft)) ?>
                         </div>
                     </div>
                     <h2 class="card-title" style="font-size: 28px; margin: 0; color: var(--accent-ink);">
                         <?= htmlspecialchars($planDisplayName) ?>
                     </h2>
+                    <?php $untilDate = ['date' => '<strong style="color: var(--text);">' . htmlspecialchars(local_date($expiresAt, 'M d, Y')) . '</strong>']; ?>
                     <p style="color: var(--text-2); margin-top: 8px;">
-                        <?php if (!empty($inTrial)): ?>Your free trial ends on
-                        <?php elseif (!empty($paymentFailed)): ?>While the payment is tried again, your access continues until
-                        <?php elseif (!empty($renews)): ?>Your plan renews by itself on
-                        <?php else: ?>Your premium access is valid until<?php endif; ?>
-                        <strong style="color: var(--text);"><?= local_date($expiresAt, 'M d, Y') ?></strong>.</p>
+                        <?php if (!empty($inTrial)): ?><?= th('Your free trial ends on {date}.', $untilDate) ?>
+                        <?php elseif (!empty($paymentFailed)): ?><?= th('While the payment is tried again, your access continues until {date}.', $untilDate) ?>
+                        <?php elseif (!empty($renews)): ?><?= th('Your plan renews by itself on {date}.', $untilDate) ?>
+                        <?php else: ?><?= th('Your premium access is valid until {date}.', $untilDate) ?><?php endif; ?></p>
                 </div>
             </div>
             <?php endif; ?>
@@ -256,35 +260,34 @@ if ($activeCampaign) {
                             <div
                                 style="display:flex; justify-content: space-between; align-items: baseline; margin-bottom: 16px;">
                                 <label
-                                    style="font-weight: 700; color: var(--text); font-size: 14px; text-transform: uppercase; letter-spacing: 1px;">Selected
-                                    duration</label>
+                                    style="font-weight: 700; color: var(--text); font-size: 14px; text-transform: uppercase; letter-spacing: 1px;"><?= te('Selected duration') ?></label>
                                 <div style="text-align: right;">
                                     <div id="days-click-area"
                                         style="display: flex; align-items: baseline; justify-content: flex-end; cursor: pointer;"
-                                        onclick="enableEditDays()" role="button" tabindex="0" aria-label="Type a number of days"
+                                        onclick="enableEditDays()" role="button" tabindex="0" aria-label="<?= te('Type a number of days') ?>"
                                         onkeydown="if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); enableEditDays(); }">
                                         <span id="days-display"
                                             style="font-size: 40px; font-weight: 800; color: var(--accent-ink); transition: transform 0.2s;">30</span>
-                                        <input type="number" id="days-edit-input" min="3" max="365" value="30" aria-label="Number of days"
+                                        <input type="number" id="days-edit-input" min="3" max="365" value="30" aria-label="<?= te('Number of days') ?>"
                                             style="display: none; font-size: 40px; font-weight: 800; color: var(--accent-ink); background: transparent; border: none; width: 100px; text-align: right; border-bottom: 2px solid var(--accent); padding: 0; margin: 0; font-family: inherit;">
                                         <span
-                                            style="font-size: 18px; color: var(--text-3); font-weight: 600; margin-left: 8px;">days</span>
+                                            style="font-size: 18px; color: var(--text-3); font-weight: 600; margin-left: 8px;"><?= te('days') ?></span>
                                     </div>
                                     <div
                                         style="font-size: 12px; color: var(--text-3); margin-top: -4px; text-wrap: balance;">
-                                        Tap the number to type your own</div>
+                                        <?= te('Tap the number to type your own') ?></div>
                                 </div>
                             </div>
 
                             <div style="position: relative; padding: 20px 0 10px 0;">
-                                <input type="range" name="days" id="days-slider" min="3" max="365" value="30" step="1" aria-label="Number of days"
+                                <input type="range" name="days" id="days-slider" min="3" max="365" value="30" step="1" aria-label="<?= te('Number of days') ?>"
                                     style="width: 100%; height: 8px; border-radius: 4px; background: var(--input-border); appearance: none; cursor: pointer; margin: 0; --thumb-color: var(--accent);">
 
                                 <div
                                     style="position: relative; height: 35px; margin: 12px 12px 0 12px; font-size: 12px; font-weight: 700; color: var(--text-3);">
                                     <?php
                                     // 3 days (the least) sits too close to 30 to label both on a phone
-                                    $marks = [30 => '30 days', 90 => '90 days', 180 => '180 days', 365 => '1 year'];
+                                    $marks = [30 => tn('{n} day', '{n} days', 30), 90 => tn('{n} day', '{n} days', 90), 180 => tn('{n} day', '{n} days', 180), 365 => t('1 year')];
                                     // Variables already initialized at the top
                             
                                     foreach ($marks as $val => $label):
@@ -310,7 +313,7 @@ if ($activeCampaign) {
                                         <div class="slider-mark<?= $val === 90 ? ' slider-mark-mid' : '' ?>"
                                             style="position: absolute; <?= $pos ?> display: flex; flex-direction: column; gap: 4px;">
                                             <button type="button" onclick="setSlider(<?= $val ?>)"
-                                                style="cursor: pointer; white-space: nowrap; background: none; border: 0; padding: 2px; font: inherit; color: inherit;"><?= $label ?></button>
+                                                style="cursor: pointer; white-space: nowrap; background: none; border: 0; padding: 2px; font: inherit; color: inherit;"><?= htmlspecialchars($label) ?></button>
                                             <?php if ($discount > 0 && in_array($val, [30, 90, 180, 365])): ?>
                                                 <div class="discount-bubble">-<?= $discount ?>%</div>
                                             <?php endif; ?>
@@ -325,7 +328,7 @@ if ($activeCampaign) {
                             <div>
                                 <div
                                     style="font-size: 12px; color: var(--text-3); text-transform: uppercase; letter-spacing: 1px; margin-bottom: 4px;">
-                                    Total</div>
+                                    <?= te('Total') ?></div>
                                 <div style="font-size: 32px; font-weight: 800; color: var(--text);">
                                     <span id="original-price-display"
                                         style="display:none; font-size: 18px; color: var(--text-3); text-decoration: line-through; margin-right: 8px;"><?= format_currency(30 * (float) setting('daily_price', '1.00')) ?></span>
@@ -343,12 +346,12 @@ if ($activeCampaign) {
                                     <span id="discount-badge"
                                         style="display:none; font-size: 12px; background: var(--success-soft); color: var(--success); padding: 2px 8px; border-radius: 20px; vertical-align: middle; margin-left: 8px;">
                                         <i class="fas fa-tags" style="font-size: 10px; margin-right: 4px;"></i>
-                                        <span id="discount-pct">0</span>% off
+                                        <?= th('{pct}% off', ['pct' => '<span id="discount-pct">0</span>']) ?>
                                     </span>
                                 </div>
                                 <?php if (!empty($coupon) && Coupons::problem($coupon, 'plan', 0, global_currency()['code']) === null): ?>
                                     <div id="coupon-line" style="font-size: 13px; color: var(--text-2); margin-top: 4px;">
-                                        With the code <strong style="color: var(--text);"><?= htmlspecialchars($coupon['code']) ?></strong>: <span id="coupon-off"></span> off
+                                        <?= th('With the code {code}: {amount} off', ['code' => '<strong style="color: var(--text);">' . htmlspecialchars($coupon['code']) . '</strong>', 'amount' => '<span id="coupon-off"></span>']) ?>
                                     </div>
                                 <?php endif; ?>
                             </div>
@@ -356,10 +359,10 @@ if ($activeCampaign) {
                                 <?php require __DIR__ . '/_gateways.php'; ?>
                                 <button type="submit" class="btn btn-primary" <?= empty($gateways) ? 'disabled aria-disabled="true"' : '' ?>
                                     style="width: 100%; padding: 18px; font-size: 16px; box-shadow: 0 10px 20px var(--accent-soft);<?= empty($gateways) ? ' opacity: .55; cursor: not-allowed;' : '' ?>">
-                                    <?= ($expiresAt && strtotime($expiresAt) > time()) ? 'Extend my access' : 'Get access' ?>
+                                    <?= ($expiresAt && strtotime($expiresAt) > time()) ? te('Extend my access') : te('Get access') ?>
                                 </button>
                                 <?php if (!empty($gateways)): ?>
-                                    <p style="font-size: 12px; color: var(--text-2); text-align: center; margin-top: 8px;">Your access starts as soon as you pay.</p>
+                                    <p style="font-size: 12px; color: var(--text-2); text-align: center; margin-top: 8px;"><?= te('Your access starts as soon as you pay.') ?></p>
                                 <?php endif; ?>
                             </div>
                         </div>
@@ -373,18 +376,17 @@ if ($activeCampaign) {
     <!-- Lifetime access bought through a Bayarcash payment link -->
     <div class="card" style="margin-bottom: 32px;">
         <div class="card-body" style="padding: 24px;">
-            <h3 style="margin: 0 0 4px; font-size: 16px; font-weight: 700; color: var(--text);">Already paid through a payment link?</h3>
+            <h3 style="margin: 0 0 4px; font-size: 16px; font-weight: 700; color: var(--text);"><?= te('Already paid through a payment link?') ?></h3>
             <p style="color: var(--text-2); font-size: 14px; line-height: 1.6; margin: 0 0 16px;">
-                Enter the order number from your receipt to add lifetime access to this account. You must have paid with
-                this account's email, <strong><?= htmlspecialchars(auth()['email']) ?></strong>.
+                <?= th("Enter the order number from your receipt to add lifetime access to this account. You must have paid with this account's email, {email}.", ['email' => '<strong>' . htmlspecialchars(auth()['email']) . '</strong>']) ?>
             </p>
             <form action="<?= url('subscription/redeem') ?>" method="POST">
                 <?= csrf_field() ?>
                 <div style="display: flex; gap: 12px; flex-wrap: wrap;">
-                    <input type="text" name="order_number" class="form-input" placeholder="e.g. LINK-XXXXXX" required maxlength="100"
-                        aria-label="Order number" autocomplete="off" spellcheck="false"
+                    <input type="text" name="order_number" class="form-input" placeholder="<?= te('e.g. LINK-XXXXXX') ?>" required maxlength="100"
+                        aria-label="<?= te('Order number') ?>" autocomplete="off" spellcheck="false"
                         style="flex: 1 1 220px; min-width: 0; font-family: ui-monospace, monospace;">
-                    <button type="submit" class="btn btn-primary">Redeem</button>
+                    <button type="submit" class="btn btn-primary"><?= te('Redeem') ?></button>
                 </div>
             </form>
         </div>
@@ -398,7 +400,7 @@ if ($activeCampaign) {
                 <div class="card">
                     <div style="text-align: center; padding: 40px; color: var(--text-3);">
                         <i class="fas fa-box-open fa-3x" style="margin-bottom: 16px; opacity: 0.5;"></i>
-                        <p>No subscription plans are currently available. Please contact support.</p>
+                        <p><?= te('No subscription plans are currently available. Please contact support.') ?></p>
                     </div>
                 </div>
             <?php elseif (!empty($fixedPlans)): ?>
@@ -433,7 +435,7 @@ if ($activeCampaign) {
                                     <?= htmlspecialchars($plan['name']) ?>
                                 </h3>
                                 <?php if ($isCurrentPlan): ?>
-                                    <span class="badge badge-accent" style="font-size: 9px; padding: 2px 8px;">CURRENT</span>
+                                    <span class="badge badge-accent" style="font-size: 9px; padding: 2px 8px;"><?= te('CURRENT') ?></span>
                                 <?php endif; ?>
                             </div>
                             <div style="margin-top: 16px; margin-bottom: 24px;">
@@ -442,15 +444,15 @@ if ($activeCampaign) {
                                     <span
                                         style="font-size: 32px; font-weight: 900; color: var(--accent-ink);"><?= format_currency((float) $plan['amount'], default_currency()['code']) ?></span>
                                     <span style="font-size: 14px; font-weight: 600; color: var(--text-3);"> /
-                                        <?= $plan['duration_days'] ?> days</span>
+                                        <?= htmlspecialchars(tn('{n} day', '{n} days', (int) $plan['duration_days'])) ?></span>
                                     <?php if ($campaignPromo): ?>
                                         <div
                                             style="display:inline-block; margin-left: 8px; font-size: 11px; background: var(--error-soft); color: var(--error); padding: 3px 8px; border-radius: 4px; vertical-align: middle; font-weight:800; border: 1px solid #fca5a5;">
-                                            PROMO AT CHECKOUT
+                                            <?= te('PROMO AT CHECKOUT') ?>
                                         </div>
                                     <?php endif; ?>
                                     <div style="font-size: 11px; color: var(--text-3); margin-top: 6px;">
-                                        <i class="fab fa-stripe"></i> Auto-renewing · billed via Stripe<?= $campaignPromo ? ' · campaign discount applied at checkout' : '' ?>
+                                        <i class="fab fa-stripe"></i> <?= te('Auto-renewing · billed via Stripe') ?><?= $campaignPromo ? ' · ' . te('campaign discount applied at checkout') : '' ?>
                                     </div>
                                 <?php else: ?>
                                 <?php $offer = plan_offer($plan); // in the visitor's currency, as checkout charges it
@@ -470,32 +472,32 @@ if ($activeCampaign) {
                                 <span
                                     style="font-size: 32px; font-weight: 900; color: var(--accent-ink);"><?= format_currency($offer['price'], current_currency_code()) ?></span>
                                 <span style="font-size: 14px; font-weight: 600; color: var(--text-3);"> /
-                                    <?= (int) $plan['duration_days'] ?> days</span>
+                                    <?= htmlspecialchars(tn('{n} day', '{n} days', (int) $plan['duration_days'])) ?></span>
                                 <?php if ($offer['sale'] !== null): ?>
                                     <div
                                         style="display:inline-block; margin-left: 8px; font-size: 11px; background: var(--error-soft); color: var(--error); padding: 3px 8px; border-radius: 4px; vertical-align: middle; font-weight:800; border: 1px solid #fca5a5;">
-                                        SALE <?= htmlspecialchars($offer['sale']) ?> OFF
+                                        <?= te('SALE {pct} OFF', ['pct' => $offer['sale']]) ?>
                                     </div>
                                 <?php endif; ?>
                                 <?php if ($codeOff > 0): ?>
                                     <div style="font-size: 12px; color: var(--success); font-weight: 700; margin-top: 4px;">
-                                        <i class="fas fa-tags" aria-hidden="true" style="margin-right: 4px;"></i> With the code <?= htmlspecialchars($coupon['code']) ?>
+                                        <i class="fas fa-tags" aria-hidden="true" style="margin-right: 4px;"></i> <?= te('With the code {code}', ['code' => $coupon['code']]) ?>
                                     </div>
                                 <?php endif; ?>
                                 <?php if (!empty($tax) && $tax['rate'] > 0 && !$tax['included'] && $offer['price'] > 0): ?>
                                     <div style="font-size: 12px; color: var(--text-2); margin-top: 4px;">
-                                        <?= format_currency(Tax::split((float) $offer['price'], $tax, current_currency_code())['total'], current_currency_code()) ?> with <?= htmlspecialchars(Tax::label($tax)) ?>
+                                        <?= te('{amount} with {tax}', ['amount' => format_currency(Tax::split((float) $offer['price'], $tax, current_currency_code())['total'], current_currency_code()), 'tax' => Tax::label($tax)]) ?>
                                     </div>
                                 <?php endif; ?>
                                 <?php endif; ?>
                                 <?php if (!empty($trialOpen) && (int) ($plan['trial_days'] ?? 0) > 0): ?>
                                     <div style="font-size: 12px; color: var(--accent-ink); font-weight: 700; margin-top: 6px;">
-                                        <i class="fas fa-gift" aria-hidden="true" style="margin-right: 4px;"></i> Free for the first <?= (int) $plan['trial_days'] ?> days
+                                        <i class="fas fa-gift" aria-hidden="true" style="margin-right: 4px;"></i> <?= htmlspecialchars(tn('Free for the first day', 'Free for the first {n} days', (int) $plan['trial_days'])) ?>
                                     </div>
                                 <?php endif; ?>
                                 <?php if ((int) ($plan['seats'] ?? 1) > 1): ?>
                                     <div style="font-size: 12px; color: var(--text-2); font-weight: 700; margin-top: 6px;">
-                                        <i class="fas fa-user-group" aria-hidden="true" style="margin-right: 4px; color: var(--accent-ink);"></i> For up to <?= (int) $plan['seats'] ?> people, each with their own sign-in
+                                        <i class="fas fa-user-group" aria-hidden="true" style="margin-right: 4px; color: var(--accent-ink);"></i> <?= te('For up to {n} people, each with their own sign-in', ['n' => (int) $plan['seats']]) ?>
                                     </div>
                                 <?php endif; ?>
                             </div>
@@ -517,9 +519,9 @@ if ($activeCampaign) {
                                     <input type="hidden" name="plan_id" value="<?= (int) $plan['id'] ?>">
                                     <button type="submit" class="btn btn-primary"
                                         style="width: 100%; justify-content: center; padding: 12px; font-weight: 700;">
-                                        Start a <?= (int) $plan['trial_days'] ?>-day free trial
+                                        <?= te('Start a {n}-day free trial', ['n' => (int) $plan['trial_days']]) ?>
                                     </button>
-                                    <div style="font-size: 12px; color: var(--text-2); text-align: center; margin-top: 6px;">No card needed. Or pay now:</div>
+                                    <div style="font-size: 12px; color: var(--text-2); text-align: center; margin-top: 6px;"><?= te('No card needed. Or pay now:') ?></div>
                                 </form>
                             <?php endif; ?>
                             <?php if (!empty($plan['payment_link_url'])): ?>
@@ -539,13 +541,13 @@ if ($activeCampaign) {
                                 ?>
                                 <?php if ($__linkCode !== null): ?>
                                     <div style="font-size: 12px; color: var(--success); font-weight: 700; margin-top: 16px;">
-                                        <i class="fas fa-tags" aria-hidden="true" style="margin-right: 4px;"></i> The code <?= htmlspecialchars($__linkCode) ?> is filled in at Stripe's checkout
+                                        <i class="fas fa-tags" aria-hidden="true" style="margin-right: 4px;"></i> <?= te("The code {code} is filled in at Stripe's checkout", ['code' => $__linkCode]) ?>
                                     </div>
                                 <?php endif; ?>
                                 <a href="<?= htmlspecialchars($__payUrl) ?>" target="_blank" rel="noopener"
                                     class="<?= $payClass ?>"
                                     style="margin-top: <?= $trialHere ? '12px' : '24px' ?>; width: 100%; justify-content: center; padding: 12px; font-weight: 700; <?= $payLook ?>">
-                                    <i class="fab fa-stripe" style="margin-right: 6px;"></i> <?= $isCurrentPlan && empty($inTrial) ? 'Manage or renew' : 'Subscribe' ?>
+                                    <i class="fab fa-stripe" style="margin-right: 6px;"></i> <?= $isCurrentPlan && empty($inTrial) ? te('Manage or renew') : te('Subscribe') ?>
                                 </a>
                             <?php else: ?>
                             <form action="<?= url('subscription/checkout') ?>" method="POST" style="margin-top: 24px;">
@@ -556,10 +558,8 @@ if ($activeCampaign) {
                                         style="background: var(--surface-2); border: 1px dashed var(--border); padding: 12px; border-radius: 8px; text-align: center;">
                                         <i class="fas fa-lock" style="color: var(--text-3); margin-bottom: 8px;"></i>
                                         <div style="font-size: 11px; color: var(--text-3); line-height: 1.4;">
-                                            Current subscription is still active.<br>
-                                            <a href="<?= url('support') ?>"
-                                                style="color: var(--accent-ink); font-weight: 700; text-decoration: none;">Contact
-                                                support</a> to change plans.
+                                            <?= te('Current subscription is still active.') ?><br>
+                                            <?= th('{link} to change plans.', ['link' => '<a href="' . url('support') . '" style="color: var(--accent-ink); font-weight: 700; text-decoration: none;">' . te('Contact support') . '</a>']) ?>
                                         </div>
                                     </div>
                                 <?php else: ?>
@@ -567,11 +567,11 @@ if ($activeCampaign) {
 
                                     <button type="submit" class="<?= $payClass ?>"
                                         style="width: 100%; justify-content: center; padding: 12px; font-weight: 700; <?= $payLook ?>">
-                                        <?= $isCurrentPlan ? (!empty($inTrial) ? 'Keep it after the trial' : 'Extend plan') : ($isUserActive ? 'Switch to this plan' : 'Choose this plan') ?>
+                                        <?= $isCurrentPlan ? (!empty($inTrial) ? te('Keep it after the trial') : te('Extend plan')) : ($isUserActive ? te('Switch to this plan') : te('Choose this plan')) ?>
                                     </button>
                                     <?php if (!empty($inTrial)): ?>
                                         <div style="font-size: 12px; color: var(--text-2); text-align: center; margin-top: 8px;">
-                                            <?= $isCurrentPlan ? "Your paid time starts when the trial ends." : 'Your free trial ends, and this plan starts now.' ?>
+                                            <?= $isCurrentPlan ? te('Your paid time starts when the trial ends.') : te('Your free trial ends, and this plan starts now.') ?>
                                         </div>
                                     <?php endif; ?>
                                 <?php endif; ?>
@@ -587,22 +587,22 @@ if ($activeCampaign) {
     <!-- Transaction History -->
     <div class="card">
         <div class="card-header" style="justify-content: space-between;">
-            <h3 class="card-title">Billing history</h3>
+            <h3 class="card-title"><?= te('Billing history') ?></h3>
         </div>
         <div class="card-body" style="padding: 0;">
             <?php if (empty($transactions)): ?>
-                <p style="text-align: center; color: var(--text-2); padding: 40px 20px; margin: 0;">Your payments will show here.</p>
+                <p style="text-align: center; color: var(--text-2); padding: 40px 20px; margin: 0;"><?= te('Your payments will show here.') ?></p>
             <?php else: ?>
             <div style="overflow-x: auto; -webkit-overflow-scrolling: touch;">
                 <table style="min-width: 700px;">
                     <thead>
                         <tr>
-                            <th>Date</th>
-                            <th>Order ID</th>
-                            <th>Plan</th>
-                            <th>Price</th>
-                            <th>Status / Reason</th>
-                            <th style="text-align: right;">Action</th>
+                            <th><?= te('Date') ?></th>
+                            <th><?= te('Order ID') ?></th>
+                            <th><?= te('Plan') ?></th>
+                            <th><?= te('Price') ?></th>
+                            <th><?= te('Status / Reason') ?></th>
+                            <th style="text-align: right;"><?= te('Action') ?></th>
                         </tr>
                     </thead>
                     <tbody>
@@ -614,7 +614,7 @@ if ($activeCampaign) {
                                         <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5"
                                             d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
                                     </svg>
-                                    <p>Your payment history will appear here.</p>
+                                    <p><?= te('Your payment history will appear here.') ?></p>
                                 </td>
                             </tr>
                         <?php else: ?>
@@ -627,14 +627,14 @@ if ($activeCampaign) {
                                     <td><span style="font-weight: 600;"><?= htmlspecialchars($tx['plan_name']) ?></span></td>
                                     <td><?= format_currency($tx['amount'], ($tx['currency_code'] ?? '') ?: global_currency()['code']) ?>
                                         <?php if (!empty($tx['coupon_code'])): ?>
-                                            <div style="font-size: 11px; color: var(--text-2);">Code <?= htmlspecialchars($tx['coupon_code']) ?></div>
+                                            <div style="font-size: 11px; color: var(--text-2);"><?= te('Code {code}', ['code' => $tx['coupon_code']]) ?></div>
                                         <?php endif; ?>
                                     </td>
                                     <td>
                                         <div style="display:flex; flex-direction:column; align-items:flex-start; gap:2px;">
                                             <span
                                                 class="badge <?= $tx['status'] === 'paid' ? 'badge-accent' : (in_array($tx['status'], ['pending', 'trial'], true) ? 'badge-gray' : 'badge-danger') ?>">
-                                                <?= $tx['status'] === 'trial' ? 'Free trial' : ucfirst(htmlspecialchars($tx['status'])) ?>
+                                                <?= htmlspecialchars($txStatus[$tx['status']] ?? ucfirst($tx['status'])) ?>
                                             </span>
                                             <?php if (!empty($tx['status_description']) && !($tx['status'] === 'trial' && $tx['status_description'] === 'Free trial')): ?>
                                                 <span
@@ -644,7 +644,7 @@ if ($activeCampaign) {
                                     </td>
                                     <td style="text-align: right;">
                                         <?php if (isset($invoices[$tx['order_number']])): $txInv = $invoices[$tx['order_number']]; ?>
-                                            <a href="<?= htmlspecialchars(Invoices::url($txInv)) ?>" target="_blank" rel="noopener" class="btn btn-ghost" style="padding: 4px 12px; font-size: 11px;" aria-label="Invoice <?= htmlspecialchars($txInv['number']) ?> (opens in a new tab)">Invoice</a>
+                                            <a href="<?= htmlspecialchars(Invoices::url($txInv)) ?>" target="_blank" rel="noopener" class="btn btn-ghost" style="padding: 4px 12px; font-size: 11px;" aria-label="<?= te('Invoice {number} (opens in a new tab)', ['number' => $txInv['number']]) ?>"><?= te('Invoice') ?></a>
                                         <?php elseif ($tx['status'] === 'paid'): ?>
                                             <button class="btn btn-ghost" style="padding: 4px 12px; font-size: 11px;" onclick="viewReceipt(<?= htmlspecialchars(json_encode([
                                                 'order' => $tx['order_number'],
@@ -654,11 +654,11 @@ if ($activeCampaign) {
                                                 'name' => auth()['name'],
                                                 'email' => auth()['email'],
                                                 'app' => setting('app_name', 'LaunchX')
-                                            ])) ?>)">Receipt</button>
+                                            ])) ?>)"><?= te('Receipt') ?></button>
                                         <?php elseif ($tx['status'] === 'pending' || $tx['status'] === 'failed'): ?>
                                             <a href="<?= url('subscription/sync/' . $tx['id']) ?>" class="btn btn-ghost sync-btn"
                                                 style="padding: 4px 12px; font-size: 11px; display: inline-flex; align-items: center; gap: 5px;">
-                                                <i class="fas fa-sync-alt"></i> Requery
+                                                <i class="fas fa-sync-alt"></i> <?= te('Requery') ?>
                                             </a>
                                         <?php endif; ?>
                                     </td>
@@ -685,25 +685,25 @@ if ($activeCampaign) {
     <div class="card" id="billing-details" style="margin-top: 24px; scroll-margin-top: 80px;">
         <div class="card-header">
             <div>
-                <h3 class="card-title">Billing details</h3>
-                <p class="card-sub" style="margin: 2px 0 0;">Shown on your invoices<?= Tax::on('plan') ? ', and your country sets the tax you pay' : '' ?>. Invoices already issued keep the details they had.</p>
+                <h3 class="card-title"><?= te('Billing details') ?></h3>
+                <p class="card-sub" style="margin: 2px 0 0;"><?= Tax::on('plan') ? te('Shown on your invoices, and your country sets the tax you pay.') : te('Shown on your invoices.') ?> <?= te('Invoices already issued keep the details they had.') ?></p>
             </div>
         </div>
         <div class="card-body">
             <form method="POST" action="<?= url('subscription/billing-details') ?>" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr)); gap: 0 16px; max-width: 760px;">
                 <?php csrf_field(); ?>
-                <div class="form-group"><label for="bd-name" class="form-label">Name or company</label>
+                <div class="form-group"><label for="bd-name" class="form-label"><?= te('Name or company') ?></label>
                     <input id="bd-name" type="text" name="billing_name" class="form-input" maxlength="190" value="<?= htmlspecialchars((string) ($b['billing_name'] ?? '')) ?>" placeholder="<?= htmlspecialchars((string) (auth()['name'] ?? '')) ?>"></div>
-                <div class="form-group"><label for="bd-country" class="form-label">Country</label>
+                <div class="form-group"><label for="bd-country" class="form-label"><?= te('Country') ?></label>
                     <select id="bd-country" name="billing_country" class="form-input">
-                        <option value="">Not given<?= !empty($taxCountry) ? ' (we use ' . htmlspecialchars(country_name($taxCountry)) . ')' : '' ?></option>
+                        <option value=""><?= !empty($taxCountry) ? te('Not given (we use {country})', ['country' => country_name($taxCountry)]) : te('Not given') ?></option>
                         <?php foreach (countries() as $cc => $c): ?><option value="<?= $cc ?>" <?= strtoupper((string) ($b['billing_country'] ?? '')) === $cc ? 'selected' : '' ?>><?= htmlspecialchars($c[0]) ?></option><?php endforeach; ?>
                     </select></div>
-                <div class="form-group" style="grid-column: 1 / -1;"><label for="bd-address" class="form-label">Address</label>
+                <div class="form-group" style="grid-column: 1 / -1;"><label for="bd-address" class="form-label"><?= te('Address') ?></label>
                     <textarea id="bd-address" name="billing_address" class="form-input" rows="3" maxlength="500"><?= htmlspecialchars((string) ($b['billing_address'] ?? '')) ?></textarea></div>
-                <div class="form-group"><label for="bd-taxid" class="form-label"><?= htmlspecialchars(Tax::idLabel()) ?> <span style="font-weight: 400; color: var(--text-2);">(for businesses)</span></label>
+                <div class="form-group"><label for="bd-taxid" class="form-label"><?= htmlspecialchars(Tax::idLabel()) ?> <span style="font-weight: 400; color: var(--text-2);"><?= te('(for businesses)') ?></span></label>
                     <input id="bd-taxid" type="text" name="tax_id" class="form-input" maxlength="64" value="<?= htmlspecialchars((string) ($b['tax_id'] ?? '')) ?>" autocapitalize="characters" spellcheck="false"></div>
-                <div style="grid-column: 1 / -1;"><button type="submit" class="btn btn-primary">Save billing details</button></div>
+                <div style="grid-column: 1 / -1;"><button type="submit" class="btn btn-primary"><?= te('Save billing details') ?></button></div>
             </form>
         </div>
     </div>
@@ -724,9 +724,8 @@ if ($activeCampaign) {
                             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="3" d="M5 13l4 4L19 7"></path>
                         </svg>
                     </div>
-                    <h3 style="font-size: 20px; font-weight: 700; color: var(--text);">Access updated</h3>
-                    <p style="color: var(--text-2); font-size: 14px; margin-top: 8px;">Your membership date has been
-                        successfully updated. Thank you for your payment.</p>
+                    <h3 style="font-size: 20px; font-weight: 700; color: var(--text);"><?= te('Access updated') ?></h3>
+                    <p style="color: var(--text-2); font-size: 14px; margin-top: 8px;"><?= te('Your membership date has been successfully updated. Thank you for your payment.') ?></p>
                 <?php elseif ($paymentModal['status'] < 2): ?>
                     <div
                         style="width: 64px; height: 64px; background: #fff7ed; color: #f97316; border-radius: 50%; display: flex; align-items: center; justify-content: center; margin: 0 auto 16px;">
@@ -735,9 +734,8 @@ if ($activeCampaign) {
                             <path d="M12 6v6l4 2" stroke-width="2.5" stroke-linecap="round"></path>
                         </svg>
                     </div>
-                    <h3 style="font-size: 20px; font-weight: 700; color: var(--text);">Sync completed</h3>
-                    <p style="color: var(--text-2); font-size: 14px; margin-top: 8px;">The transaction is still <b>pending</b>
-                        at the provider. If you have already paid, please wait a few moments and try again.</p>
+                    <h3 style="font-size: 20px; font-weight: 700; color: var(--text);"><?= te('Sync completed') ?></h3>
+                    <p style="color: var(--text-2); font-size: 14px; margin-top: 8px;"><?= th('The transaction is still {pending} at the provider. If you have already paid, please wait a few moments and try again.', ['pending' => '<b>' . te('pending') . '</b>']) ?></p>
                 <?php else: ?>
                     <div
                         style="width: 64px; height: 64px; background: var(--error-soft); color: var(--error); border-radius: 50%; display: flex; align-items: center; justify-content: center; margin: 0 auto 16px;">
@@ -746,14 +744,14 @@ if ($activeCampaign) {
                             </path>
                         </svg>
                     </div>
-                    <h3 style="font-size: 20px; font-weight: 700; color: var(--text);">Transaction review</h3>
+                    <h3 style="font-size: 20px; font-weight: 700; color: var(--text);"><?= te('Transaction review') ?></h3>
                     <p style="color: var(--text-2); font-size: 14px; margin-top: 8px;">
-                        <?= !empty($paymentModal['description']) ? htmlspecialchars($paymentModal['description']) : 'The transaction was marked as ' . ($paymentModal['status'] == '4' ? 'cancelled' : 'failed') . '.' ?>
+                        <?= !empty($paymentModal['description']) ? htmlspecialchars($paymentModal['description']) : ($paymentModal['status'] == '4' ? te('The transaction was marked as cancelled.') : te('The transaction was marked as failed.')) ?>
                     </p>
                 <?php endif; ?>
             </div>
             <button onclick="document.getElementById('payment-result-modal').style.display='none'" class="btn btn-primary"
-                style="width: 100%; padding: 12px;">Got it</button>
+                style="width: 100%; padding: 12px;"><?= te('Got it') ?></button>
         </div>
     </div>
     <?php if (!empty($paidTransaction)): ?>
@@ -778,12 +776,12 @@ if ($activeCampaign) {
         style="width: 100%; max-width: 600px; max-height: 95vh; overflow-y: auto; background: var(--surface); box-shadow: 0 20px 50px rgba(0,0,0,0.3);">
         <div class="card-header"
             style="justify-content: space-between; position: sticky; top: 0; background: var(--surface); z-index: 10;">
-            <h3 class="card-title">Statement</h3>
+            <h3 class="card-title"><?= te('Statement') ?></h3>
             <div style="display: flex; gap: 8px;">
                 <button onclick="printReceipt()" class="btn btn-primary"
-                    style="padding: 6px 12px; font-size: 12px;">Print</button>
+                    style="padding: 6px 12px; font-size: 12px;"><?= te('Print') ?></button>
                 <button onclick="closeReceipt()" class="btn btn-ghost"
-                    style="padding: 6px 12px; font-size: 12px;">Close</button>
+                    style="padding: 6px 12px; font-size: 12px;"><?= te('Close') ?></button>
             </div>
         </div>
         <div class="card-body" style="background: var(--surface-2); padding: 12px; overflow-x: auto;">
@@ -797,10 +795,10 @@ if ($activeCampaign) {
                                 <?= strtoupper(htmlspecialchars($appName)) ?>
                             </h1>
                             <p style="color: #666; margin: 5px 0 0 0; font-size: 12px; text-transform: uppercase;">
-                                Official receipt</p>
+                                <?= te('Official receipt') ?></p>
                         </div>
                         <div style="text-align: right;">
-                            <h2 style="font-size: 18px; margin: 0; color: #000;">INVOICE</h2>
+                            <h2 style="font-size: 18px; margin: 0; color: #000;"><?= htmlspecialchars(mb_strtoupper(t('Invoice'))) ?></h2>
                             <p id="r-order-no"
                                 style="font-family: monospace; margin: 5px 0 0 0; font-size: 14px; font-weight: 600;">
                             </p>
@@ -810,23 +808,23 @@ if ($activeCampaign) {
                         <div>
                             <p
                                 style="text-transform: uppercase; font-size: 10px; font-weight: 700; color: #999; margin-bottom: 5px;">
-                                Billed to</p>
+                                <?= te('Billed to') ?></p>
                             <p id="r-payer-name" style="margin: 0; font-weight: 600; font-size: 15px;"></p>
                             <p id="r-payer-email" style="margin: 0; color: #666; font-size: 13px;"></p>
                         </div>
                         <div style="text-align: right;">
                             <p
                                 style="text-transform: uppercase; font-size: 10px; font-weight: 700; color: #999; margin-bottom: 5px;">
-                                Date</p>
+                                <?= te('Date') ?></p>
                             <p id="r-date" style="margin: 0; font-weight: 600; font-size: 15px;"></p>
                         </div>
                     </div>
                     <table style="width: 100%; border-collapse: collapse; margin-bottom: 40px;">
                         <thead>
                             <tr style="border-bottom: 1px solid #eee;">
-                                <th style="padding: 12px 0; text-align: left; font-size: 11px; color: #999;">Description
+                                <th style="padding: 12px 0; text-align: left; font-size: 11px; color: #999;"><?= te('Description') ?>
                                 </th>
-                                <th style="padding: 12px 0; text-align: right; font-size: 11px; color: #999;">Amount
+                                <th style="padding: 12px 0; text-align: right; font-size: 11px; color: #999;"><?= te('Amount') ?>
                                 </th>
                             </tr>
                         </thead>
@@ -834,8 +832,7 @@ if ($activeCampaign) {
                             <tr style="border-bottom: 1px solid #eee;">
                                 <td style="padding: 20px 0;">
                                     <p id="r-plan-name" style="margin: 0; font-weight: 600; font-size: 14px;"></p>
-                                    <p style="margin: 5px 0 0 0; font-size: 12px; color: #666;">Pro membership
-                                        extension</p>
+                                    <p style="margin: 5px 0 0 0; font-size: 12px; color: #666;"><?= te('Pro membership extension') ?></p>
                                 </td>
                                 <td id="r-amount"
                                     style="padding: 20px 0; text-align: right; font-weight: 700; font-size: 14px;"></td>
@@ -846,16 +843,14 @@ if ($activeCampaign) {
                         <div style="width: 220px;">
                             <div
                                 style="display: flex; justify-content: space-between; align-items: center; padding: 15px 12px; background: #f8f9fa; border-radius: 6px;">
-                                <span style="font-weight: 700; font-size: 13px; text-transform: uppercase;">Total
-                                    paid</span>
+                                <span style="font-weight: 700; font-size: 13px; text-transform: uppercase;"><?= te('Total paid') ?></span>
                                 <span id="r-total" style="font-weight: 800; font-size: 18px;"></span>
                             </div>
                         </div>
                     </div>
                     <div style="margin-top: 60px; text-align: center; border-top: 1px dashed #eee; padding-top: 20px;">
-                        <p style="font-size: 11px; color: #999;">This is a computer-generated receipt.</p>
-                        <p style="font-size: 11px; color: #999; margin-top: 5px;">Thank you for using <span
-                                id="r-footer-app"><?= htmlspecialchars($appName) ?></span>!</p>
+                        <p style="font-size: 11px; color: #999;"><?= te('This is a computer-generated receipt.') ?></p>
+                        <p style="font-size: 11px; color: #999; margin-top: 5px;"><?= th('Thank you for using {app}!', ['app' => '<span id="r-footer-app">' . htmlspecialchars($appName) . '</span>']) ?></p>
                     </div>
                 </div>
             </div>
@@ -873,15 +868,12 @@ if ($activeCampaign) {
                 style="width: 64px; height: 64px; background: var(--warning-soft); color: #d97706; border-radius: 50%; display: flex; align-items: center; justify-content: center; margin: 0 auto 20px; font-size: 28px;">
                 <i class="fas fa-exclamation-triangle"></i>
             </div>
-            <h3 style="font-size: 22px; font-weight: 800; color: var(--text); margin-bottom: 12px;">Switch your plan?
+            <h3 style="font-size: 22px; font-weight: 800; color: var(--text); margin-bottom: 12px;"><?= te('Switch your plan?') ?>
             </h3>
             <p style="color: var(--text-2); font-size: 14px; line-height: 1.6; margin-bottom: 24px;">
-                You currently have an active subscription. Switching to a new plan will <strong>overwrite</strong> your
-                current balance.
+                <?= th('You currently have an active subscription. Switching to a new plan will {overwrite} your current balance.', ['overwrite' => '<strong>' . te('overwrite') . '</strong>']) ?>
                 <br><br>
-                <span style="color: var(--error); font-weight: 700;">Important:</span> Your current remaining days will be
-                lost and your expiry will be refreshed to the new plan duration. <strong>No refunds will be
-                    entertained.</strong>
+                <span style="color: var(--error); font-weight: 700;"><?= te('Important:') ?></span> <?= te('Your current remaining days will be lost and your expiry will be refreshed to the new plan duration.') ?> <strong><?= te('No refunds will be entertained.') ?></strong>
             </p>
 
             <div
@@ -889,18 +881,16 @@ if ($activeCampaign) {
                 <label style="display: flex; gap: 12px; cursor: pointer; align-items: flex-start;">
                     <input type="checkbox" id="agree-check" style="margin-top: 4px;">
                     <span style="font-size: 13px; color: var(--text); font-weight: 500;">
-                        I understand that my current subscription will be overwritten and I agree to the <span
-                            style="color: var(--accent-ink);">no-refund policy</span>.
+                        <?= th('I understand that my current subscription will be overwritten and I agree to the {policy}.', ['policy' => '<span style="color: var(--accent-ink);">' . te('no-refund policy') . '</span>']) ?>
                     </span>
                 </label>
             </div>
 
             <div style="display: flex; gap: 12px;">
                 <button onclick="closePlanModal()" class="btn btn-ghost"
-                    style="flex: 1; justify-content: center;">Cancel</button>
+                    style="flex: 1; justify-content: center;"><?= te('Cancel') ?></button>
                 <button id="confirm-plan-btn" disabled class="btn btn-primary"
-                    style="flex: 1; justify-content: center; opacity: 0.5; cursor: not-allowed;">Confirm and
-                    continue</button>
+                    style="flex: 1; justify-content: center; opacity: 0.5; cursor: not-allowed;"><?= te('Confirm and continue') ?></button>
             </div>
         </div>
     </div>
@@ -1115,6 +1105,8 @@ if ($activeCampaign) {
 </style>
 
 <script>
+    // The page's text for this script, in the member's language
+    const subText = <?= json_encode(['receiptTitle' => t('Receipt - {app}')], JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_UNESCAPED_UNICODE) ?>;
     const slider = document.getElementById('days-slider');
     const dayDisp = document.getElementById('days-display');
     const priceDisp = document.getElementById('price-display');
@@ -1273,7 +1265,7 @@ if ($activeCampaign) {
         const content = document.getElementById('receipt-print-area').innerHTML;
         const appName = document.getElementById('r-app-name').innerText;
         const printWindow = window.open('', '_blank', 'width=800,height=900');
-        printWindow.document.write(`<html><head><title>Receipt - ${appName}</title><style>body { font-family: system-ui, -apple-system, 'Segoe UI', Roboto, Arial, sans-serif; padding: 40px; } * { box-sizing: border-box; }</style></head><body>${content}</body></html>`);
+        printWindow.document.write(`<html><head><title>${subText.receiptTitle.replace('{app}', () => appName)}</title><style>body { font-family: system-ui, -apple-system, 'Segoe UI', Roboto, Arial, sans-serif; padding: 40px; } * { box-sizing: border-box; }</style></head><body>${content}</body></html>`);
         printWindow.document.close();
         setTimeout(() => { printWindow.print(); printWindow.close(); }, 500);
     }

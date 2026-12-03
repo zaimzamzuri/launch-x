@@ -17,7 +17,7 @@ class PaymentController
         $orderNumber = is_string($_GET['order'] ?? null) ? $_GET['order'] : '';
         $order = $this->order($orderNumber);
         if ($order === null || $order['gateway'] !== $entry['id']) {
-            redirect_with(url(auth() ? 'subscription' : ''), 'error', "We couldn't find that order.");
+            redirect_with(url(auth() ? 'subscription' : ''), 'error', t("We couldn't find that order."));
         }
 
         $result = $this->confirm($entry, 'return', $orderNumber, $order['payment_id']);
@@ -33,12 +33,12 @@ class PaymentController
         if (isset($codes[$order['status']])) {
             $_SESSION['payment_modal'] = [
                 'status' => $codes[$order['status']],
-                'description' => $order['status'] === 'paid' ? 'Success' : ($order['status'] === 'cancelled' ? 'Cancelled' : 'Payment failed'),
+                'description' => $order['status'] === 'paid' ? t('Success') : ($order['status'] === 'cancelled' ? t('Cancelled') : t('Payment failed')),
                 'order_number' => $order['number'],
             ];
             redirect(url('subscription' . ($order['status'] === 'paid' ? '?payment=success' : '')));
         }
-        redirect_with(url('subscription'), 'success', $entry['name'] . ' is still confirming your payment. Your access updates here as soon as it does, usually within a minute.');
+        redirect_with(url('subscription'), 'success', t('{gateway} is still confirming your payment. Your access updates here as soon as it does, usually within a minute.', ['gateway' => $entry['name']]));
     }
 
     public function notify($id)
@@ -198,7 +198,7 @@ class PaymentController
         }
         $pending = $order['status'] === 'pending';
         redirect_with($to, $pending ? 'success' : 'error', $pending
-            ? 'Your payment is still being confirmed. We email you as soon as it is.'
-            : 'Payment not completed.');
+            ? t('Your payment is still being confirmed. We email you as soon as it is.')
+            : t('Payment not completed.'));
     }
 }

@@ -175,6 +175,7 @@ final class Webhooks
             'trial_used' => !empty($u['trial_used_at']),
             'currency' => $u['currency_code'] ?? null,
             'timezone' => user_timezone($u),
+            'locale' => user_locale($u),
             'created_at' => !empty($u['created_at']) ? gmdate('c', strtotime($u['created_at'])) : null,
         ];
     }

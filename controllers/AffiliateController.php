@@ -11,6 +11,7 @@ class AffiliateController
 
         $user = auth();
         $error = null;
+        $errorField = null; // 'link': the error is also shown by the affiliate link field
         $success = null;
 
         if ($_SERVER['REQUEST_METHOD'] === 'POST') {
@@ -18,25 +19,27 @@ class AffiliateController
 
             // Validate tag
             if (empty($tag)) {
-                $error = "Affiliate link cannot be empty.";
+                $error = t("Affiliate link cannot be empty.");
             } elseif (!preg_match('/^[a-zA-Z0-9_-]+$/', $tag)) {
-                $error = "Affiliate link can only contain letters, numbers, dashes, and underscores.";
+                $error = t("Affiliate link can only contain letters, numbers, dashes, and underscores.");
             } elseif (strlen($tag) > 50) {
-                $error = "Affiliate link must be 50 characters or fewer.";
+                $error = t("Affiliate link must be 50 characters or fewer.");
             } else {
                 // Check if it's already taken
                 $existing = User::where('affiliate_tag', '=', $tag);
                 if (!empty($existing) && $existing[0]['id'] !== $user['id']) {
-                    $error = "This affiliate link is already taken by someone else.";
+                    $error = t("This affiliate link is already taken by someone else.");
+                    $errorField = 'link';
                 } else {
                     $stmt = db()->prepare("UPDATE users SET affiliate_tag = ? WHERE id = ?");
                     if ($stmt->execute([$tag, $user['id']])) {
-                        $success = "Affiliate link updated successfully.";
+                        $success = t("Affiliate link updated successfully.");
                         // Update session
                         $_SESSION['user']['affiliate_tag'] = $tag;
                         $user['affiliate_tag'] = $tag;
                     } else {
-                        $error = "Failed to update affiliate link.";
+                        $error = t("Failed to update affiliate link.");
+                        $errorField = 'link';
                     }
                 }
             }
@@ -81,6 +84,7 @@ class AffiliateController
         view('affiliate/index', [
             'user' => $user,
             'error' => $error,
+            'errorField' => $errorField,
             'success' => $success,
             'referredUsers' => $referredUsers,
             'earnings' => $earnings,

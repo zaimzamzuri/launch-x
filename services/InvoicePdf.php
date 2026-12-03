@@ -29,7 +29,7 @@ final class InvoicePdf
         $pdf = new self();
         $pdf->doc = $doc;
         $pdf->draw();
-        return $pdf->output('Invoice ' . $doc['number']);
+        return $pdf->output(t('Invoice {number}', ['number' => $doc['number']]));
     }
 
     // Whether the PDF fonts can write $s exactly
@@ -199,15 +199,16 @@ final class InvoicePdf
 
         // The invoice's details, top right
         $y = $top;
-        $this->text(self::R, $y - 6, 'INVOICE', 22, true, 'right');
+        $this->text(self::R, $y - 6, mb_strtoupper(t('Invoice')), 22, true, 'right');
         $y -= 30;
-        $pairs = [['Invoice number', $d['number']], ['Date', $d['date']], ['Order', $d['order']]];
+        // [what it is, its value, its label in the member's language]
+        $pairs = [['Invoice number', $d['number'], t('Invoice number')], ['Date', $d['date'], t('Date')], ['Order', $d['order'], t('Order')]];
         if ($d['paid_with'] !== '') {
-            $pairs[] = ['Paid with', $d['paid_with']];
+            $pairs[] = ['Paid with', $d['paid_with'], t('Paid with')];
         }
-        $pairs[] = ['Status', $d['status']];
-        foreach ($pairs as [$k, $v]) {
-            $this->text(self::R - 150, $y, $k, 9.5, false, 'right', $this->muted());
+        $pairs[] = ['Status', $d['status'], t('Status')];
+        foreach ($pairs as [$k, $v, $label]) {
+            $this->text(self::R - 150, $y, $label, 9.5, false, 'right', $this->muted());
             $color = $k === 'Status' ? ($d['paid'] ? [0.08, 0.43, 0.24] : [0.73, 0.11, 0.11]) : [0.07, 0.09, 0.15];
             $this->text(self::R, $y, $v, 9.5, $k === 'Status' || $k === 'Invoice number', 'right', $color);
             $y -= 14;
@@ -215,7 +216,7 @@ final class InvoicePdf
         $this->y = min($leftY, $y) - 18;
 
         // The buyer
-        $this->text(self::L, $this->y, 'BILL TO', 8.5, true, 'left', $this->muted());
+        $this->text(self::L, $this->y, mb_strtoupper(t('Bill to')), 8.5, true, 'left', $this->muted());
         $this->y -= 15;
         foreach (self::wrap($d['buyer_name'], 11, true, 320) as $l) {
             $this->text(self::L, $this->y, $l, 11, true);
@@ -291,7 +292,7 @@ final class InvoicePdf
             $this->line(self::L, 48, self::R, 48, 0.88);
             $this->text(self::L, 34, $d['seller_name'] . ' · ' . $d['number'], 8, false, 'left', $this->muted());
             if ($n > 1) {
-                $this->text(self::R, 34, 'Page ' . ($i + 1) . ' of ' . $n, 8, false, 'right', $this->muted());
+                $this->text(self::R, 34, t('Page {page} of {pages}', ['page' => $i + 1, 'pages' => $n]), 8, false, 'right', $this->muted());
             }
             $this->pages[$i] = $this->page;
         }
@@ -301,10 +302,10 @@ final class InvoicePdf
     private function tableHead(): void
     {
         $this->box(self::L, $this->y - 7, self::R - self::L, 22, 0.95);
-        $this->text(self::L + 8, $this->y, 'Description', 9, true);
-        $this->text(360, $this->y, 'Qty', 9, true, 'right');
-        $this->text(450, $this->y, 'Unit price', 9, true, 'right');
-        $this->text(self::R - 8, $this->y, 'Amount', 9, true, 'right');
+        $this->text(self::L + 8, $this->y, t('Description'), 9, true);
+        $this->text(360, $this->y, t('Qty'), 9, true, 'right');
+        $this->text(450, $this->y, t('Unit price'), 9, true, 'right');
+        $this->text(self::R - 8, $this->y, t('Amount'), 9, true, 'right');
         $this->y -= 26;
     }
 

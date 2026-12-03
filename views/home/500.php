@@ -7,16 +7,16 @@
 
     <div class="error-card">
         <div class="error-code" aria-hidden="true">500</div>
-        <h1 class="error-title">Something went wrong</h1>
-        <p class="error-text">The site had a problem showing this page, and it has been logged. Please try again in a moment.</p>
+        <h1 class="error-title"><?= te('Something went wrong') ?></h1>
+        <p class="error-text"><?= te('The site had a problem showing this page, and it has been logged. Please try again in a moment.') ?></p>
         <div class="actions">
             <a href="<?= url('') ?>" class="btn-premium">
                 <i class="fas fa-house" aria-hidden="true"></i>
-                Home page
+                <?= te('Home page') ?>
             </a>
             <button type="button" onclick="location.reload()" class="btn-outline">
                 <i class="fas fa-rotate-right" aria-hidden="true"></i>
-                Try again
+                <?= te('Try again') ?>
             </button>
         </div>
     </div>

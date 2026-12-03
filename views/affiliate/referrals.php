@@ -14,17 +14,17 @@ ob_start(); ?>
     <div class="page-header"
         style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 16px;">
         <div>
-            <h1 class="page-title">All referrals</h1>
-            <div class="page-desc">Complete list of people who registered using your link.</div>
+            <h1 class="page-title"><?= te('All referrals') ?></h1>
+            <div class="page-desc"><?= te('Complete list of people who registered using your link.') ?></div>
         </div>
         <div style="display: flex; gap: 12px; align-items: center;">
             <?php if (!$isPro): ?>
                 <a href="<?= url('subscription') ?>" class="btn btn-primary" style="padding: 10px 20px; font-size: 13px;">
-                    Upgrade to see user details
+                    <?= te('Upgrade to see user details') ?>
                 </a>
             <?php endif; ?>
             <a href="<?= url('affiliate') ?>" class="btn btn-ghost" style="font-size: 13px;">
-                <i class="fas fa-arrow-left" style="margin-right: 8px;"></i> Back to the affiliate program
+                <i class="fas fa-arrow-left" style="margin-right: 8px;"></i> <?= te('Back to the affiliate program') ?>
             </a>
         </div>
     </div>
@@ -35,18 +35,18 @@ ob_start(); ?>
                 <table style="width: 100%; border-collapse: collapse;">
                     <thead>
                         <tr style="border-bottom: 1px solid var(--border); background: var(--surface-2);">
-                            <th style="padding: 16px; text-align: left; font-size: 13px; color: var(--text-3);">User
+                            <th style="padding: 16px; text-align: left; font-size: 13px; color: var(--text-3);"><?= te('User') ?>
                             </th>
-                            <th style="padding: 16px; text-align: left; font-size: 13px; color: var(--text-3);">Email
+                            <th style="padding: 16px; text-align: left; font-size: 13px; color: var(--text-3);"><?= te('Email') ?>
                             </th>
-                            <th style="padding: 16px; text-align: right; font-size: 13px; color: var(--text-3);">Joined</th>
+                            <th style="padding: 16px; text-align: right; font-size: 13px; color: var(--text-3);"><?= te('Joined') ?></th>
                         </tr>
                     </thead>
                     <tbody>
                         <?php if (empty($referrals)): ?>
                             <tr>
                                 <td colspan="3" style="padding: 40px 16px; text-align: center; color: var(--text-3);">
-                                    <p>No referrals found.</p>
+                                    <p><?= te('No referrals found.') ?></p>
                                 </td>
                             </tr>
                         <?php else: ?>

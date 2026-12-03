@@ -187,13 +187,13 @@ class HomeController
         $appName = (string) setting('pwa_name', setting('app_name', 'LaunchX'));
         $icon = url(setting('pwa_icon_192', 'assets/icon_192.png'));
         $name = htmlspecialchars($appName, ENT_QUOTES);
-        $offline = '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">'
-            . '<title>Offline · ' . $name . '</title><style>:root{color-scheme:light dark}body{margin:0;min-height:100vh;display:grid;place-items:center;'
+        $offline = '<!doctype html><html lang="' . htmlspecialchars(current_locale(), ENT_QUOTES) . '"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">'
+            . '<title>' . th('Offline · {name}', ['name' => $name]) . '</title><style>:root{color-scheme:light dark}body{margin:0;min-height:100vh;display:grid;place-items:center;'
             . 'padding:24px;box-sizing:border-box;text-align:center;font:16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:Canvas;color:CanvasText}'
             . 'h1{font-size:22px;margin:0 0 8px}p{margin:0 0 20px}button{font:inherit;font-weight:600;min-height:44px;padding:10px 20px;border-radius:10px;'
-            . 'border:1px solid currentColor;background:transparent;color:inherit;cursor:pointer}</style></head><body><main><h1>You\'re offline</h1>'
-            . '<p>' . $name . ' needs the internet. Check your connection, then try again.</p>'
-            . '<button type="button" onclick="location.reload()">Try again</button></main></body></html>';
+            . 'border:1px solid currentColor;background:transparent;color:inherit;cursor:pointer}</style></head><body><main><h1>' . te("You're offline") . '</h1>'
+            . '<p>' . th('{name} needs the internet. Check your connection, then try again.', ['name' => $name]) . '</p>'
+            . '<button type="button" onclick="location.reload()">' . te('Try again') . '</button></main></body></html>';
         $flags = JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE;
 
         echo strtr(<<<'JS'
@@ -231,7 +231,7 @@ self.addEventListener('fetch', event => {
 
 self.addEventListener('push', event => {
   if (!(self.Notification && self.Notification.permission === 'granted')) return;
-  const data = { title: 'New notification', body: 'You have a new update.', url: __INBOX__ };
+  const data = { title: __NEW_TITLE__, body: __NEW_BODY__, url: __INBOX__ };
   try {
     if (event.data) {
       const payload = event.data.json();
@@ -272,6 +272,8 @@ JS, [
             '__OFFLINE__' => json_encode($offline, $flags),
             '__ICON__' => json_encode($icon, $flags),
             '__INBOX__' => json_encode(url('notifications'), $flags),
+            '__NEW_TITLE__' => json_encode(t('New notification'), $flags),
+            '__NEW_BODY__' => json_encode(t('You have a new update.'), $flags),
         ]);
         exit;
     }

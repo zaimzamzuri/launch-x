@@ -44,7 +44,7 @@ $phoneDial = countries()[$phoneIso][1] ?? '';
 <div class="phone-field">
     <div class="phone-cc">
         <span class="phone-cc-label <?= htmlspecialchars($phoneClass) ?>" aria-hidden="true"><span class="phone-cc-code"><?= $phoneIso ?> +<?= $phoneDial ?></span><i class="fa-solid fa-chevron-down"></i></span>
-        <select name="<?= htmlspecialchars($phoneName) ?>_country" class="<?= htmlspecialchars($phoneClass) ?>" aria-label="Country calling code"
+        <select name="<?= htmlspecialchars($phoneName) ?>_country" class="<?= htmlspecialchars($phoneClass) ?>" aria-label="<?= te('Country calling code') ?>"
             autocomplete="tel-country-code" <?= !empty($phoneDisabled) ? 'disabled' : '' ?>>
             <?php foreach (countries() as $iso => [$cname, $dial]): ?>
                 <option value="<?= $iso ?>" data-short="<?= $iso ?> +<?= $dial ?>" <?= $iso === $phoneIso ? 'selected' : '' ?>><?= htmlspecialchars($cname) ?> (+<?= $dial ?>)</option>
@@ -52,6 +52,6 @@ $phoneDial = countries()[$phoneIso][1] ?? '';
         </select>
     </div>
     <input type="tel" name="<?= htmlspecialchars($phoneName) ?>" class="<?= htmlspecialchars($phoneClass) ?>" inputmode="tel" autocomplete="tel-national"
-        placeholder="Phone number" aria-label="Phone number" maxlength="40" value="<?= htmlspecialchars($phoneNational) ?>"
+        placeholder="<?= te('Phone number') ?>" aria-label="<?= te('Phone number') ?>" maxlength="40" value="<?= htmlspecialchars($phoneNational) ?>"
         style="flex: 1; min-width: 0; <?= $phoneStyle ?? '' ?>" <?= !empty($phoneRequired) ? 'required' : '' ?> <?= !empty($phoneDisabled) ? 'disabled' : '' ?>>
 </div>

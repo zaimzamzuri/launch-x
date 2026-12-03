@@ -23,7 +23,7 @@ class SocialAuthController
             abort(404);
         }
         if (!rate_limit_hit('sso-start:' . client_ip(), 30, 600)) {
-            $this->fail('Too many sign-in attempts. Please wait a few minutes and try again.');
+            $this->fail(t('Too many sign-in attempts. Please wait a few minutes and try again.'));
         }
         $region = strtolower((string) ($_GET['region'] ?? ''));
         $region = preg_match('/^[a-z0-9_-]{1,20}$/', $region) ? $region : null;
@@ -61,10 +61,10 @@ class SocialAuthController
         $count = (int) $stmt->fetchColumn();
 
         if (empty($user['password']) && $count <= 1) {
-            $this->fail('Set a password first, so you can still sign in after disconnecting ' . SocialAuthService::label($provider) . '.', 'link');
+            $this->fail(t('Set a password first, so you can still sign in after disconnecting {provider}.', ['provider' => SocialAuthService::label($provider)]), 'link');
         }
         $db->prepare("DELETE FROM user_identities WHERE user_id = ? AND provider = ?")->execute([$user['id'], $provider]);
-        flash('success', SocialAuthService::label($provider) . ' is disconnected.');
+        flash('success', t('{provider} is disconnected.', ['provider' => SocialAuthService::label($provider)]));
         redirect(url('user/' . hash_id($user['id'])));
     }
 
@@ -87,7 +87,7 @@ class SocialAuthController
             $this->finishLink($provider, $profile, $flow);
         }
         if (!SocialAuthService::enabled($provider)) {
-            $this->fail('Sign-in with ' . SocialAuthService::label($provider) . ' is turned off.');
+            $this->fail(t('Sign-in with {provider} is turned off.', ['provider' => SocialAuthService::label($provider)]));
         }
         $this->finishLogin($provider, $profile, $flow);
     }
@@ -108,17 +108,17 @@ class SocialAuthController
         }
 
         if ($profile['email'] === '') {
-            $this->fail("Your $label account didn't share an email address, so we can't sign you in with it. Sign in another way, or allow $label to share your email.");
+            $this->fail(t("Your {provider} account didn't share an email address, so we can't sign you in with it. Sign in another way, or allow {provider} to share your email.", ['provider' => $label]));
         }
         if (!$profile['email_verified']) {
-            $this->fail("The email address on your $label account isn't verified. Verify it with $label first, or sign in another way.");
+            $this->fail(t("The email address on your {provider} account isn't verified. Verify it with {provider} first, or sign in another way.", ['provider' => $label]));
         }
 
         // 2. An account with this email
         $existing = User::where('email', '=', $profile['email'])[0] ?? null;
         if ($existing) {
             if ($existing['role'] === 'Admin' || setting('sso_link_by_email', '1') !== '1') {
-                $this->fail("An account with this email already exists. Sign in with your password, then connect $label on your profile page.");
+                $this->fail(t('An account with this email already exists. Sign in with your password, then connect {provider} on your profile page.', ['provider' => $label]));
             }
             try {
                 $db->beginTransaction();
@@ -133,7 +133,7 @@ class SocialAuthController
             } catch (PDOException $e) {
                 $db->rollBack();
                 if ($e->getCode() === '23000') {
-                    $this->fail("This account is already connected to a different $label account. Sign in with that one, or with your password.");
+                    $this->fail(t('This account is already connected to a different {provider} account. Sign in with that one, or with your password.', ['provider' => $label]));
                 }
                 throw $e;
             }
@@ -142,10 +142,10 @@ class SocialAuthController
 
         // 3. A new account
         if (setting('sso_signup_enabled', '1') !== '1') {
-            $this->fail("There's no account for {$profile['email']} yet, and new sign-ups with $label are turned off.");
+            $this->fail(t("There's no account for {email} yet, and new sign-ups with {provider} are turned off.", ['email' => $profile['email'], 'provider' => $label]));
         }
         if (strlen($profile['email']) > 100) {
-            $this->fail('That email address is too long for an account here.');
+            $this->fail(t('That email address is too long for an account here.'));
         }
 
         $currency = currency_for_region($flow['region'] ?? null);
@@ -162,7 +162,7 @@ class SocialAuthController
             $db->prepare("INSERT INTO users (name, email, phone, password, role, affiliate_id, currency_code, currency_symbol, currency_position, email_verified_at) VALUES (?, ?, NULL, NULL, 'User', ?, ?, ?, ?, NOW())")
                 ->execute([$name, $profile['email'], $affiliateId, $currency['code'], $currency['symbol'], $currency['position']]);
             $userId = (int) $db->lastInsertId();
-            $db->prepare("UPDATE users SET tracking_ok = ? WHERE id = ?")->execute([tracking_allowed() ? 1 : 0, $userId]);
+            $db->prepare("UPDATE users SET tracking_ok = ?, locale = ? WHERE id = ?")->execute([tracking_allowed() ? 1 : 0, signup_locale(), $userId]);
             $this->insertIdentity($userId, $provider, $profile);
             $db->commit();
         } catch (PDOException $e) {
@@ -174,13 +174,13 @@ class SocialAuthController
                 if ($again = $stmt->fetch(PDO::FETCH_ASSOC)) {
                     $this->signIn($again);
                 }
-                $this->fail('Your account could not be created. Please try again.');
+                $this->fail(t('Your account could not be created. Please try again.'));
             }
             throw $e;
         }
 
         Webhooks::event('user.created', (Webhooks::userById($userId) ?? []) + ['source' => $provider]);
-        flash('success', 'Welcome! Your account has been created.');
+        flash('success', t('Welcome! Your account has been created.'));
         $this->signIn(User::find($userId));
     }
 
@@ -189,7 +189,7 @@ class SocialAuthController
         $label = SocialAuthService::label($provider);
         $me = auth();
         if (!$me || (int) $me['id'] !== (int) ($flow['user_id'] ?? 0)) {
-            $this->fail("You were signed out while connecting $label. Sign in and try again.");
+            $this->fail(t('You were signed out while connecting {provider}. Sign in and try again.', ['provider' => $label]));
         }
         $db = db();
         $stmt = $db->prepare("SELECT user_id FROM user_identities WHERE provider = ? AND subject = ?");
@@ -197,20 +197,20 @@ class SocialAuthController
         $owner = $stmt->fetchColumn();
         if ($owner !== false) {
             if ((int) $owner === (int) $me['id']) {
-                flash('success', "$label is already connected.");
+                flash('success', t('{provider} is already connected.', ['provider' => $label]));
                 redirect(url('user/' . hash_id($me['id'])));
             }
-            $this->fail("That $label account is already connected to another account here.", 'link');
+            $this->fail(t('That {provider} account is already connected to another account here.', ['provider' => $label]), 'link');
         }
         try {
             $this->insertIdentity($me['id'], $provider, $profile);
         } catch (PDOException $e) {
             if ($e->getCode() === '23000') {
-                $this->fail("You already have a $label account connected. Disconnect it first to connect a different one.", 'link');
+                $this->fail(t('You already have a {provider} account connected. Disconnect it first to connect a different one.', ['provider' => $label]), 'link');
             }
             throw $e;
         }
-        flash('success', "$label is connected. You can now sign in with it.");
+        flash('success', t('{provider} is connected. You can now sign in with it.', ['provider' => $label]));
         redirect(url('user/' . hash_id($me['id'])));
     }
 
@@ -228,7 +228,7 @@ class SocialAuthController
                 db()->prepare("UPDATE users SET email_verified_at = NOW(), verification_token = NULL, verification_otp = NULL, verification_expires = NULL WHERE id = ?")->execute([$user['id']]);
                 $user = User::find($user['id']);
             } elseif (setting('disable_email_verify', '0') !== '1') {
-                $this->fail('Please verify your email address before signing in. Check your inbox for the code we sent.');
+                $this->fail(t('Please verify your email address before signing in. Check your inbox for the code we sent.'));
             }
         }
         // A sign-in provider stands in for the password, not for the second step

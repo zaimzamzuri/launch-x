@@ -413,6 +413,17 @@ final class ApiController
                 $params[] = $tz;
             }
         }
+        if (array_key_exists('locale', $this->body)) {
+            $lc = $this->body['locale'];
+            if ($lc === null || $lc === '') {
+                $sets[] = 'locale = NULL';
+            } elseif (valid_locale($lc) === null) {
+                $errors['locale'] = 'One of the languages this site offers: ' . implode(', ', array_keys(enabled_locales())) . ', or null for the default.';
+            } else {
+                $sets[] = 'locale = ?';
+                $params[] = $lc;
+            }
+        }
         if ($errors) {
             $this->invalid($errors);
         }

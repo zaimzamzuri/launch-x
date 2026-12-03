@@ -429,6 +429,40 @@ if (!function_exists('preview_url')) {
                             use this time zone.</div>
                     </div>
 
+                    <?php $allLangs = available_locales(); $offeredLangs = enabled_locales(); ?>
+                    <div class="form-group" style="margin-top: 16px;">
+                        <label for="f_default_locale" class="form-label">Language</label>
+                        <select id="f_default_locale" name="default_locale" class="form-input" style="max-width: 400px;">
+                            <?php foreach ($allLangs as $code => $l): ?>
+                                <option value="<?= htmlspecialchars($code) ?>" <?= $code === default_locale() ? 'selected' : '' ?>><?= htmlspecialchars($l['name']) ?><?= $l['english'] !== $l['name'] ? ' (' . htmlspecialchars($l['english']) . ')' : '' ?></option>
+                            <?php endforeach; ?>
+                        </select>
+                        <div style="font-size:11px; color:var(--text-3); margin-top:4px;">What guests and new members see first, and the
+                            language of emails to members who haven't picked one. The admin panel stays in English.</div>
+                    </div>
+                    <?php if (count($allLangs) > 1): ?>
+                        <div class="form-group">
+                            <span class="form-label" id="langsOffered">Languages members can pick</span>
+                            <input type="hidden" name="locales_form" value="1">
+                            <div class="cm-row" role="group" aria-labelledby="langsOffered" style="display:flex; flex-wrap:wrap; gap:10px 22px; margin-top:6px;">
+                                <?php foreach ($allLangs as $code => $l): ?>
+                                    <label style="display:inline-flex; align-items:center; gap:8px; font-size:13px; color:var(--text); cursor:pointer;">
+                                        <input type="checkbox" name="locales_enabled[]" value="<?= htmlspecialchars($code) ?>" <?= isset($offeredLangs[$code]) ? 'checked' : '' ?>>
+                                        <span lang="<?= htmlspecialchars($code) ?>"><?= htmlspecialchars($l['name']) ?></span>
+                                    </label>
+                                <?php endforeach; ?>
+                            </div>
+                            <div style="font-size:11px; color:var(--text-3); margin-top:6px;">With more than one, members get a language menu and
+                                a Language field on their profile. To add a language, copy lang/ms.php to lang/<em>code</em>.php and translate it:
+                                <code>php scripts/lang.php <em>code</em></code> lists the lines it still needs.</div>
+                        </div>
+                        <div class="cm-row" style="display:flex; align-items:center; gap:8px; margin-bottom: 4px;">
+                            <input type="hidden" name="locale_detect" value="0">
+                            <input type="checkbox" id="f_locale_detect" name="locale_detect" value="1" <?= setting('locale_detect', '1') === '1' ? 'checked' : '' ?>>
+                            <label for="f_locale_detect" style="font-size:13px; color:var(--text); cursor:pointer;">Show guests the language their browser asks for, when it's offered</label>
+                        </div>
+                    <?php endif; ?>
+
                     <div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap:20px; margin-top: 16px; max-width: 820px;">
                         <div class="form-group">
                             <label class="form-label" for="setDefaultCountry">Default country</label>

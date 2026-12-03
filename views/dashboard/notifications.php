@@ -2,8 +2,8 @@
 <div class="page">
     <div class="page-header" style="margin-bottom: 25px;">
         <div>
-            <h1 class="page-title">Notifications</h1>
-            <p class="page-desc">Your inbox for all news and announcements.</p>
+            <h1 class="page-title"><?= te('Notifications') ?></h1>
+            <p class="page-desc"><?= te('Your inbox for all news and announcements.') ?></p>
         </div>
     </div>
 
@@ -14,11 +14,11 @@
         </div>
         <div style="position: relative; z-index: 1; display: flex; align-items: center; justify-content: space-between; gap: 20px; flex-wrap: wrap;">
             <div style="max-width: 500px;">
-                <h2 style="font-size: 20px; font-weight: 700; margin-bottom: 8px; color: white;">Get notified right away</h2>
-                <p style="font-size: 14px; line-height: 1.5; margin-bottom: 0; color: white;">Turn on notifications to hear about news, offers and your account as soon as they happen, even when this page is closed.</p>
+                <h2 style="font-size: 20px; font-weight: 700; margin-bottom: 8px; color: white;"><?= te('Get notified right away') ?></h2>
+                <p style="font-size: 14px; line-height: 1.5; margin-bottom: 0; color: white;"><?= te('Turn on notifications to hear about news, offers and your account as soon as they happen, even when this page is closed.') ?></p>
             </div>
             <button type="button" onclick="requestNotifPermission()" class="btn" style="background: white; color: #1e1b4b; padding: 12px 24px; font-weight: 700; border-radius: 10px; border: none; box-shadow: 0 4px 12px rgba(0,0,0,0.1); white-space: nowrap;">
-                Turn on notifications
+                <?= te('Turn on notifications') ?>
             </button>
         </div>
     </div>
@@ -30,21 +30,21 @@
                 <i class="fa-solid fa-bell-slash"></i>
             </div>
             <div style="flex: 1; min-width: 250px;">
-                <h3 style="font-size: 18px; font-weight: 700; color: var(--text); margin-bottom: 8px;">Notifications are blocked</h3>
-                <p style="font-size: 13px; color: var(--text-2); line-height: 1.6; margin-bottom: 20px;">We noticed that notifications are disabled in your browser settings. To receive real-time updates, please follow these steps to re-enable them:</p>
+                <h3 style="font-size: 18px; font-weight: 700; color: var(--text); margin-bottom: 8px;"><?= te('Notifications are blocked') ?></h3>
+                <p style="font-size: 13px; color: var(--text-2); line-height: 1.6; margin-bottom: 20px;"><?= te('We noticed that notifications are disabled in your browser settings. To receive real-time updates, please follow these steps to re-enable them:') ?></p>
                 
                 <div style="background: var(--surface-2); padding: 16px; border-radius: 8px; font-size: 13px; border: 1px solid var(--border);">
-                    <strong style="display: block; margin-bottom: 12px; color: var(--text); border-bottom: 1px solid var(--border); padding-bottom: 8px;">How to unblock them:</strong>
+                    <strong style="display: block; margin-bottom: 12px; color: var(--text); border-bottom: 1px solid var(--border); padding-bottom: 8px;"><?= te('How to unblock them:') ?></strong>
                     <ul style="margin: 0; padding-left: 18px; color: var(--text-2); display: flex; flex-direction: column; gap: 8px;">
-                        <li>Click the <strong>lock icon</strong> <i class="fa-solid fa-lock" style="font-size: 11px;"></i> or <strong>settings icon</strong> in your browser's address bar (next to the URL).</li>
-                        <li>Find the <strong>Notifications</strong> toggle in the menu that appears.</li>
-                        <li>Set the permission to <strong>Allow</strong> or click <strong>Reset permission</strong>.</li>
-                        <li>Click <strong>Refresh</strong> below to start getting alerts.</li>
-                        <li style="margin-top:8px; padding-top:8px; border-top:1px dashed var(--border); font-style:italic; font-size:11px;">Note: It is recommended to uninstall the app first if you are using the installed version.</li>
+                        <li><?= th('Click the {lock} or {settings} in your browser\'s address bar (next to the URL).', ['lock' => '<strong>' . te('lock icon') . '</strong> <i class="fa-solid fa-lock" style="font-size: 11px;"></i>', 'settings' => '<strong>' . te('settings icon') . '</strong>']) ?></li>
+                        <li><?= th('Find the {name} toggle in the menu that appears.', ['name' => '<strong>' . te('Notifications') . '</strong>']) ?></li>
+                        <li><?= th('Set the permission to {allow} or click {reset}.', ['allow' => '<strong>' . te('Allow') . '</strong>', 'reset' => '<strong>' . te('Reset permission') . '</strong>']) ?></li>
+                        <li><?= th('Click {refresh} below to start getting alerts.', ['refresh' => '<strong>' . te('Refresh') . '</strong>']) ?></li>
+                        <li style="margin-top:8px; padding-top:8px; border-top:1px dashed var(--border); font-style:italic; font-size:11px;"><?= te('Note: It is recommended to uninstall the app first if you are using the installed version.') ?></li>
                     </ul>
                 </div>
                 <button onclick="location.reload()" class="btn btn-primary" style="margin-top: 20px; padding: 10px 24px; border-radius: 8px;">
-                    <i class="fa-solid fa-sync" style="margin-right: 8px;"></i> I've unblocked them. Refresh
+                    <i class="fa-solid fa-sync" style="margin-right: 8px;"></i> <?= te('I\'ve unblocked them. Refresh') ?>
                 </button>
             </div>
         </div>
@@ -54,7 +54,7 @@
     <div id="notif-enabled-banner" style="display: none; background: rgba(16, 185, 129, 0.05); border: 1px solid rgba(16, 185, 129, 0.2); padding: 12px 20px; border-radius: 12px; margin-bottom: 24px; border-left: 4px solid #10b981;">
         <div style="display: flex; align-items: center; gap: 12px; color: var(--success); font-size: 14px;">
             <i class="fa-solid fa-circle-check"></i>
-            <div><strong>Notifications are on.</strong> You'll hear about discounts, payouts and news as soon as they happen.</div>
+            <div><strong><?= te('Notifications are on.') ?></strong> <?= te('You\'ll hear about discounts, payouts and news as soon as they happen.') ?></div>
         </div>
     </div>
 
@@ -64,10 +64,10 @@
                 <table style="width: 100%; border-collapse: collapse;">
                     <thead>
                         <tr>
-                            <th style="width: 140px;">Date</th>
-                            <th style="width: 200px;">Title</th>
-                            <th>Message</th>
-                            <th style="width: 80px; text-align: right;">Action</th>
+                            <th style="width: 140px;"><?= te('Date') ?></th>
+                            <th style="width: 200px;"><?= te('Title') ?></th>
+                            <th><?= te('Message') ?></th>
+                            <th style="width: 80px; text-align: right;"><?= te('Action') ?></th>
                         </tr>
                     </thead>
                     <tbody>
@@ -75,7 +75,7 @@
                             <tr>
                                 <td colspan="4" style="text-align: center; padding: 60px; color: var(--text-3);">
                                     <i class="fas fa-inbox" aria-hidden="true" style="font-size: 40px; margin: 0 auto 12px; display: block; opacity: 0.45;"></i>
-                                    No notifications yet.
+                                    <?= te('No notifications yet.') ?>
                                 </td>
                             </tr>
                         <?php else: ?>
@@ -103,14 +103,14 @@
                                                     data-body="<?= htmlspecialchars($notification['body']) ?>"
                                                     data-url="<?= htmlspecialchars($notification['url'] ?? '') ?>"
                                                     data-date="<?= local_date($notification['created_at'], 'M j, Y • g:i A') ?>">
-                                                Read more
+                                                <?= te('Read more') ?>
                                             </span>
                                         </div>
                                     </td>
                                     <td style="text-align: right;">
                                         <?php if (!empty($notification['url'])): ?>
                                             <a href="<?= htmlspecialchars($notification['url']) ?>" class="btn btn-ghost" style="padding: 4px 10px; font-size: 11px; color: var(--accent-ink);">
-                                                Open
+                                                <?= te('Open') ?>
                                             </a>
                                         <?php endif; ?>
                                     </td>
@@ -134,8 +134,8 @@
 <div id="notifModal" style="display: none; position: fixed; inset: 0; z-index: 1000; background: rgba(0,0,0,0.5); align-items: center; justify-content: center; backdrop-filter: blur(4px);">
     <div style="background: var(--surface); width: 100%; max-width: 500px; border-radius: 12px; box-shadow: var(--shadow-lg); overflow: hidden; margin: 20px; display: flex; flex-direction: column; max-height: 80vh;">
         <div style="padding: 20px; border-bottom: 1px solid var(--border); display: flex; justify-content: space-between; align-items: center; background: var(--surface-2);">
-            <h3 style="font-size: 16px; font-weight: 700; color: var(--text); margin: 0;" id="modalTitle">Notification</h3>
-            <button type="button" onclick="closeNotifModal()" aria-label="Close" style="background: transparent; border: none; font-size: 18px; color: var(--text-3); cursor: pointer;">&times;</button>
+            <h3 style="font-size: 16px; font-weight: 700; color: var(--text); margin: 0;" id="modalTitle"><?= te('Notification') ?></h3>
+            <button type="button" onclick="closeNotifModal()" aria-label="<?= te('Close') ?>" style="background: transparent; border: none; font-size: 18px; color: var(--text-3); cursor: pointer;">&times;</button>
         </div>
         <div style="padding: 24px; overflow-y: auto; flex: 1;">
             <div style="font-size: 11px; color: var(--text-3); margin-bottom: 15px;" id="modalDate"></div>
@@ -143,7 +143,7 @@
             
             <div id="modalAction" style="margin-top: 24px; display: none;">
                 <a href="" id="modalUrl" class="btn btn-primary" style="width: 100%; justify-content: center; padding: 10px;">
-                    Continue <i class="fa-solid fa-arrow-right" style="margin-left: 8px;"></i>
+                    <?= te('Continue') ?> <i class="fa-solid fa-arrow-right" style="margin-left: 8px;"></i>
                 </a>
             </div>
         </div>

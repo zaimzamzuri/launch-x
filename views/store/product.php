@@ -19,7 +19,7 @@ $co = [
 ?>
 <div style="max-width:920px;margin:0 auto;padding:28px 20px;">
     <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:20px;flex-wrap:wrap;gap:12px;">
-        <a href="<?= url('store') ?>" style="color:var(--text-2);text-decoration:none;font-weight:600;"><i class="fa-solid fa-arrow-left"></i> Store</a>
+        <a href="<?= url('store') ?>" style="color:var(--text-2);text-decoration:none;font-weight:600;"><i class="fa-solid fa-arrow-left"></i> <?= te('Store') ?></a>
         <?php if (count($currencies) > 1): ?>
             <form method="POST" action="<?= url('store/set-currency') ?>">
                 <?php csrf_field(); ?>
@@ -45,13 +45,13 @@ $co = [
 
         <?php if (empty($priced) || !empty($soldOut)): ?>
             <div style="background:var(--surface);border:1px solid var(--border);border-radius:16px;padding:24px;align-self:start;">
-                <div style="font-weight:700;margin-bottom:6px;"><?= !empty($soldOut) ? 'Sold out' : 'Not sold in ' . htmlspecialchars($cur['code']) ?></div>
-                <p style="color:var(--text-2);margin:0;"><?= !empty($soldOut) ? 'This item is sold out for now. Please check back later.' : 'Please choose another currency to buy this item.' ?></p>
+                <div style="font-weight:700;margin-bottom:6px;"><?= !empty($soldOut) ? te('Sold out') : te('Not sold in {currency}', ['currency' => $cur['code']]) ?></div>
+                <p style="color:var(--text-2);margin:0;"><?= !empty($soldOut) ? te('This item is sold out for now. Please check back later.') : te('Please choose another currency to buy this item.') ?></p>
                 <?php if (empty($soldOut) && count($currencies) > 1): ?>
                     <form method="POST" action="<?= url('store/set-currency') ?>" style="margin-top:14px;">
                         <?php csrf_field(); ?>
                         <input type="hidden" name="redirect" value="<?= htmlspecialchars($purl) ?>">
-                        <select name="currency" class="form-input" aria-label="Currency" style="width:auto;" onchange="this.form.submit()">
+                        <select name="currency" class="form-input" aria-label="<?= te('Currency') ?>" style="width:auto;" onchange="this.form.submit()">
                             <?php foreach ($currencies as $c): ?>
                                 <option value="<?= htmlspecialchars($c['code']) ?>" <?= $c['code'] === $cur['code'] ? 'selected' : '' ?>><?= htmlspecialchars($c['code']) ?> (<?= htmlspecialchars($c['symbol']) ?>)</option>
                             <?php endforeach; ?>

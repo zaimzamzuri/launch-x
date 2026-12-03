@@ -8,6 +8,7 @@ $counts = [
 foreach($tickets as $t) {
     if (isset($counts[$t['status']])) $counts[$t['status']]++;
 }
+$statusLabels = ['open' => t('open'), 'processing' => t('processing'), 'closed' => t('closed')];
 ob_start(); 
 ?>
 
@@ -96,13 +97,13 @@ ob_start();
     <!-- Responsive Header Section -->
     <div class="support-header">
         <div class="support-header-text">
-            <h1 class="page-title" style="margin: 0; font-size: 24px; font-weight: 800; letter-spacing: -0.01em; color: var(--text);">My support tickets</h1>
-            <p class="page-desc" style="font-size: 13px; margin-top: 4px; color: var(--text-2); font-weight: 500;">Your support requests and their replies.</p>
+            <h1 class="page-title" style="margin: 0; font-size: 24px; font-weight: 800; letter-spacing: -0.01em; color: var(--text);"><?= te('My support tickets') ?></h1>
+            <p class="page-desc" style="font-size: 13px; margin-top: 4px; color: var(--text-2); font-weight: 500;"><?= te('Your support requests and their replies.') ?></p>
         </div>
         
         <div class="support-header-action">
             <a href="<?= url('support/create') ?>" class="btn btn-primary" style="padding: 10px 24px; border-radius: 50px; font-weight: 700; font-size: 13px; display: flex; align-items: center; gap: 10px; box-shadow: 0 8px 25px rgba(var(--accent-rgb), 0.2);">
-                <i class="fas fa-plus" style="font-size: 11px;"></i> New ticket
+                <i class="fas fa-plus" style="font-size: 11px;"></i> <?= te('New ticket') ?>
             </a>
         </div>
     </div>
@@ -114,7 +115,7 @@ ob_start();
                 <i class="fas fa-ticket-alt"></i>
             </div>
             <div>
-                <div class="stat-card-label">All tickets</div>
+                <div class="stat-card-label"><?= te('All tickets') ?></div>
                 <div class="stat-card-value"><?= $counts['total'] ?></div>
             </div>
         </div>
@@ -123,7 +124,7 @@ ob_start();
                 <i class="fas fa-envelope-open"></i>
             </div>
             <div>
-                <div class="stat-card-label">Open</div>
+                <div class="stat-card-label"><?= htmlspecialchars($statusLabels['open']) ?></div>
                 <div class="stat-card-value"><?= $counts['open'] ?></div>
             </div>
         </div>
@@ -132,7 +133,7 @@ ob_start();
                 <i class="fas fa-sync-alt"></i>
             </div>
             <div>
-                <div class="stat-card-label">Processing</div>
+                <div class="stat-card-label"><?= htmlspecialchars($statusLabels['processing']) ?></div>
                 <div class="stat-card-value"><?= $counts['processing'] ?></div>
             </div>
         </div>
@@ -141,7 +142,7 @@ ob_start();
                 <i class="fas fa-check-circle"></i>
             </div>
             <div>
-                <div class="stat-card-label">Resolved</div>
+                <div class="stat-card-label"><?= te('Resolved') ?></div>
                 <div class="stat-card-value"><?= $counts['closed'] ?></div>
             </div>
         </div>
@@ -150,24 +151,24 @@ ob_start();
     <!-- Main List Section -->
     <div class="card" style="border-radius: 12px; border: 1px solid var(--border); background: var(--surface); overflow: hidden;">
         <div class="card-header" style="padding: 16px 20px; background: rgba(0,0,0,0.01); border-bottom: 1px solid var(--border);">
-            <h3 class="card-title" style="margin: 0; font-size: 15px; font-weight: 700;">Recent tickets</h3>
+            <h3 class="card-title" style="margin: 0; font-size: 15px; font-weight: 700;"><?= te('Recent tickets') ?></h3>
         </div>
         
         <div style="overflow-x: auto;">
             <table style="width: 100%; border-collapse: collapse;">
                 <thead>
                     <tr style="background: var(--surface-2); border-bottom: 1px solid var(--border);">
-                        <th style="padding: 12px 20px; text-align: left; font-size: 11px; font-weight: 700; color: var(--text-3); text-transform: uppercase;">Subject</th>
-                        <th style="padding: 12px 20px; text-align: left; font-size: 11px; font-weight: 700; color: var(--text-3); text-transform: uppercase;">Status</th>
-                        <th style="padding: 12px 20px; text-align: left; font-size: 11px; font-weight: 700; color: var(--text-3); text-transform: uppercase;">Date</th>
-                        <th style="padding: 12px 20px; text-align: right; font-size: 11px; font-weight: 700; color: var(--text-3); text-transform: uppercase;">Action</th>
+                        <th style="padding: 12px 20px; text-align: left; font-size: 11px; font-weight: 700; color: var(--text-3); text-transform: uppercase;"><?= te('Subject') ?></th>
+                        <th style="padding: 12px 20px; text-align: left; font-size: 11px; font-weight: 700; color: var(--text-3); text-transform: uppercase;"><?= te('Status') ?></th>
+                        <th style="padding: 12px 20px; text-align: left; font-size: 11px; font-weight: 700; color: var(--text-3); text-transform: uppercase;"><?= te('Date') ?></th>
+                        <th style="padding: 12px 20px; text-align: right; font-size: 11px; font-weight: 700; color: var(--text-3); text-transform: uppercase;"><?= te('Action') ?></th>
                     </tr>
                 </thead>
                 <tbody>
                     <?php if (empty($tickets)): ?>
                         <tr>
                             <td colspan="4" style="padding: 60px 20px; text-align: center; color: var(--text-3); font-size: 14px;">
-                                No support tickets found.
+                                <?= te('No support tickets found.') ?>
                             </td>
                         </tr>
                     <?php else: ?>
@@ -189,7 +190,7 @@ ob_start();
                                     if ($ticket['status'] === 'closed') { $bg = 'rgba(16, 185, 129, 0.1)'; $color = 'var(--success)'; }
                                     ?>
                                     <div style="display: inline-flex; align-items: center; gap: 6px; background: <?= $bg ?>; color: <?= $color ?>; padding: 4px 10px; border-radius: 6px; font-size: 10px; font-weight: 800; text-transform: uppercase;">
-                                        <?= htmlspecialchars($ticket['status']) ?>
+                                        <?= htmlspecialchars($statusLabels[$ticket['status']] ?? $ticket['status']) ?>
                                     </div>
                                 </td>
                                 <td style="padding: 14px 20px;">
@@ -197,7 +198,7 @@ ob_start();
                                 </td>
                                 <td style="padding: 14px 20px; text-align: right;">
                                     <a href="<?= url('support/' . hash_id($ticket['id'])) ?>" class="btn btn-ghost" style="border: 1px solid var(--border); font-size: 12px; font-weight: 700; padding: 6px 14px; border-radius: 8px; white-space: nowrap;">
-                                        View ticket
+                                        <?= te('View ticket') ?>
                                     </a>
                                 </td>
                             </tr>
@@ -210,11 +211,11 @@ ob_start();
         <?php if ($totalPages > 1): ?>
             <div class="card-footer" style="padding: 16px 20px; border-top: 1px solid var(--border); display: flex; justify-content: space-between; align-items: center; background: rgba(0,0,0,0.01);">
                 <div style="font-size: 13px; color: var(--text-3);">
-                    Showing <span style="font-weight: 600; color: var(--text-2);"><?= count($tickets) ?></span> of <span style="font-weight: 600; color: var(--text-2);"><?= $totalTickets ?></span> tickets
+                    <?= th('Showing {count} of {total} tickets', ['count' => '<span style="font-weight: 600; color: var(--text-2);">' . count($tickets) . '</span>', 'total' => '<span style="font-weight: 600; color: var(--text-2);">' . (int) $totalTickets . '</span>']) ?>
                 </div>
                 <div style="display: flex; gap: 6px;">
                     <?php if ($page > 1): ?>
-                        <a href="<?= url('support?p=' . ($page - 1)) ?>" class="btn btn-ghost" style="padding: 6px 12px; font-size: 12px; border: 1px solid var(--border);">« Prev</a>
+                        <a href="<?= url('support?p=' . ($page - 1)) ?>" class="btn btn-ghost" style="padding: 6px 12px; font-size: 12px; border: 1px solid var(--border);">« <?= te('Prev') ?></a>
                     <?php endif; ?>
 
                     <?php for ($i = max(1, $page - 2); $i <= min($totalPages, $page + 2); $i++): ?>
@@ -224,7 +225,7 @@ ob_start();
                     <?php endfor; ?>
 
                     <?php if ($page < $totalPages): ?>
-                        <a href="<?= url('support?p=' . ($page + 1)) ?>" class="btn btn-ghost" style="padding: 6px 12px; font-size: 12px; border: 1px solid var(--border);">Next »</a>
+                        <a href="<?= url('support?p=' . ($page + 1)) ?>" class="btn btn-ghost" style="padding: 6px 12px; font-size: 12px; border: 1px solid var(--border);"><?= te('Next') ?> »</a>
                     <?php endif; ?>
                 </div>
             </div>

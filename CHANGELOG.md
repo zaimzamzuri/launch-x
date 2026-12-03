@@ -2,6 +2,27 @@
 
 Every release of LaunchX, newest first. After updating, always run `php migrate.php`.
 
+## 1.5.0 (2026-12-03)
+
+Run `php migrate.php` after updating: it adds a language to each account and copies of emails in other languages, with Malay copies of the shipped emails (a template you had rewritten gets none, so your text is never replaced).
+
+### New
+
+- **Languages: every member page in the member's own language.**
+  - English and Bahasa Melayu (Malaysia) come with it: the member area, sign-in and sign-up, plans, teams and invoices, the store and checkout, affiliates, support, notices, error pages, and the messages members see. The admin panel stays in English.
+  - Members pick theirs from the globe menu in the top bar or under **Language** on their profile. It's kept on their account, so it follows them to every device.
+  - Guests use the same menu (kept in a cookie), and a first visit gets the language the browser asks for when you offer it. `?lang=ms` on any address opens the site in Malay, for an ad or a post aimed at Malay readers. Someone who signs up keeps the language they were using.
+  - Settings › Identity and theme › Region: the language guests and new members get first, the languages members can pick, and whether to follow the browser. With one language, the menu doesn't show.
+  - Month and day names follow the language (`3 Dis 2026`).
+- **Emails in each member's language.** Each template under Admin › Emails has a tab per language, with its own test send. Members get the copy in their language, or the main email when there's none. A store buyer or an invited person gets the language of the page they used. Dates in the email follow it too, renewal and trial emails included.
+- **Add a language in one file.** Copy `lang/ms.php` to `lang/<code>.php`, translate each line, and it shows up in Settings. `php scripts/lang.php <code>` lists what's still missing, ready to paste, and `--check` fails while a language misses a line. A missing line shows in English, so nothing breaks while you translate.
+- For developers: `t()`, `te()`, `th()`, `tn()` and `with_locale()` in helpers.php, with the English text as the key. `<html lang>`, `dir` and `og:locale` follow the page. The API's `/me` has `locale`, and `PATCH /me` changes it; webhooks' user data has it too.
+
+### Changed
+
+- The top bar fits a 390 px phone in any language: its buttons stay on one line and a long app name shortens instead. The sign-in page's bar offers only signing up, and the sign-up page's only signing in.
+- 675 end-to-end tests, with a new `i18n` group (53).
+
 ## 1.4.0 (2026-12-03)
 
 Run `php migrate.php` after updating: it adds teams, the "Team invite" email, and a currency on every affiliate commission and payout. Commissions and payouts made before get the currency of the payment they came from, or your main currency.

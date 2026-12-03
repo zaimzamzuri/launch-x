@@ -12,52 +12,52 @@ $isActive = function($path) use ($relativePath) {
     }
     return $relativePath === $path;
 };
-?><div class="sidebar-section" style="margin-top: 4px;">Menu</div>
+?><div class="sidebar-section" style="margin-top: 4px;"><?= te('Menu') ?></div>
 
 <a href="<?= url('dashboard') ?>" class="sidebar-link <?= $isActive('dashboard') ? 'active' : '' ?>">
-    <i class="fas fa-th-large"></i> <span>Dashboard</span>
+    <i class="fas fa-th-large"></i> <span><?= te('Dashboard') ?></span>
 </a>
 
 <?php if (setting('fcm_enabled', '0') === '1'): ?>
 <a href="<?= url('notifications') ?>" class="sidebar-link <?= $isActive('notifications') ? 'active' : '' ?>">
-    <i class="fas fa-bell"></i> <span>Notifications</span>
+    <i class="fas fa-bell"></i> <span><?= te('Notifications') ?></span>
     <?php if ($unread = unread_notifications_count()): ?>
-        <span style="margin-left:auto; background:#dc2626; color:#fff; font-size:11px; font-weight:700; padding:2px 7px; border-radius:10px;"><?= $unread ?><span class="sr-only"> unread</span></span>
+        <span style="margin-left:auto; background:#dc2626; color:#fff; font-size:11px; font-weight:700; padding:2px 7px; border-radius:10px;"><?= $unread ?><span class="sr-only"> <?= te('unread') ?></span></span>
     <?php endif; ?>
 </a>
 <?php endif; ?>
 
 <a href="<?= url('user/' . hash_id(auth()['id'])) ?>" class="sidebar-link <?= $isActive('user/' . hash_id(auth()['id'])) ? 'active' : '' ?>">
-    <i class="fas fa-user-circle"></i> <span>Profile</span>
+    <i class="fas fa-user-circle"></i> <span><?= te('Profile') ?></span>
 </a>
 
 <?php if (setting('billing_enabled', '1') === '1'): ?>
 <a href="<?= url('subscription') ?>" class="sidebar-link <?= $isActive('subscription') ? 'active' : '' ?>">
-    <i class="fas fa-credit-card"></i> <span>Subscription</span>
+    <i class="fas fa-credit-card"></i> <span><?= te('Subscription') ?></span>
 </a>
 <a href="<?= url('team') ?>" class="sidebar-link <?= $isActive('team') ? 'active' : '' ?>">
-    <i class="fas fa-user-group"></i> <span>Team</span>
+    <i class="fas fa-user-group"></i> <span><?= te('Team') ?></span>
 </a>
 <?php endif; ?>
 
 <?php if (setting('billing_enabled', '1') === '1' && setting('affiliate_enabled', '1') === '1'): ?>
 <a href="<?= url('affiliate') ?>" class="sidebar-link <?= $isActive('affiliate') ? 'active' : '' ?>">
-    <i class="fas fa-users"></i> <span>Affiliate</span>
+    <i class="fas fa-users"></i> <span><?= te('Affiliate') ?></span>
 </a>
 <?php endif; ?>
 
 <a href="<?= url('support') ?>" class="sidebar-link <?= $isActive('support') ? 'active' : '' ?>">
-    <i class="fas fa-headset"></i> <span>Support</span>
+    <i class="fas fa-headset"></i> <span><?= te('Support') ?></span>
 </a>
 
 <?php if (setting('extension_enabled', '1') === '1'): ?>
 <a href="<?= url('extension') ?>" class="sidebar-link <?= $isActive('extension') ? 'active' : '' ?>">
-    <i class="fas fa-puzzle-piece"></i> <span>Extension</span>
+    <i class="fas fa-puzzle-piece"></i> <span><?= te('Extension') ?></span>
 </a>
 <?php endif; ?>
 
 <a href="<?= url('explore') ?>" class="sidebar-link <?= $isActive('explore') ? 'active' : '' ?>">
-    <i class="fas fa-compass"></i> <span>Explore more</span>
+    <i class="fas fa-compass"></i> <span><?= te('Explore more') ?></span>
 </a>
 
 <?php if (hasRole('Admin')): ?>
@@ -236,8 +236,8 @@ $isActive = function($path) use ($relativePath) {
 <?php if (setting('pwa_enabled', '0') === '1'): ?>
     <div id="pwa-install-btn" class="sidebar-link" style="display: none; cursor: pointer; color: var(--accent-ink); background: var(--accent-soft); margin-top: 20px; border: 1px solid var(--accent-border); border-radius: 12px; padding: 12px 16px; position: relative; transition: all 0.2s;" onclick="installPWA()">
         <i class="fas fa-download" style="width: 20px; font-size: 16px;"></i>
-        <div style="flex: 1; font-weight: 600;">Install as app</div>
-        <span style="font-size: 9px; background: var(--accent-fill); color: white; padding: 2px 6px; border-radius: 20px; text-transform: uppercase; letter-spacing: 0.5px;">New</span>
+        <div style="flex: 1; font-weight: 600;"><?= te('Install as app') ?></div>
+        <span style="font-size: 9px; background: var(--accent-fill); color: white; padding: 2px 6px; border-radius: 20px; text-transform: uppercase; letter-spacing: 0.5px;"><?= te('New') ?></span>
     </div>
 
     <style>

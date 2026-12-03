@@ -3,17 +3,17 @@
 // the visitor answers; the pixels and scripts load only after a yes. No is as easy as yes.
 $consentBack = (string) parse_url((string) ($_SERVER['REQUEST_URI'] ?? '/'), PHP_URL_PATH) . (!empty($_SERVER['QUERY_STRING']) ? '?' . $_SERVER['QUERY_STRING'] : '');
 ?>
-<div class="consent-bar" role="region" aria-label="Cookie choices">
+<div class="consent-bar" role="region" aria-label="<?= te('Cookie choices') ?>">
     <form method="POST" action="<?= url('consent') ?>" class="consent-inner">
         <?php csrf_field(); ?>
         <input type="hidden" name="back" value="<?= htmlspecialchars($consentBack) ?>">
         <p class="consent-text">
-            We'd like to use cookies for ads and analytics, to see what brings people here.
-            <a href="<?= url('privacy-policy') ?>">Privacy policy</a>
+            <?= te("We'd like to use cookies for ads and analytics, to see what brings people here.") ?>
+            <a href="<?= url('privacy-policy') ?>"><?= te('Privacy policy') ?></a>
         </p>
         <div class="consent-actions">
-            <button type="submit" name="answer" value="no" class="btn btn-ghost consent-btn">Decline</button>
-            <button type="submit" name="answer" value="yes" class="btn btn-primary consent-btn">Accept</button>
+            <button type="submit" name="answer" value="no" class="btn btn-ghost consent-btn"><?= te('Decline') ?></button>
+            <button type="submit" name="answer" value="yes" class="btn btn-primary consent-btn"><?= te('Accept') ?></button>
         </div>
     </form>
 </div>

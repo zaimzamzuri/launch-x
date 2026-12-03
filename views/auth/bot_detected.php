@@ -110,13 +110,12 @@
             <div class="auth-icon">
                 <i class="fa-solid fa-robot" style="color: white; font-size: 26px;"></i>
             </div>
-            <h1 class="auth-title">Action blocked</h1>
-            <p class="auth-desc">Our systems have detected suspicious activity and blocked this registration attempt to
-                protect our community.</p>
+            <h1 class="auth-title"><?= te('Action blocked') ?></h1>
+            <p class="auth-desc"><?= te('Our systems have detected suspicious activity and blocked this registration attempt to protect our community.') ?></p>
 
             <a href="<?= url('register') ?>" class="auth-btn">
                 <i class="fa-solid fa-arrow-left"></i>
-                Go back and try again
+                <?= te('Go back and try again') ?>
             </a>
         </div>
     </div>

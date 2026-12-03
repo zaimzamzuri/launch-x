@@ -360,40 +360,42 @@ final class Invoices
         $tax = (float) ($m['tax'] ?? 0);
         $taxLabel = Tax::label($t);
         $totals = [];
-        $totals[] = ['Subtotal', $fmt($m['subtotal'] ?? 0), false];
+        $totals[] = [t('Subtotal'), $fmt($m['subtotal'] ?? 0), false];
         if ((float) ($m['discount'] ?? 0) > 0) {
-            $totals[] = [trim('Discount ' . ($m['discount_code'] ?? '')), '−' . $fmt($m['discount']), false];
+            $totals[] = [(string) ($m['discount_code'] ?? '') !== '' ? t('Discount {code}', ['code' => $m['discount_code']]) : t('Discount'), '−' . $fmt($m['discount']), false];
         }
         if ((float) ($m['shipping'] ?? 0) > 0) {
-            $totals[] = ['Shipping', $fmt($m['shipping']), false];
+            $totals[] = [t('Shipping'), $fmt($m['shipping']), false];
         }
         if ((float) ($m['fee'] ?? 0) > 0) {
-            $totals[] = [(string) ($m['fee_label'] ?? 'Processing fee'), $fmt($m['fee']), false];
+            $totals[] = [(string) ($m['fee_label'] ?? t('Processing fee')), $fmt($m['fee']), false];
         }
         if ($tax > 0 && empty($t['included'])) {
             $totals[] = [$taxLabel, $fmt($tax), false];
         } elseif (!empty($t['reverse'])) {
-            $totals[] = [trim(($t['name'] ?? '') ?: 'Tax') . ' 0%', $fmt(0), false];
+            $totals[] = [trim(($t['name'] ?? '') ?: t('Tax')) . ' 0%', $fmt(0), false];
         }
-        $totals[] = ['Total', $fmt($m['total'] ?? 0), true];
+        $totals[] = [t('Total'), $fmt($m['total'] ?? 0), true];
         if ($tax > 0 && !empty($t['included'])) {
-            $totals[] = ['Includes ' . $taxLabel, $fmt($tax), false];
-            $totals[] = ['Total before tax', $fmt(((float) ($m['total'] ?? 0)) - $tax), false];
+            $totals[] = [t('Includes {tax}', ['tax' => $taxLabel]), $fmt($tax), false];
+            $totals[] = [t('Total before tax'), $fmt(((float) ($m['total'] ?? 0)) - $tax), false];
         }
 
         $notes = [];
         if (!empty($t['reverse'])) {
-            $notes[] = 'Reverse charge: the buyer accounts for the tax.';
+            $notes[] = t('Reverse charge: the buyer accounts for the tax.');
         }
         if (!empty($d['notes'])) {
             $notes[] = (string) $d['notes'];
         }
-        $refundedAt = $inv['refunded_at'] ? date('j M Y', strtotime($inv['refunded_at'])) : '';
-        $status = $inv['status'] === 'paid' ? 'Paid' : ($inv['status'] === 'disputed' ? 'Disputed' . ($refundedAt ? ' on ' . $refundedAt : '') : 'Refunded' . ($refundedAt ? ' on ' . $refundedAt : ''));
+        $refundedAt = $inv['refunded_at'] ? locale_format((new DateTime())->setTimestamp(strtotime($inv['refunded_at'])), 'j M Y') : '';
+        $status = $inv['status'] === 'paid' ? t('Paid') : ($inv['status'] === 'disputed'
+            ? ($refundedAt ? t('Disputed on {date}', ['date' => $refundedAt]) : t('Disputed'))
+            : ($refundedAt ? t('Refunded on {date}', ['date' => $refundedAt]) : t('Refunded')));
 
         return [
             'number' => $inv['number'],
-            'date' => date('j M Y', strtotime($inv['issued_at'])),
+            'date' => locale_format((new DateTime())->setTimestamp(strtotime($inv['issued_at'])), 'j M Y'),
             'status' => $status,
             'paid' => $inv['status'] === 'paid',
             'order' => $inv['ref'],

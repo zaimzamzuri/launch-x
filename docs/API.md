@@ -127,7 +127,7 @@ The key owner's. `read` scope unless marked `write`.
 ```json
 {"data": {"id": 42, "name": "Ana Silva", "email": "ana@example.com", "phone": "+351912345678", "role": "User",
           "email_verified": true, "plan_id": 2, "access_until": "2027-01-02T09:30:00+00:00", "active": true,
-          "renews": true, "payment_failed": false, "trial_used": false, "currency": "EUR", "timezone": "Europe/Lisbon", "created_at": "2026-11-20T14:02:11+00:00",
+          "renews": true, "payment_failed": false, "trial_used": false, "currency": "EUR", "timezone": "Europe/Lisbon", "locale": "en", "created_at": "2026-11-20T14:02:11+00:00",
           "subscription": {"active": true, "plan": {"id": 2, "name": "Pro"},
                            "access_until": "2027-01-02T09:30:00+00:00", "days_left": 30, "team": null}}}
 ```
@@ -136,11 +136,11 @@ The key owner's. `read` scope unless marked `write`.
 
 #### `PATCH /api/v1/me` (write)
 
-Change `name`, `phone` and `timezone`. A phone in international form (`+14155550123`) always works; a national one is read for the site's country. `"phone": null` removes it. `timezone` is a name from the IANA list (`"Asia/Kuala_Lumpur"`), or `null` for automatic (the member's browser sets it). Answers with the profile, as `GET /me`.
+Change `name`, `phone`, `timezone` and `locale`. A phone in international form (`+14155550123`) always works; a national one is read for the site's country. `"phone": null` removes it. `timezone` is a name from the IANA list (`"Asia/Kuala_Lumpur"`), or `null` for automatic (the member's browser sets it). `locale` is one of the languages the site offers (`"ms"`), or `null` for the site's default; any other answers `422`. Answers with the profile, as `GET /me`.
 
 `renews` is true while their Stripe subscription renews by itself; `payment_failed` while a renewal has failed and they're in the grace period; `trial_used` once they've started a free trial.
 
-`timezone` in a user object is the zone their dates are shown in: theirs, or the site's when they have none yet. Times in the API are always ISO 8601 with their offset.
+`timezone` in a user object is the zone their dates are shown in: theirs, or the site's when they have none yet. `locale` is the language their pages and emails are in: theirs, or the site's default. Times in the API are always ISO 8601 with their offset.
 
 #### `GET /api/v1/me/subscription`
 

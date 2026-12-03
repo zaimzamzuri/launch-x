@@ -7,16 +7,16 @@
 
     <div class="error-card">
         <div class="error-code" aria-hidden="true">419</div>
-        <h1 class="error-title">This page has expired</h1>
-        <p class="error-text">For your security, forms stop working after a while. Reload the page and try again.</p>
+        <h1 class="error-title"><?= te('This page has expired') ?></h1>
+        <p class="error-text"><?= te('For your security, forms stop working after a while. Reload the page and try again.') ?></p>
         <div class="actions">
             <button type="button" onclick="location.reload()" class="btn-premium">
                 <i class="fas fa-rotate-right" aria-hidden="true"></i>
-                Reload the page
+                <?= te('Reload the page') ?>
             </button>
             <a href="<?= url('') ?>" class="btn-outline">
                 <i class="fas fa-house" aria-hidden="true"></i>
-                Home page
+                <?= te('Home page') ?>
             </a>
         </div>
     </div>

@@ -1,4 +1,4 @@
-<?php ob_start(); $tabTitle = 'Sign in'; ?>
+<?php ob_start(); $tabTitle = t('Sign in'); ?>
 <style>
     .auth-container {
         display: flex;
@@ -239,8 +239,8 @@
             <div class="auth-icon">
                 <i class="fa-solid fa-fingerprint" style="color: white; font-size: 28px;"></i>
             </div>
-            <h1 class="auth-title">Welcome back</h1>
-            <p class="auth-desc">Enter your credentials to access your account.</p>
+            <h1 class="auth-title"><?= te('Welcome back') ?></h1>
+            <p class="auth-desc"><?= te('Enter your credentials to access your account.') ?></p>
         </div>
 
         <?php if (!empty($error)): ?>
@@ -250,7 +250,7 @@
                     <?= htmlspecialchars($error) ?>
                     <?php if (!empty($verifyEmail)): ?>
                         <a href="<?= htmlspecialchars(url('verify-notice?email=' . urlencode($verifyEmail))) ?>"
-                            style="color:inherit;text-decoration:underline;font-weight:700;">Verify now</a>
+                            style="color:inherit;text-decoration:underline;font-weight:700;"><?= te('Verify now') ?></a>
                     <?php endif; ?>
                 </div>
             </div>
@@ -269,13 +269,13 @@
             <?php csrf_field(); ?>
 
             <div class="auth-input-wrapper">
-                <input aria-label="Email address" name="email" type="email" class="auth-input" placeholder="Email address" autocomplete="email"
+                <input aria-label="<?= te('Email address') ?>" name="email" type="email" class="auth-input" placeholder="<?= te('Email address') ?>" autocomplete="email"
                     value="<?= htmlspecialchars((string) ($_POST['email'] ?? '')) ?>" required>
                 <i class="fa-solid fa-envelope"></i>
             </div>
 
             <div class="auth-input-wrapper">
-                <input aria-label="Password" name="password" type="password" class="auth-input" placeholder="Password"
+                <input aria-label="<?= te('Password') ?>" name="password" type="password" class="auth-input" placeholder="<?= te('Password') ?>"
                     autocomplete="current-password" required>
                 <i class="fa-solid fa-lock"></i>
             </div>
@@ -283,9 +283,9 @@
             <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:24px;">
                 <label class="checkbox-wrap">
                     <input type="checkbox" name="remember">
-                    <span>Remember me</span>
+                    <span><?= te('Remember me') ?></span>
                 </label>
-                <a href="<?= url('forgot-password') ?>" class="auth-link" style="font-size:14px; display:inline-flex; align-items:center; min-height:32px;">Forgot password?</a>
+                <a href="<?= url('forgot-password') ?>" class="auth-link" style="font-size:14px; display:inline-flex; align-items:center; min-height:32px;"><?= te('Forgot password?') ?></a>
             </div>
 
             <?php if (turnstile_enabled()): ?>
@@ -294,13 +294,13 @@
                 <script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>
             <?php endif; ?>
 
-            <button type="submit" class="auth-btn">Sign in to your account</button>
+            <button type="submit" class="auth-btn"><?= te('Sign in to your account') ?></button>
         </form>
 
         <div class="auth-footer">
-            Don't have an account?
+            <?= te("Don't have an account?") ?>
             <a href="<?= url('register' . (!empty($_GET['i']) ? '?i=' . urlencode($_GET['i']) : '')) ?>"
-                class="auth-link">Create one</a>
+                class="auth-link"><?= te('Create one') ?></a>
         </div>
     </div>
 </div>

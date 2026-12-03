@@ -58,7 +58,7 @@ class TeamController
             redirect_with(url('team'), 'error', $result);
         }
         $_SESSION['team_link'] = ['email' => strtolower(trim((string) $_POST['email'])), 'url' => Teams::joinUrl($result)];
-        redirect_with(url('team'), 'success', 'Invite sent to ' . strtolower(trim((string) $_POST['email'])) . '.');
+        redirect_with(url('team'), 'success', t('Invite sent to {email}.', ['email' => strtolower(trim((string) $_POST['email']))]));
     }
 
     public function resend()
@@ -73,7 +73,7 @@ class TeamController
         $s->execute([(int) $_POST['member']]);
         $email = (string) $s->fetchColumn();
         $_SESSION['team_link'] = ['email' => $email, 'url' => Teams::joinUrl($result)];
-        redirect_with(url('team'), 'success', "A new invite is on its way to $email. The old link no longer works.");
+        redirect_with(url('team'), 'success', t('A new invite is on its way to {email}. The old link no longer works.', ['email' => $email]));
     }
 
     public function remove()
@@ -83,10 +83,10 @@ class TeamController
         $team = Teams::ofOwner((int) $me['id']);
         $row = $team ? Teams::remove((int) $team['id'], (int) ($_POST['member'] ?? 0), 'owner') : null;
         if (!$row) {
-            redirect_with(url('team'), 'error', 'That person is not on your team.');
+            redirect_with(url('team'), 'error', t('That person is not on your team.'));
         }
         $who = $row['email'];
-        redirect_with(url('team'), 'success', $row['joined_at'] ? "$who is no longer on your team." : "The invite to $who is cancelled.");
+        redirect_with(url('team'), 'success', $row['joined_at'] ? t('{email} is no longer on your team.', ['email' => $who]) : t('The invite to {email} is cancelled.', ['email' => $who]));
     }
 
     public function rename()
@@ -94,10 +94,10 @@ class TeamController
         $this->guard();
         $me = $this->me();
         if (!Teams::ofOwner((int) $me['id']) && !Teams::canOwn($me)) {
-            redirect_with(url('team'), 'error', "Your plan doesn't include a team.");
+            redirect_with(url('team'), 'error', t("Your plan doesn't include a team."));
         }
         [$ok, $result] = Teams::rename($me, (string) ($_POST['name'] ?? ''));
-        redirect_with(url('team'), $ok ? 'success' : 'error', $ok ? 'Team name saved.' : $result);
+        redirect_with(url('team'), $ok ? 'success' : 'error', $ok ? t('Team name saved.') : $result);
     }
 
     public function leave()
@@ -106,10 +106,10 @@ class TeamController
         $me = $this->me();
         $m = Teams::membership((int) $me['id']);
         if (!$m) {
-            redirect_with(url('team'), 'error', "You're not on a team.");
+            redirect_with(url('team'), 'error', t("You're not on a team."));
         }
         Teams::remove((int) $m['team_id'], (int) $m['member_id'], 'member');
-        redirect_with(url('team'), 'success', 'You left ' . $m['team_name'] . '.');
+        redirect_with(url('team'), 'success', t('You left {team}.', ['team' => $m['team_name']]));
     }
 
     // The page an invite link opens. Guests are asked to sign in or create an account first; the
@@ -130,7 +130,7 @@ class TeamController
                 redirect_with(url('team/join/' . $token), 'error', $result);
             }
             unset($_SESSION['team_invite']);
-            redirect_with(url('team'), 'success', "Welcome to $result. You now have access through the team.");
+            redirect_with(url('team'), 'success', t('Welcome to {team}. You now have access through the team.', ['team' => $result]));
         }
 
         if ($invite && !$user && !$invite['expired']) {

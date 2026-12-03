@@ -1,10 +1,10 @@
 <?php ob_start(); ?>
 <div class="page">
     <div class="page-header">
-        <h1 class="page-title">Privacy policy</h1>
+        <h1 class="page-title"><?= te('Privacy policy') ?></h1>
         <?php $updated = setting('privacy_policy_updated', ''); ?>
         <?php if ($updated && strtotime($updated)): ?>
-        <div class="page-desc">Last updated <?= date('F j, Y', strtotime($updated)) ?></div>
+        <div class="page-desc"><?= te('Last updated {date}', ['date' => local_date($updated, 'F j, Y')]) ?></div>
         <?php endif; ?>
     </div>
 
@@ -13,7 +13,7 @@
             <?php
             $content = setting('privacy_policy');
             if (empty($content)) {
-                echo "<p style='text-align:center; padding: 40px 0;'>Our privacy policy is being written. Please check back soon.</p>";
+                echo "<p style='text-align:center; padding: 40px 0;'>" . te('Our privacy policy is being written. Please check back soon.') . "</p>";
             } else {
                 // Check if content looks like HTML
                 if ($content === strip_tags($content)) {
@@ -27,8 +27,8 @@
     </div>
 
     <div style="margin-top: 24px; text-align: center;">
-        <a href="<?= url('') ?>" class="btn btn-ghost">Back to home</a>
+        <a href="<?= url('') ?>" class="btn btn-ghost"><?= te('Back to home') ?></a>
     </div>
 </div>
-<?php $content = ob_get_clean(); $tabTitle = 'Privacy policy'; ?>
+<?php $content = ob_get_clean(); $tabTitle = t('Privacy policy'); ?>
 <?php require __DIR__ . '/../layout.php'; ?>

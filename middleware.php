@@ -39,7 +39,7 @@ function roleMiddleware($roles)
         abort(403);
     }
     if (in_array('Admin', (array) $roles, true) && twofa_required_for(auth()) && !twofa_enabled(auth())) {
-        $_SESSION['twofa_msg'] = ['error', 'This site asks admins to use two-step sign-in. Turn it on here to open the admin pages.'];
+        $_SESSION['twofa_msg'] = ['error', t('This site asks admins to use two-step sign-in. Turn it on here to open the admin pages.')];
         redirect(url('user/' . hash_id(auth()['id'])) . '#two-step');
     }
 }

@@ -1,4 +1,5 @@
 <?php ob_start(); ?>
+<?php $statusLabels = ['open' => t('open'), 'processing' => t('processing'), 'closed' => t('closed')]; ?>
 
 <div class="page" style="max-width: 850px; margin: 0 auto; padding-bottom: 40px;">
     <!-- Main Conversation Card Wrapper -->
@@ -11,8 +12,8 @@
                     <i class="fas fa-arrow-left" style="font-size: 13px;"></i>
                 </a>
                 <div>
-                    <h1 style="margin: 0; font-size: 18px; font-weight: 800; color: var(--text); letter-spacing: -0.01em;">Ticket #<?= str_pad($ticket['id'], 5, '0', STR_PAD_LEFT) ?></h1>
-                    <div style="font-size: 12px; color: var(--text-3); font-weight: 600; margin-top: 2px;">Subject: <?= htmlspecialchars($ticket['subject']) ?></div>
+                    <h1 style="margin: 0; font-size: 18px; font-weight: 800; color: var(--text); letter-spacing: -0.01em;"><?= te('Ticket #{id}', ['id' => str_pad($ticket['id'], 5, '0', STR_PAD_LEFT)]) ?></h1>
+                    <div style="font-size: 12px; color: var(--text-3); font-weight: 600; margin-top: 2px;"><?= te('Subject: {subject}', ['subject' => $ticket['subject']]) ?></div>
                 </div>
             </div>
             
@@ -24,7 +25,7 @@
             ?>
             <div style="font-size: 10px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.06em; color: <?= $statusColor ?>; background: <?= $statusBg ?>; padding: 6px 14px; border-radius: 10px; display: flex; align-items: center; gap: 8px;">
                 <span style="width: 6px; height: 6px; background: <?= $statusColor ?>; border-radius: 50%;"></span>
-                <?= htmlspecialchars($ticket['status']) ?>
+                <?= htmlspecialchars($statusLabels[$ticket['status']] ?? $ticket['status']) ?>
             </div>
         </div>
 
@@ -35,7 +36,7 @@
             <div style="display: flex; flex-direction: column; align-items: flex-end;">
                 <div style="max-width: 85%; background: var(--accent-fill); color: white; padding: 16px 22px; border-radius: 20px 20px 4px 20px; font-size: 14px; line-height: 1.6; white-space: pre-wrap; box-shadow: 0 8px 20px rgba(var(--accent-rgb), 0.15);"><?= htmlspecialchars($ticket['message']) ?></div>
                 <div style="font-size: 11px; color: var(--text-3); margin-top: 8px; font-weight: 600; display: flex; align-items: center; gap: 6px;">
-                    You <span style="width: 3px; height: 3px; background: var(--border); border-radius: 50%;"></span> <?= local_date($ticket['created_at'], 'h:i A') ?>
+                    <?= te('You') ?> <span style="width: 3px; height: 3px; background: var(--border); border-radius: 50%;"></span> <?= local_date($ticket['created_at'], 'h:i A') ?>
                 </div>
             </div>
 
@@ -53,7 +54,7 @@
                                 white-space: pre-wrap;
                                 <?= $reply['is_admin'] ? '' : 'box-shadow: 0 8px 20px rgba(var(--accent-rgb), 0.15);' ?>"><?= htmlspecialchars($reply['message']) ?></div>
                     <div style="font-size: 11px; color: var(--text-3); margin-top: 8px; font-weight: 600; display: flex; align-items: center; gap: 6px;">
-                        <?= $reply['is_admin'] ? '<i class="fas fa-shield-alt" style="color: var(--accent-ink); font-size: 10px;"></i> Support team' : 'You' ?> 
+                        <?= $reply['is_admin'] ? '<i class="fas fa-shield-alt" style="color: var(--accent-ink); font-size: 10px;"></i> ' . te('Support team') : te('You') ?> 
                         <span style="width: 3px; height: 3px; background: var(--border); border-radius: 50%;"></span> 
                         <?= local_date($reply['created_at'], 'h:i A') ?>
                     </div>
@@ -67,17 +68,17 @@
                 <form action="<?= url('support/' . hash_id($ticket['id']) . '/reply') ?>" method="POST" style="display: flex; gap: 16px; align-items: flex-end;">
                     <?php csrf_field(); ?>
                     <div style="flex: 1;">
-                        <textarea name="message" class="form-input" rows="1" placeholder="Type your response..." 
+                        <textarea name="message" class="form-input" rows="1" placeholder="<?= te('Type your response...') ?>" 
                                   style="border-radius: 16px; padding: 14px 20px; background: var(--surface); border: 1px solid var(--border); font-size: 15px; line-height: 1.5; resize: none; min-height: 50px; max-height: 200px; transition: all 0.2s ease; box-shadow: inset 0 2px 4px rgba(0,0,0,0.02);"
                                   oninput="this.style.height = ''; this.style.height = this.scrollHeight + 'px'" required></textarea>
                     </div>
                     <button type="submit" class="btn btn-primary" style="height: 50px; padding: 0 30px; border-radius: 14px; font-weight: 700; font-size: 14px; display: flex; align-items: center; gap: 10px; box-shadow: 0 8px 20px rgba(var(--accent-rgb), 0.2);">
-                        Send <i class="fas fa-paper-plane" style="font-size: 13px;"></i>
+                        <?= te('Send') ?> <i class="fas fa-paper-plane" style="font-size: 13px;"></i>
                     </button>
                 </form>
             <?php else: ?>
                 <div style="text-align: center; color: var(--text-3); font-size: 14px; font-weight: 600; padding: 10px;">
-                    <i class="fas fa-lock" style="margin-right: 8px;"></i> This conversation is closed and archived.
+                    <i class="fas fa-lock" style="margin-right: 8px;"></i> <?= te('This conversation is closed and archived.') ?>
                 </div>
             <?php endif; ?>
         </div>

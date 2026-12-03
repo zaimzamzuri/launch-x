@@ -33,9 +33,9 @@ if (!empty($socialProviders)):
     <?php foreach ($socialProviders as $socialKey => $socialLabel): ?>
         <a class="social-btn" href="<?= htmlspecialchars(url('auth/' . $socialKey) . $socialQuery) ?>" rel="nofollow">
             <span class="social-icon" aria-hidden="true"><?= $socialIcons[$socialKey] ?? '' ?></span>
-            <span>Continue with <?= htmlspecialchars($socialLabel) ?></span>
+            <span><?= te('Continue with {provider}', ['provider' => $socialLabel]) ?></span>
         </a>
     <?php endforeach; ?>
-    <div class="social-divider"><span>or</span></div>
+    <div class="social-divider"><span><?= te('or') ?></span></div>
 </div>
 <?php endif; ?>

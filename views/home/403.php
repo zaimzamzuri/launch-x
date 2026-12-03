@@ -7,16 +7,16 @@
 
     <div class="error-card">
         <div class="error-code" aria-hidden="true">403</div>
-        <h1 class="error-title">You can't open this page</h1>
-        <p class="error-text">Your account doesn't have access to it. If you think it should, sign in with another account or contact support.</p>
+        <h1 class="error-title"><?= te("You can't open this page") ?></h1>
+        <p class="error-text"><?= te("Your account doesn't have access to it. If you think it should, sign in with another account or contact support.") ?></p>
         <div class="actions">
             <a href="<?= url('') ?>" class="btn-premium">
                 <i class="fas fa-house" aria-hidden="true"></i>
-                Home page
+                <?= te('Home page') ?>
             </a>
             <button type="button" onclick="history.back()" class="btn-outline">
                 <i class="fas fa-arrow-left" aria-hidden="true"></i>
-                Go back
+                <?= te('Go back') ?>
             </button>
         </div>
     </div>

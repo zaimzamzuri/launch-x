@@ -213,9 +213,9 @@ function payment_gateways(): array
         return $all;
     }
     $all = [
-        'stripe' => ['id' => 'stripe', 'name' => 'Stripe', 'description' => 'Card, Apple Pay, Google Pay and local methods',
+        'stripe' => ['id' => 'stripe', 'name' => 'Stripe', 'description' => t('Card, Apple Pay, Google Pay and local methods'),
             'icon' => 'fa-brands fa-stripe', 'currencies' => [], 'builtin' => true, 'gateway' => null],
-        'bayarcash' => ['id' => 'bayarcash', 'name' => 'Bayarcash', 'description' => 'FPX online banking and DuitNow (Malaysia)',
+        'bayarcash' => ['id' => 'bayarcash', 'name' => 'Bayarcash', 'description' => t('FPX online banking and DuitNow (Malaysia)'),
             'icon' => 'fa-solid fa-building-columns', 'currencies' => ['MYR'], 'builtin' => true, 'gateway' => null],
     ];
     $problems = &payment_gateway_problems();

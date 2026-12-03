@@ -5,7 +5,7 @@
 //
 //   php tests/run.php [app-url] [group ...]      e.g.  php tests/run.php http://127.0.0.1:8091 sso
 //
-// Groups: auth, sso, payments, mail, admin, api, billing, invoices, affiliates, teams (default: all). Only run this against a TEST database: it deletes users
+// Groups: auth, sso, payments, mail, admin, api, billing, invoices, affiliates, teams, i18n (default: all). Only run this against a TEST database: it deletes users
 // whose email ends in @example.test and rewrites the sign-in settings.
 
 if (PHP_SAPI !== 'cli') {
@@ -13,7 +13,7 @@ if (PHP_SAPI !== 'cli') {
 }
 
 $APP = rtrim($argv[1] ?? 'http://127.0.0.1:8091', '/');
-$GROUPS = array_slice($argv, 2) ?: ['auth', 'sso', 'payments', 'mail', 'admin', 'api', 'billing', 'invoices', 'affiliates', 'teams'];
+$GROUPS = array_slice($argv, 2) ?: ['auth', 'sso', 'payments', 'mail', 'admin', 'api', 'billing', 'invoices', 'affiliates', 'teams', 'i18n'];
 
 require __DIR__ . '/../config.php';
 require __DIR__ . '/../database.php';
@@ -3286,6 +3286,193 @@ if (in_array('api', $GROUPS, true)) {
         set_setting($k, $v ?? '');
     }
     q("DELETE FROM notifications WHERE title LIKE 'API test %'");
+}
+
+// ---- Languages ------------------------------------------------------------------------------------
+
+if (in_array('i18n', $GROUPS, true)) {
+    section('languages: the language files and t()');
+    fresh_limits();
+    $ROOT = dirname(__DIR__);
+    $langSettings = ['default_locale' => 'en', 'locales_enabled' => '', 'locale_detect' => '1', 'disable_email_verify' => '0',
+        'mail_mailer' => 'smtp', 'mail_host' => '127.0.0.1', 'mail_port' => '2525', 'mail_encryption' => 'none', 'mail_username' => '',
+        'mail_password' => '', 'mail_from_address' => 'hello@example.test', 'mail_from_name' => 'LX Lang'];
+    $keepLang = [];
+    foreach ($langSettings as $k => $v) {
+        $keepLang[$k] = setting_fresh($k);
+        set_setting($k, $v);
+    }
+    settings_forget();
+    q("DELETE FROM users WHERE email LIKE '%@lxlang.test'");
+
+    $ms = include "$ROOT/lang/ms.php";
+    check('lang/ms.php names itself and has 12 months and 7 days, long and short',
+        ($ms['name'] ?? '') === 'Bahasa Melayu' && count($ms['months'] ?? []) === 12 && count($ms['months_short'] ?? []) === 12
+        && count($ms['days'] ?? []) === 7 && count($ms['days_short'] ?? []) === 7);
+    $bad = [];
+    foreach ((array) ($ms['strings'] ?? []) as $en => $tr) {
+        preg_match_all('/\{[a-z_0-9]+\}/', (string) $en, $a);
+        preg_match_all('/\{[a-z_0-9]+\}/', (string) $tr, $b);
+        $a = array_unique($a[0]);
+        $b = array_unique($b[0]);
+        sort($a);
+        sort($b);
+        if ($a !== $b || trim((string) $tr) === '') {
+            $bad[] = $en;
+        }
+    }
+    check('every Malay line keeps its {placeholders} and none is empty', !$bad, implode(' | ', array_slice($bad, 0, 3)));
+    $langOut = [];
+    exec(escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg("$ROOT/scripts/lang.php") . ' --check 2>&1', $langOut, $langCode);
+    check('php scripts/lang.php --check: Malay has every line the pages use', $langCode === 0, implode(' / ', array_slice($langOut, -2)));
+    check('the languages: English first, then Malay', array_slice(array_keys(available_locales()), 0, 1) === ['en'] && isset(available_locales()['ms']));
+
+    set_locale('en');
+    check('t() in English gives the text back, placeholders filled', t('Hello, {name}!', ['name' => 'Ann']) === 'Hello, Ann!');
+    set_locale('ms');
+    check('t() in Malay gives the Malay line', t('Sign in') === 'Log masuk');
+    check("a line Malay doesn't have shows in English", t('LX line nobody translated') === 'LX line nobody translated');
+    check('te() escapes the text and the values in it', te('LX {x} & co', ['x' => '<b>']) === 'LX &lt;b&gt; &amp; co');
+    check('th() leaves the HTML it is given as it is', th('LX {link} & co', ['link' => '<a href="#">x</a>']) === 'LX <a href="#">x</a> &amp; co');
+    check('tn() picks one or many and fills {n}', tn('LX {n} day', 'LX {n} days', 1) === 'LX 1 day' && tn('LX {n} day', 'LX {n} days', 5) === 'LX 5 days');
+    check('dates name the month and day in Malay', local_date('2026-12-03', 'j M Y') === '3 Dis 2026' && local_date('2026-08-09', 'l, j F') === 'Ahad, 9 Ogos');
+    check('a letter escaped in a date format stays a letter', local_date('2026-03-01', '\\M j M') === 'M 1 Mac');
+    check('with_locale() changes the language for one call, then goes back', with_locale('en', fn() => t('Sign in')) === 'Sign in' && t('Sign in') === 'Log masuk');
+    set_locale('en');
+    check('in English the dates are as before', local_date('2026-12-03', 'j M Y') === '3 Dec 2026');
+    set_locale(null);
+    check("the browser's languages: ms-MY picks Malay", browser_locale('ms-MY,ms;q=0.9,en;q=0.8') === 'ms');
+    check('the highest q wins, in the order given when equal', browser_locale('en;q=0.5, ms;q=0.8') === 'ms' && browser_locale('fr-FR, en;q=0.9, ms;q=0.9') === 'en');
+    check('none offered, q=0 or nothing at all gives none', browser_locale('fr-FR,de;q=0.5') === null && browser_locale('ms;q=0') === null && browser_locale('') === null);
+
+    section("languages: a guest's choice");
+    $g = new Browser();
+    $r = $g->get("$APP/login");
+    check('with no language asked for, a guest gets the default (English)', str_contains($r['body'], '<html lang="en"') && body_has($r, 'Sign in'));
+    check('the page has the language menu, with each language by its own name', str_contains($r['body'], 'class="lang-menu') && body_has($r, '>Bahasa Melayu<'));
+    $r = $g->follow($g->request('GET', "$APP/login", null, ['Accept-Language: ms-MY,ms;q=0.9,en;q=0.5']));
+    check('a browser that asks for Malay gets the page in Malay', str_contains($r['body'], '<html lang="ms"') && body_has($r, 'Log masuk'));
+    set_setting('locale_detect', '0');
+    $r = $g->follow($g->request('GET', "$APP/login", null, ['Accept-Language: ms']));
+    check("with the browser's language turned off in Settings, it gets the default", str_contains($r['body'], '<html lang="en"'));
+    set_setting('locale_detect', '1');
+    $r = $g->get("$APP/login?lang=ms");
+    check('?lang=ms switches a guest to Malay and keeps it in a cookie', str_contains($r['body'], '<html lang="ms"') && $g->cookie('lang') === 'ms');
+    $r = $g->get("$APP/register");
+    check('the next page stays in Malay', str_contains($r['body'], '<html lang="ms"'));
+    $bar = fn($html) => preg_match('#<nav class="app-bar">.*?</nav>#s', $html, $m) ? $m[0] : '';
+    $loginBar = $bar($g->get("$APP/login")['body']);
+    check("the top bar doesn't link to the page you're on, so it fits a phone in longer languages", str_contains($loginBar, 'Mula sekarang') && !str_contains($loginBar, '>Log masuk<')
+        && !str_contains($bar($r['body']), 'Mula sekarang') && str_contains($bar($r['body']), 'Log masuk'));
+    $r = $g->get("$APP/login?lang=xx");
+    check('a language the site doesn\'t have is ignored', $g->cookie('lang') === 'ms');
+    $r = $g->request('POST', "$APP/locale", ['_csrf' => Browser::csrf($r['body']), 'locale' => 'en', 'back' => '/register?lang=ms&x=1']);
+    check('the menu switches back, to the same page without its ?lang=', $r['status'] === 303 && ($r['headers']['location'][0] ?? '') === '/register?x=1' && $g->cookie('lang') === 'en');
+    $page = $g->get("$APP/login");
+    $r = $g->request('POST', "$APP/locale", ['_csrf' => Browser::csrf($page['body']), 'locale' => 'ms', 'back' => '//evil.example/x']);
+    $loc = (string) ($r['headers']['location'][0] ?? '');
+    check('it never sends anyone to another site', $r['status'] === 303 && !str_contains($loc, 'evil') && in_array(parse_url($loc, PHP_URL_HOST), [null, parse_url($APP, PHP_URL_HOST)], true));
+    $g->request('POST', "$APP/locale", ['_csrf' => Browser::csrf($page['body']), 'locale' => 'en', 'back' => '/']);
+    $r = $g->request('POST', "$APP/locale", ['locale' => 'ms', 'back' => '/']);
+    check('without the form token it changes nothing', $r['status'] !== 303 && $g->cookie('lang') === 'en');
+
+    section("languages: a member's own language");
+    $lu = make_user('lina@lxlang.test', ['name' => 'Lina Lang']);
+    $localeOf = fn($id) => row("SELECT locale FROM users WHERE id = ?", [$id])['locale'] ?? null;
+    $mb = new Browser();
+    login($mb, 'lina@lxlang.test', 'correct horse battery');
+    $r = $mb->get("$APP/dashboard");
+    check('a member who picked nothing sees the default', str_contains($r['body'], '<html lang="en"') && $localeOf($lu) === null);
+    $r = $mb->request('POST', "$APP/locale", ['_csrf' => Browser::csrf($r['body']), 'locale' => 'ms', 'back' => '/dashboard']);
+    check("the menu saves a member's language to their account", $localeOf($lu) === 'ms');
+    $r = $mb->get("$APP/dashboard");
+    check('and their pages are in Malay', str_contains($r['body'], '<html lang="ms"') && body_has($r, 'Papan pemuka'));
+    $other = new Browser();
+    login($other, 'lina@lxlang.test', 'correct horse battery');
+    check("on another device too: it's kept on the account", str_contains($other->get("$APP/dashboard")['body'], '<html lang="ms"'));
+    $pp = $mb->get("$APP/user/" . hash_id($lu));
+    check('the profile has a Language field with Malay picked', preg_match('/<select id="f-locale"[^>]*>.*?<option value="ms"[^>]*selected/s', $pp['body']) === 1);
+    $r = $mb->post("$APP/user/" . hash_id($lu), ['_csrf' => Browser::csrf($pp['body']), 'name' => 'Lina Lang', 'locale' => 'en']);
+    check('choosing English on the profile switches back at once', $localeOf($lu) === 'en' && str_contains($r['body'], '<html lang="en"'));
+    $pp = $mb->get("$APP/user/" . hash_id($lu));
+    $mb->post("$APP/user/" . hash_id($lu), ['_csrf' => Browser::csrf($pp['body']), 'name' => 'Lina Lang', 'locale' => 'xx']);
+    check('a language the site doesn\'t offer is ignored', $localeOf($lu) === 'en');
+
+    $la = make_user('admin@lxlang.test', ['name' => 'Lang Admin', 'role' => 'Admin']);
+    $ab = new Browser();
+    login($ab, 'admin@lxlang.test', 'correct horse battery');
+    $page = $ab->get("$APP/admin/users");
+    $r = $ab->post("$APP/admin/impersonate/$lu", ['_csrf' => Browser::csrf($page['body'])]);
+    $r = $ab->request('POST', "$APP/locale", ['_csrf' => Browser::csrf($r['body']), 'locale' => 'ms', 'back' => '/dashboard']);
+    $seen = $ab->get("$APP/dashboard");
+    check("an admin signed in as the member can read their pages in Malay without changing the member's language", str_contains($seen['body'], '<html lang="ms"') && $localeOf($lu) === 'en');
+    $ab->post("$APP/admin/stop-impersonating", ['_csrf' => Browser::csrf($seen['body'])]);
+    check('back as the admin, the panel is in their own language again', str_contains($ab->get("$APP/admin/users")['body'], '<html lang="en"'));
+
+    $key = make_key($mb, $lu, 'write', 'Language');
+    $me = api('GET', 'me', $key);
+    check("the API shows the member's language", ($me['json']['data']['locale'] ?? null) === 'en');
+    $r = api('PATCH', 'me', $key, ['locale' => 'ms']);
+    check('PATCH /me changes it', $r['status'] === 200 && ($r['json']['data']['locale'] ?? null) === 'ms' && $localeOf($lu) === 'ms');
+    $r = api('PATCH', 'me', $key, ['locale' => 'xx']);
+    check("and refuses a language the site doesn't offer", $r['status'] === 422 && isset($r['json']['error']['fields']['locale']) && $localeOf($lu) === 'ms');
+
+    section('languages: emails in each member\'s language');
+    foreach (glob("$MAILDIR/*.eml") ?: [] as $f) {
+        unlink($f);
+    }
+    $subjectOf = fn($msg) => iconv_mime_decode((string) mail_header($msg, 'Subject'), 0, 'UTF-8');
+    $fp = (new Browser());
+    $page = $fp->get("$APP/forgot-password");
+    $fp->post("$APP/forgot-password", ['_csrf' => Browser::csrf($page['body']), 'email' => 'lina@lxlang.test']);
+    $msg = wait_mail_to('lina@lxlang.test');
+    check('a member who uses Malay gets the Malay copy of the email', $msg !== null && $subjectOf($msg) === 'Tetapkan semula kata laluan anda' && str_contains((string) quoted_printable_decode($msg), 'Tetapkan semula kata laluan'));
+    make_user('enid@lxlang.test', ['name' => 'Enid English']);
+    $page = $fp->get("$APP/forgot-password");
+    $fp->post("$APP/forgot-password", ['_csrf' => Browser::csrf($page['body']), 'email' => 'enid@lxlang.test']);
+    $msg = wait_mail_to('enid@lxlang.test');
+    $mainSubject = row("SELECT subject FROM email_templates WHERE slug = 'forgot_password'")['subject'];
+    check('a member on the default gets the main email', $msg !== null && $subjectOf($msg) === $mainSubject);
+    check('all nine shipped emails have a Malay copy', (int) row("SELECT COUNT(*) c FROM email_template_translations WHERE locale = 'ms'")['c'] >= 9);
+
+    $tid = (int) row("SELECT id FROM email_templates WHERE slug = 'forgot_password'")['id'];
+    $msCopy = row("SELECT subject, body FROM email_template_translations WHERE template_id = ? AND locale = 'ms'", [$tid]);
+    $page = $ab->get("$APP/admin/emails/edit/$tid?in=ms");
+    check('Admin > Emails edits the Malay copy on its own tab', body_has($page, 'Has its own copy') && body_has($page, 'Tetapkan semula kata laluan anda'));
+    $ab->post("$APP/admin/emails/update/$tid", ['_csrf' => Browser::csrf($page['body']), 'locale' => 'ms', 'subject' => 'LX Malay subject', 'body' => '<p>LX Malay body</p>']);
+    check('saving it changes the Malay copy only', (row("SELECT subject FROM email_template_translations WHERE template_id = ? AND locale = 'ms'", [$tid])['subject'] ?? '') === 'LX Malay subject'
+        && row("SELECT subject FROM email_templates WHERE id = ?", [$tid])['subject'] === $mainSubject);
+    $page = $ab->get("$APP/admin/emails/edit/$tid?in=ms");
+    $ab->post("$APP/admin/emails/update/$tid", ['_csrf' => Browser::csrf($page['body']), 'locale' => 'ms', 'remove' => '1']);
+    check('removing it leaves the main email for Malay readers', !row("SELECT 1 FROM email_template_translations WHERE template_id = ? AND locale = 'ms'", [$tid]));
+    check('with no copy, a Malay reader gets the main email', email_template_render('lina@lxlang.test', 'forgot_password', ['name' => 'Lina'])[0] === $mainSubject);
+    q("INSERT INTO email_template_translations (template_id, locale, subject, body) VALUES (?, 'ms', ?, ?)", [$tid, $msCopy['subject'], $msCopy['body']]);
+
+    section('languages: the admin\'s settings');
+    $page = $ab->get("$APP/admin/settings");
+    check('Settings has the default language and the languages offered', str_contains($page['body'], 'name="default_locale"') && str_contains($page['body'], 'name="locales_enabled[]"'));
+    $ab->post("$APP/admin/settings", ['_csrf' => Browser::csrf($page['body']), 'form_section' => 'general', 'default_locale' => 'ms', 'locales_form' => '1', 'locales_enabled' => ['en', 'ms'], 'locale_detect' => '1']);
+    check('the default language is saved; all ticked is kept as "all"', setting_fresh('default_locale') === 'ms' && setting_fresh('locales_enabled') === '');
+    $fresh = new Browser();
+    check('a guest now gets Malay first', str_contains($fresh->get("$APP/login")['body'], '<html lang="ms"'));
+    $page = $ab->get("$APP/admin/settings");
+    $ab->post("$APP/admin/settings", ['_csrf' => Browser::csrf($page['body']), 'form_section' => 'general', 'default_locale' => 'en', 'locales_form' => '1', 'locales_enabled' => ['en']]);
+    $r = $fresh->get("$APP/login?lang=ms");
+    check('with only English ticked, there is no menu and ?lang=ms does nothing', setting_fresh('locales_enabled') === 'en' && !str_contains($r['body'], 'class="lang-menu') && str_contains($r['body'], '<html lang="en"'));
+    check('and a member who picked Malay is back on the default', str_contains($mb->get("$APP/dashboard")['body'], '<html lang="en"'));
+    $page = $ab->get("$APP/admin/settings");
+    $ab->post("$APP/admin/settings", ['_csrf' => Browser::csrf($page['body']), 'form_section' => 'general', 'default_locale' => 'zz']);
+    check('a default language with no file is refused', setting_fresh('default_locale') === 'en');
+
+    q("DELETE FROM users WHERE email LIKE '%@lxlang.test'");
+    foreach ($keepLang as $k => $v) {
+        if ($v === null) {
+            q("DELETE FROM settings WHERE `key` = ?", [$k]);
+        } else {
+            set_setting($k, $v);
+        }
+    }
+    fresh_limits();
 }
 
 function setting_fresh($k)

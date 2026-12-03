@@ -358,11 +358,9 @@
             <p class="hero-email"><?= htmlspecialchars($user['email']) ?></p>
 
             <div class="badges-row">
-                <span class="profile-badge pb-secondary"><i class="fa-solid fa-calendar-alt"></i> Joined
-                    <?= local_date($user['created_at'], 'd M Y') ?></span>
+                <span class="profile-badge pb-secondary"><i class="fa-solid fa-calendar-alt"></i> <?= te('Joined {date}', ['date' => local_date($user['created_at'], 'd M Y')]) ?></span>
                 <?php if (!empty($affiliateName)): ?>
-                    <span class="profile-badge pb-secondary"><i class="fa-solid fa-users"></i> Inviter:
-                        <?= htmlspecialchars($affiliateName) ?></span>
+                    <span class="profile-badge pb-secondary"><i class="fa-solid fa-users"></i> <?= te('Inviter: {name}', ['name' => $affiliateName]) ?></span>
                 <?php endif; ?>
             </div>
         </div>
@@ -377,26 +375,26 @@
                 <div class="settings-card">
                     <div class="sc-header">
                         <div class="sc-icon"><i class="fa-solid fa-id-card"></i></div>
-                        <h3 class="sc-title">Account settings</h3>
+                        <h3 class="sc-title"><?= te('Account settings') ?></h3>
                     </div>
                     <div class="sc-body">
                         <div class="fancy-input-wrap">
-                            <label for="f-name" class="fancy-input-label">Your name</label>
+                            <label for="f-name" class="fancy-input-label"><?= te('Your name') ?></label>
                             <input id="f-name" type="text" name="name" class="fancy-input"
                                 value="<?= htmlspecialchars($user['name']) ?>" required>
                             <i class="fa-solid fa-user input-icon"></i>
                         </div>
 
                         <div class="fancy-input-wrap">
-                            <label for="f-field" class="fancy-input-label">Email <span
-                                    style="font-weight:normal; color:var(--text-3);">(read-only)</span></label>
+                            <label for="f-field" class="fancy-input-label"><?= te('Email') ?> <span
+                                    style="font-weight:normal; color:var(--text-3);"><?= te('(read-only)') ?></span></label>
                             <input id="f-field" type="email" class="fancy-input" value="<?= htmlspecialchars($user['email']) ?>"
                                 disabled>
                             <i class="fa-solid fa-envelope input-icon"></i>
                         </div>
 
                         <div class="fancy-input-wrap">
-                            <label for="f-phone" class="fancy-input-label">Phone number</label>
+                            <label for="f-phone" class="fancy-input-label"><?= te('Phone number') ?></label>
                             <input id="f-phone" type="tel" name="phone" class="fancy-input"
                                 value="<?= htmlspecialchars($user['phone'] ?? '') ?>" placeholder="+1 415 555 0123" inputmode="tel" autocomplete="tel">
                             <i class="fa-solid fa-phone input-icon"></i>
@@ -404,9 +402,9 @@
 
                         <?php $tzSaved = (string) ($user['timezone'] ?? ''); $tzAuto = $tzSaved === '' || str_starts_with($tzSaved, 'auto:'); ?>
                         <div class="fancy-input-wrap" style="margin-bottom: 8px;">
-                            <label for="f-timezone" class="fancy-input-label">Time zone</label>
+                            <label for="f-timezone" class="fancy-input-label"><?= te('Time zone') ?></label>
                             <select id="f-timezone" name="timezone" class="fancy-input" aria-describedby="f-timezone-hint">
-                                <option value="" <?= $tzAuto ? 'selected' : '' ?>>Automatic<?= $tzAuto && $tzSaved !== '' ? ' (' . htmlspecialchars(str_replace('_', ' ', substr($tzSaved, 5))) . ')' : '' ?></option>
+                                <option value="" <?= $tzAuto ? 'selected' : '' ?>><?= te('Automatic') ?><?= $tzAuto && $tzSaved !== '' ? ' (' . htmlspecialchars(str_replace('_', ' ', substr($tzSaved, 5))) . ')' : '' ?></option>
                                 <?php foreach (timezone_options() as $region => $zones): ?>
                                     <optgroup label="<?= htmlspecialchars($region) ?>">
                                         <?php foreach ($zones as $tz => $label): ?>
@@ -418,29 +416,45 @@
                             <i class="fa-solid fa-clock input-icon" aria-hidden="true"></i>
                         </div>
                         <div id="f-timezone-hint" style="font-size: 12.5px; color: var(--text-2); margin-bottom: 24px;">
-                            Dates and times are shown in this time zone. It's <?= htmlspecialchars(local_date(time(), 'H:i', $user)) ?> there now.
-                            Automatic follows the device you use.
+                            <?= te('Dates and times are shown in this time zone. It\'s {time} there now.', ['time' => local_date(time(), 'H:i', $user)]) ?>
+                            <?= te('Automatic follows the device you use.') ?>
                         </div>
+
+                        <?php $langs = enabled_locales(); if (count($langs) > 1): ?>
+                            <?php $langSaved = valid_locale($user['locale'] ?? null) ?? ($isOwn ? current_locale() : default_locale()); ?>
+                            <div class="fancy-input-wrap" style="margin-bottom: 8px;">
+                                <label for="f-locale" class="fancy-input-label"><?= te('Language') ?></label>
+                                <select id="f-locale" name="locale" class="fancy-input" aria-describedby="f-locale-hint">
+                                    <?php foreach ($langs as $code => $l): ?>
+                                        <option value="<?= htmlspecialchars($code) ?>" lang="<?= htmlspecialchars($code) ?>" <?= $code === $langSaved ? 'selected' : '' ?>><?= htmlspecialchars($l['name']) ?><?= $l['english'] !== $l['name'] ? ' (' . htmlspecialchars($l['english']) . ')' : '' ?></option>
+                                    <?php endforeach; ?>
+                                </select>
+                                <i class="fa-solid fa-language input-icon" aria-hidden="true"></i>
+                            </div>
+                            <div id="f-locale-hint" style="font-size: 12.5px; color: var(--text-2); margin-bottom: 24px;">
+                                <?= te('Your pages and the emails we send you are in this language.') ?>
+                            </div>
+                        <?php endif; ?>
 
                         <div style="height: 1px; background: var(--border); margin: 32px 0;"></div>
 
                         <?php if ($isOwn && $hasPassword): ?>
                             <div class="fancy-input-wrap">
-                                <label class="fancy-input-label" for="currentPassword">Current password</label>
+                                <label class="fancy-input-label" for="currentPassword"><?= te('Current password') ?></label>
                                 <input type="password" name="current_password" id="currentPassword" class="fancy-input"
-                                    autocomplete="current-password" placeholder="Needed only to change your password">
+                                    autocomplete="current-password" placeholder="<?= te('Needed only to change your password') ?>">
                                 <i class="fa-solid fa-key input-icon"></i>
                             </div>
                         <?php endif; ?>
                         <div class="fancy-input-wrap" style="margin-bottom:0;">
-                            <label class="fancy-input-label" for="newPassword"><?= $hasPassword ? 'New password' : 'Set a password' ?></label>
+                            <label class="fancy-input-label" for="newPassword"><?= $hasPassword ? te('New password') : te('Set a password') ?></label>
                             <input type="password" name="password" id="newPassword" class="fancy-input" autocomplete="new-password"
-                                placeholder="<?= $hasPassword ? 'Leave blank to keep current' : 'Optional: sign in with email too' ?>">
+                                placeholder="<?= $hasPassword ? te('Leave blank to keep current') : te('Optional: sign in with email too') ?>">
                             <i class="fa-solid fa-lock input-icon"></i>
                         </div>
                         <div style="font-size: 12px; color: var(--text-3); margin-top: 8px; margin-left: 4px;">
-                            <i class="fa-solid fa-circle-info"></i> Must be at least 8 characters long.
-                            <?php if (!$hasPassword): ?>You sign in with a connected account; a password lets you sign in with your email as well.<?php endif; ?>
+                            <i class="fa-solid fa-circle-info"></i> <?= te('Must be at least 8 characters long.') ?>
+                            <?php if (!$hasPassword): ?><?= te('You sign in with a connected account; a password lets you sign in with your email as well.') ?><?php endif; ?>
                         </div>
                     </div>
                 </div>
@@ -450,16 +464,16 @@
                 <div class="settings-card">
                     <div class="sc-header">
                         <div class="sc-icon"><i class="fa-solid fa-building-columns"></i></div>
-                        <h3 class="sc-title">Payout details</h3>
+                        <h3 class="sc-title"><?= te('Payout details') ?></h3>
                     </div>
                     <div class="sc-body">
                         <!-- Payout Method Selection -->
                         <div class="fancy-input-wrap">
-                            <label for="payoutMethodSelect" class="fancy-input-label">Payout method</label>
+                            <label for="payoutMethodSelect" class="fancy-input-label"><?= te('Payout method') ?></label>
                             <select name="payout_method" class="fancy-input" id="payoutMethodSelect" onchange="togglePayoutFields()">
-                                <option value="local_bank" <?= ($user['payout_method'] ?? 'local_bank') === 'local_bank' ? 'selected' : '' ?>>Local bank transfer</option>
-                                <option value="international_bank" <?= ($user['payout_method'] ?? '') === 'international_bank' ? 'selected' : '' ?>>International bank transfer (SWIFT)</option>
-                                <option value="e_wallet" <?= ($user['payout_method'] ?? '') === 'e_wallet' ? 'selected' : '' ?>>E-wallet or crypto</option>
+                                <option value="local_bank" <?= ($user['payout_method'] ?? 'local_bank') === 'local_bank' ? 'selected' : '' ?>><?= te('Local bank transfer') ?></option>
+                                <option value="international_bank" <?= ($user['payout_method'] ?? '') === 'international_bank' ? 'selected' : '' ?>><?= te('International bank transfer (SWIFT)') ?></option>
+                                <option value="e_wallet" <?= ($user['payout_method'] ?? '') === 'e_wallet' ? 'selected' : '' ?>><?= te('E-wallet or crypto') ?></option>
                             </select>
                             <i class="fa-solid fa-money-check-dollar input-icon"></i>
                         </div>
@@ -467,39 +481,39 @@
                         <!-- Consolidated Payout Fields -->
                         <div id="bankDetailsGroup">
                             <div class="fancy-input-wrap" id="countryInputWrapper">
-                                <label for="f-bank-country" class="fancy-input-label">Bank's country</label>
+                                <label for="f-bank-country" class="fancy-input-label"><?= te('Bank\'s country') ?></label>
                                 <input id="f-bank-country" type="text" name="bank_country" class="fancy-input"
-                                    value="<?= htmlspecialchars($user['bank_country'] ?? '') ?>" placeholder="e.g. USA, UK, Singapore">
+                                    value="<?= htmlspecialchars($user['bank_country'] ?? '') ?>" placeholder="<?= te('e.g. USA, UK, Singapore') ?>">
                                 <i class="fa-solid fa-globe input-icon"></i>
                             </div>
 
                             <div class="fancy-input-wrap">
-                                <label for="f-bank-name" class="fancy-input-label">Bank name</label>
+                                <label for="f-bank-name" class="fancy-input-label"><?= te('Bank name') ?></label>
                                 <input id="f-bank-name" type="text" name="bank_name" class="fancy-input"
-                                    value="<?= htmlspecialchars($user['bank_name'] ?? '') ?>" placeholder="e.g. Maybank, Chase">
+                                    value="<?= htmlspecialchars($user['bank_name'] ?? '') ?>" placeholder="<?= te('e.g. Maybank, Chase') ?>">
                                 <i class="fa-solid fa-landmark input-icon"></i>
                             </div>
 
                             <div class="fancy-input-wrap">
-                                <label for="f-bank-account-holder" class="fancy-input-label">Account holder's name</label>
+                                <label for="f-bank-account-holder" class="fancy-input-label"><?= te('Account holder\'s name') ?></label>
                                 <input id="f-bank-account-holder" type="text" name="bank_account_holder" class="fancy-input"
                                     value="<?= htmlspecialchars($user['bank_account_holder'] ?? '') ?>"
-                                    placeholder="As your bank has it">
+                                    placeholder="<?= te('As your bank has it') ?>">
                                 <i class="fa-solid fa-file-signature input-icon"></i>
                             </div>
 
                             <div class="fancy-input-wrap">
-                                <label for="f-bank-account-number" class="fancy-input-label">Account number or IBAN</label>
+                                <label for="f-bank-account-number" class="fancy-input-label"><?= te('Account number or IBAN') ?></label>
                                 <input id="f-bank-account-number" type="text" name="bank_account_number" class="fancy-input"
                                     value="<?= htmlspecialchars($user['bank_account_number'] ?? '') ?>"
-                                    placeholder="Your account number">
+                                    placeholder="<?= te('Your account number') ?>">
                                 <i class="fa-solid fa-hashtag input-icon"></i>
                             </div>
                             
                             <div class="fancy-input-wrap" id="swiftInputWrapper">
-                                <label for="f-bank-swift-code" class="fancy-input-label">SWIFT or BIC code</label>
+                                <label for="f-bank-swift-code" class="fancy-input-label"><?= te('SWIFT or BIC code') ?></label>
                                 <input id="f-bank-swift-code" type="text" name="bank_swift_code" class="fancy-input"
-                                    value="<?= htmlspecialchars($user['bank_swift_code'] ?? '') ?>" placeholder="For international transfers">
+                                    value="<?= htmlspecialchars($user['bank_swift_code'] ?? '') ?>" placeholder="<?= te('For international transfers') ?>">
                                 <i class="fa-solid fa-code-branch input-icon"></i>
                             </div>
                         </div>
@@ -507,27 +521,27 @@
                         <!-- E-Wallet / Crypto Combined View -->
                         <div id="eWalletGroup" style="display: none;">
                             <div class="fancy-input-wrap">
-                                <label for="f-paypal-email" class="fancy-input-label">PayPal email</label>
+                                <label for="f-paypal-email" class="fancy-input-label"><?= te('PayPal email') ?></label>
                                 <input id="f-paypal-email" type="email" name="paypal_email" class="fancy-input"
                                     value="<?= htmlspecialchars($user['paypal_email'] ?? '') ?>" placeholder="your.email@example.com">
                                 <i class="fa-brands fa-paypal input-icon" style="color: #00457C;"></i>
                             </div>
                             <div class="fancy-input-wrap">
-                                <label for="f-wise-email" class="fancy-input-label">Wise email</label>
+                                <label for="f-wise-email" class="fancy-input-label"><?= te('Wise email') ?></label>
                                 <input id="f-wise-email" type="email" name="wise_email" class="fancy-input"
                                     value="<?= htmlspecialchars($user['wise_email'] ?? '') ?>" placeholder="your.email@example.com">
                                 <i class="fa-solid fa-money-bill-transfer input-icon" style="color: #00b9ff;"></i>
                             </div>
                             <div class="fancy-input-wrap">
-                                <label for="f-crypto-network" class="fancy-input-label">Crypto network (e.g. TRC20, ERC20)</label>
+                                <label for="f-crypto-network" class="fancy-input-label"><?= te('Crypto network (e.g. TRC20, ERC20)') ?></label>
                                 <input id="f-crypto-network" type="text" name="crypto_network" class="fancy-input"
-                                    value="<?= htmlspecialchars($user['crypto_network'] ?? '') ?>" placeholder="e.g. USDT TRC20">
+                                    value="<?= htmlspecialchars($user['crypto_network'] ?? '') ?>" placeholder="<?= te('e.g. USDT TRC20') ?>">
                                 <i class="fa-brands fa-ethereum input-icon"></i>
                             </div>
                             <div class="fancy-input-wrap">
-                                <label for="f-crypto-wallet-address" class="fancy-input-label">Wallet address</label>
+                                <label for="f-crypto-wallet-address" class="fancy-input-label"><?= te('Wallet address') ?></label>
                                 <input id="f-crypto-wallet-address" type="text" name="crypto_wallet_address" class="fancy-input"
-                                    value="<?= htmlspecialchars($user['crypto_wallet_address'] ?? '') ?>" placeholder="Your crypto wallet address">
+                                    value="<?= htmlspecialchars($user['crypto_wallet_address'] ?? '') ?>" placeholder="<?= te('Your crypto wallet address') ?>">
                                 <i class="fa-brands fa-bitcoin input-icon" style="color: #f7931a;"></i>
                             </div>
                         </div>
@@ -568,7 +582,7 @@
 
             <div class="save-btn-container">
                 <button type="submit" class="save-btn">
-                    Save changes <i class="fa-solid fa-arrow-right"></i>
+                    <?= te('Save changes') ?> <i class="fa-solid fa-arrow-right"></i>
                 </button>
             </div>
         </form>
@@ -580,18 +594,18 @@
         <div class="settings-card" id="cookies" style="margin-top: 32px; position: relative; z-index: 1;">
             <div class="sc-header">
                 <div class="sc-icon"><i class="fa-solid fa-cookie-bite"></i></div>
-                <h3 class="sc-title">Ads and analytics cookies</h3>
+                <h3 class="sc-title"><?= te('Ads and analytics cookies') ?></h3>
             </div>
             <div class="sc-body" style="display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap;">
                 <p style="font-size: 13px; color: var(--text-2); margin: 0;">
                     <?php if (!consent_required()): ?>
-                        Used to see what brings people here.
+                        <?= te('Used to see what brings people here.') ?>
                     <?php elseif ($tracking === 'yes'): ?>
-                        You allowed them, to help us see what brings people here.
+                        <?= te('You allowed them, to help us see what brings people here.') ?>
                     <?php elseif ($tracking === 'no'): ?>
-                        You declined them. Nothing tracks you for ads or analytics.
+                        <?= te('You declined them. Nothing tracks you for ads or analytics.') ?>
                     <?php else: ?>
-                        You haven't chosen yet, so they're off.
+                        <?= te('You haven\'t chosen yet, so they\'re off.') ?>
                     <?php endif; ?>
                 </p>
                 <?php if (consent_required()): ?>
@@ -599,9 +613,9 @@
                         <?php csrf_field(); ?>
                         <input type="hidden" name="back" value="<?= htmlspecialchars((string) parse_url(url('user/' . hash_id($user['id'])), PHP_URL_PATH)) ?>#cookies">
                         <?php if ($tracking === 'yes'): ?>
-                            <button type="submit" name="answer" value="no" class="btn btn-ghost" style="font-size:13px;">Turn off</button>
+                            <button type="submit" name="answer" value="no" class="btn btn-ghost" style="font-size:13px;"><?= te('Turn off') ?></button>
                         <?php else: ?>
-                            <button type="submit" name="answer" value="yes" class="btn btn-ghost" style="font-size:13px;">Allow</button>
+                            <button type="submit" name="answer" value="yes" class="btn btn-ghost" style="font-size:13px;"><?= te('Allow') ?></button>
                         <?php endif; ?>
                     </form>
                 <?php endif; ?>
@@ -614,10 +628,10 @@
         <div class="settings-card" id="connected-accounts" style="margin-top: 32px; position: relative; z-index: 1;">
             <div class="sc-header">
                 <div class="sc-icon"><i class="fa-solid fa-link"></i></div>
-                <h3 class="sc-title">Connected accounts</h3>
+                <h3 class="sc-title"><?= te('Connected accounts') ?></h3>
             </div>
             <div class="sc-body">
-                <p style="font-size: 13px; color: var(--text-2); margin: 0 0 8px;">Sign in with one of these instead of your password.</p>
+                <p style="font-size: 13px; color: var(--text-2); margin: 0 0 8px;"><?= te('Sign in with one of these instead of your password.') ?></p>
                 <?php
                 $rows = $socialProviders;
                 foreach ($identities as $prov => $ident) {
@@ -632,22 +646,22 @@
                             <div style="font-weight:700; color:var(--text);"><?= htmlspecialchars($provLabel) ?></div>
                             <div style="font-size:12px; color:var(--text-2); overflow-wrap:anywhere;">
                                 <?php if ($ident): ?>
-                                    Connected<?= !empty($ident['email']) ? ' as ' . htmlspecialchars($ident['email']) : '' ?>
+                                    <?= !empty($ident['email']) ? te('Connected as {email}', ['email' => $ident['email']]) : te('Connected') ?>
                                 <?php else: ?>
-                                    Not connected
+                                    <?= te('Not connected') ?>
                                 <?php endif; ?>
                             </div>
                         </div>
                         <?php if ($ident): ?>
                             <form method="POST" action="<?= url('auth/' . $prov . '/unlink') ?>" style="margin:0"
-                                data-confirm="Disconnect <?= htmlspecialchars($provLabel) ?>?" onsubmit="return confirm(this.dataset.confirm);">
+                                data-confirm="<?= te('Disconnect {provider}?', ['provider' => $provLabel]) ?>" onsubmit="return confirm(this.dataset.confirm);">
                                 <?php csrf_field(); ?>
-                                <button type="submit" class="btn btn-ghost" style="font-size:13px;">Disconnect</button>
+                                <button type="submit" class="btn btn-ghost" style="font-size:13px;"><?= te('Disconnect') ?></button>
                             </form>
                         <?php elseif (isset($socialProviders[$prov])): ?>
                             <form method="POST" action="<?= url('auth/' . $prov . '/link') ?>" style="margin:0">
                                 <?php csrf_field(); ?>
-                                <button type="submit" class="btn btn-primary" style="font-size:13px;">Connect</button>
+                                <button type="submit" class="btn btn-primary" style="font-size:13px;"><?= te('Connect') ?></button>
                             </form>
                         <?php endif; ?>
                     </div>
@@ -661,8 +675,8 @@
         <div class="settings-card" id="two-step" style="margin-top: 32px; position: relative; z-index: 1;">
             <div class="sc-header">
                 <div class="sc-icon"><i class="fa-solid fa-mobile-screen"></i></div>
-                <h3 class="sc-title">Two-step sign-in</h3>
-                <span class="badge <?= $twofa['enabled'] ? 'badge-green' : 'badge-gray' ?>" style="margin-left: auto;"><?= $twofa['enabled'] ? 'On' : 'Off' ?></span>
+                <h3 class="sc-title"><?= te('Two-step sign-in') ?></h3>
+                <span class="badge <?= $twofa['enabled'] ? 'badge-green' : 'badge-gray' ?>" style="margin-left: auto;"><?= $twofa['enabled'] ? te('On') : te('Off') ?></span>
             </div>
             <div class="sc-body">
                 <?php if (!empty($twofa['message'])): ?>
@@ -674,22 +688,21 @@
 
                 <?php if (!empty($twofa['codes'])): ?>
                     <div style="border: 1px solid var(--border); background: var(--surface-2); border-radius: 12px; padding: 16px; margin-bottom: 18px;">
-                        <div style="font-weight: 700; color: var(--text); margin-bottom: 4px;">Your recovery codes</div>
-                        <p style="font-size: 13px; color: var(--text-2); margin: 0 0 12px;">If you lose your phone, each of these
-                            signs you in once. Save them somewhere safe, like a password manager. They won't be shown again.</p>
+                        <div style="font-weight: 700; color: var(--text); margin-bottom: 4px;"><?= te('Your recovery codes') ?></div>
+                        <p style="font-size: 13px; color: var(--text-2); margin: 0 0 12px;"><?= te('If you lose your phone, each of these signs you in once. Save them somewhere safe, like a password manager. They won\'t be shown again.') ?></p>
                         <ol id="recovery-codes" style="display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 6px 16px; margin: 0 0 14px; padding-left: 22px; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 14px; color: var(--text);">
                             <?php foreach ($twofa['codes'] as $c): ?><li><?= htmlspecialchars($c) ?></li><?php endforeach; ?>
                         </ol>
                         <div style="display: flex; gap: 8px; flex-wrap: wrap;">
-                            <button type="button" class="btn btn-primary" style="font-size: 13px;" onclick="lxCodes('copy', this)"><i class="fa-solid fa-copy" aria-hidden="true"></i> Copy</button>
-                            <button type="button" class="btn btn-ghost" style="font-size: 13px;" onclick="lxCodes('download', this)"><i class="fa-solid fa-download" aria-hidden="true"></i> Download</button>
+                            <button type="button" class="btn btn-primary" style="font-size: 13px;" onclick="lxCodes('copy', this)"><i class="fa-solid fa-copy" aria-hidden="true"></i> <?= te('Copy') ?></button>
+                            <button type="button" class="btn btn-ghost" style="font-size: 13px;" onclick="lxCodes('download', this)"><i class="fa-solid fa-download" aria-hidden="true"></i> <?= te('Download') ?></button>
                         </div>
                         <script>
                             function lxCodes(how, btn) {
                                 var codes = Array.from(document.querySelectorAll('#recovery-codes li')).map(function (li) { return li.textContent; });
-                                var text = <?= json_encode((string) setting('app_name', 'LaunchX') . ' recovery codes for ' . $user['email']) ?> + '\n\n' + codes.join('\n') + '\n';
+                                var text = <?= json_encode(t('{app} recovery codes for {email}', ['app' => (string) setting('app_name', 'LaunchX'), 'email' => $user['email']]), JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP | JSON_UNESCAPED_UNICODE) ?> + '\n\n' + codes.join('\n') + '\n';
                                 if (how === 'copy') {
-                                    navigator.clipboard.writeText(text).then(function () { btn.lastChild.textContent = ' Copied'; });
+                                    navigator.clipboard.writeText(text).then(function () { btn.lastChild.textContent = ' ' + <?= json_encode(t('Copied'), JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP | JSON_UNESCAPED_UNICODE) ?>; });
                                     return;
                                 }
                                 var a = document.createElement('a');
@@ -704,63 +717,61 @@
 
                 <?php if ($twofa['enabled']): ?>
                     <p style="font-size: 13px; color: var(--text-2); margin: 0 0 14px;">
-                        On since <?= local_date($twofa['since'], 'M j, Y') ?>. After your password, you also enter a code
-                        from your authenticator app. You have <strong style="color: var(--text);"><?= (int) $twofa['left'] ?></strong>
-                        recovery code<?= $twofa['left'] === 1 ? '' : 's' ?> left.
+                        <?= te('On since {date}. After your password, you also enter a code from your authenticator app.', ['date' => local_date($twofa['since'], 'M j, Y')]) ?>
+                        <?= strtr(htmlspecialchars(tn('You have {n} recovery code left.', 'You have {n} recovery codes left.', $twofa['left'], ['n' => '{n}'])), ['{n}' => '<strong style="color: var(--text);">' . (int) $twofa['left'] . '</strong>']) ?>
                     </p>
                     <form method="POST" action="<?= url('user/two-step/recovery-codes') ?>" style="display: flex; gap: 10px; align-items: flex-end; flex-wrap: wrap; padding-top: 14px; border-top: 1px solid var(--border);">
                         <?php csrf_field(); ?>
                         <div style="flex: 1 1 180px;">
-                            <label class="form-label" for="twofa-manage-code">Code from your app</label>
+                            <label class="form-label" for="twofa-manage-code"><?= te('Code from your app') ?></label>
                             <input type="text" id="twofa-manage-code" name="code" class="form-input" autocomplete="one-time-code" maxlength="20" required placeholder="123456">
                         </div>
-                        <button type="submit" class="btn btn-ghost" style="font-size: 13px;">New recovery codes</button>
+                        <button type="submit" class="btn btn-ghost" style="font-size: 13px;"><?= te('New recovery codes') ?></button>
                         <?php if (!$twofa['required']): ?>
                             <button type="submit" class="btn btn-ghost" style="font-size: 13px;" formaction="<?= url('user/two-step/disable') ?>"
-                                onclick="return confirm('Turn off two-step sign-in? Your password alone will sign you in.');">Turn off</button>
+                                onclick="return confirm(<?= js(t('Turn off two-step sign-in? Your password alone will sign you in.')) ?>);"><?= te('Turn off') ?></button>
                         <?php endif; ?>
                     </form>
                     <?php if ($twofa['required']): ?>
-                        <p style="font-size: 12px; color: var(--text-2); margin: 10px 0 0;">This site asks admins to keep it on.</p>
+                        <p style="font-size: 12px; color: var(--text-2); margin: 10px 0 0;"><?= te('This site asks admins to keep it on.') ?></p>
                     <?php else: ?>
-                        <p style="font-size: 12px; color: var(--text-2); margin: 10px 0 0;">To turn it off you can also use a recovery code.</p>
+                        <p style="font-size: 12px; color: var(--text-2); margin: 10px 0 0;"><?= te('To turn it off you can also use a recovery code.') ?></p>
                     <?php endif; ?>
 
                 <?php elseif (!empty($twofa['secret'])): ?>
                     <ol style="margin: 0; padding-left: 20px; font-size: 13px; color: var(--text-2); display: grid; gap: 14px;">
                         <li>
-                            <div style="color: var(--text); font-weight: 600; margin-bottom: 8px;">Scan this with an authenticator app</div>
+                            <div style="color: var(--text); font-weight: 600; margin-bottom: 8px;"><?= te('Scan this with an authenticator app') ?></div>
                             <div style="display: flex; gap: 18px; flex-wrap: wrap; align-items: center;">
                                 <div style="background: #fff; padding: 8px; border-radius: 10px; border: 1px solid var(--border); line-height: 0;"><?= $twofa['qr'] ?></div>
                                 <div style="flex: 1 1 200px; min-width: 0;">
-                                    Any app that makes 6-digit codes works, such as the one in your password manager.
-                                    <div style="margin-top: 10px;">Can't scan it? Enter this key in the app:</div>
+                                    <?= te('Any app that makes 6-digit codes works, such as the one in your password manager.') ?>
+                                    <div style="margin-top: 10px;"><?= te('Can\'t scan it? Enter this key in the app:') ?></div>
                                     <code style="display: inline-block; margin-top: 6px; font-size: 14px; letter-spacing: 1px; overflow-wrap: anywhere; color: var(--text); background: var(--surface-2); border: 1px solid var(--border); border-radius: 8px; padding: 6px 10px;"><?= htmlspecialchars(trim(chunk_split($twofa['secret'], 4, ' '))) ?></code>
                                 </div>
                             </div>
                         </li>
                         <li>
-                            <div style="color: var(--text); font-weight: 600; margin-bottom: 8px;">Enter the code it shows</div>
+                            <div style="color: var(--text); font-weight: 600; margin-bottom: 8px;"><?= te('Enter the code it shows') ?></div>
                             <form method="POST" action="<?= url('user/two-step/confirm') ?>" style="display: flex; gap: 10px; align-items: flex-end; flex-wrap: wrap;">
                                 <?php csrf_field(); ?>
                                 <div style="flex: 0 1 180px;">
-                                    <label class="form-label" for="twofa-confirm-code">6-digit code</label>
+                                    <label class="form-label" for="twofa-confirm-code"><?= te('6-digit code') ?></label>
                                     <input type="text" id="twofa-confirm-code" name="code" class="form-input" inputmode="numeric" autocomplete="one-time-code" maxlength="7" pattern="[0-9 ]{6,7}" required placeholder="123456">
                                 </div>
-                                <button type="submit" class="btn btn-primary" style="font-size: 13px;">Turn on</button>
-                                <button type="submit" class="btn btn-ghost" style="font-size: 13px;" formaction="<?= url('user/two-step/cancel-setup') ?>" formnovalidate>Cancel</button>
+                                <button type="submit" class="btn btn-primary" style="font-size: 13px;"><?= te('Turn on') ?></button>
+                                <button type="submit" class="btn btn-ghost" style="font-size: 13px;" formaction="<?= url('user/two-step/cancel-setup') ?>" formnovalidate><?= te('Cancel') ?></button>
                             </form>
                         </li>
                     </ol>
 
                 <?php else: ?>
                     <p style="font-size: 13px; color: var(--text-2); margin: 0 0 14px;">
-                        Add a second step to signing in: a code from an app on your phone. Then a stolen password alone
-                        can't open your account.
+                        <?= te('Add a second step to signing in: a code from an app on your phone. Then a stolen password alone can\'t open your account.') ?>
                     </p>
                     <form method="POST" action="<?= url('user/two-step/start') ?>" style="margin: 0;">
                         <?php csrf_field(); ?>
-                        <button type="submit" class="btn btn-primary" style="font-size: 13px;"><i class="fa-solid fa-shield-halved" aria-hidden="true"></i> Set up two-step sign-in</button>
+                        <button type="submit" class="btn btn-primary" style="font-size: 13px;"><i class="fa-solid fa-shield-halved" aria-hidden="true"></i> <?= te('Set up two-step sign-in') ?></button>
                     </form>
                 <?php endif; ?>
             </div>
@@ -772,21 +783,20 @@
         <div class="settings-card" id="api-keys" style="margin-top: 32px; position: relative; z-index: 1;">
             <div class="sc-header">
                 <div class="sc-icon"><i class="fa-solid fa-key"></i></div>
-                <h3 class="sc-title">API keys</h3>
+                <h3 class="sc-title"><?= te('API keys') ?></h3>
             </div>
             <div class="sc-body">
                 <p style="font-size: 13px; color: var(--text-2); margin: 0 0 14px;">
-                    Let your own apps and scripts use your account through the API, at
-                    <code style="overflow-wrap: anywhere;"><?= htmlspecialchars(rtrim(url('api/v1'), '/')) ?></code>.
-                    Treat a key like a password.
+                    <?= th('Let your own apps and scripts use your account through the API, at {url}.', ['url' => '<code style="overflow-wrap: anywhere;">' . htmlspecialchars(rtrim(url('api/v1'), '/')) . '</code>']) ?>
+                    <?= te('Treat a key like a password.') ?>
                 </p>
                 <?php if (!empty($newApiKey)): ?>
                     <div role="status" style="border: 1px solid var(--success); background: var(--success-soft); border-radius: 10px; padding: 14px; margin-bottom: 16px;">
-                        <div style="font-weight: 700; color: var(--text); margin-bottom: 8px;">Your new key. Copy it now: it won't be shown again.</div>
+                        <div style="font-weight: 700; color: var(--text); margin-bottom: 8px;"><?= te('Your new key. Copy it now: it won\'t be shown again.') ?></div>
                         <div style="display: flex; gap: 8px; align-items: center; flex-wrap: wrap;">
                             <code id="new-api-key" style="flex: 1; min-width: 0; overflow-wrap: anywhere; font-size: 13px; background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; color: var(--text);"><?= htmlspecialchars($newApiKey) ?></code>
                             <button type="button" class="btn btn-primary" style="font-size: 13px;"
-                                onclick="navigator.clipboard.writeText(document.getElementById('new-api-key').textContent); this.textContent = 'Copied';">Copy</button>
+                                onclick="navigator.clipboard.writeText(document.getElementById('new-api-key').textContent); this.textContent = <?= js(t('Copied')) ?>;"><?= te('Copy') ?></button>
                         </div>
                     </div>
                 <?php endif; ?>
@@ -797,41 +807,41 @@
                                 <span class="badge <?= $k['scope'] === 'admin' ? 'badge-accent' : 'badge-gray' ?>" style="margin-left: 6px;"><?= htmlspecialchars($k['scope']) ?></span></div>
                             <div style="font-size: 12px; color: var(--text-2);">
                                 <code><?= htmlspecialchars($k['prefix']) ?>…</code> ·
-                                <?= $k['last_used_at'] ? 'Last used ' . local_date($k['last_used_at'], 'M j, Y') : 'Never used' ?>
-                                <?= $k['expires_at'] ? ' · Expires ' . local_date($k['expires_at'], 'M j, Y') : '' ?>
+                                <?= $k['last_used_at'] ? te('Last used {date}', ['date' => local_date($k['last_used_at'], 'M j, Y')]) : te('Never used') ?>
+                                <?= $k['expires_at'] ? ' · ' . te('Expires {date}', ['date' => local_date($k['expires_at'], 'M j, Y')]) : '' ?>
                             </div>
                         </div>
                         <form method="POST" action="<?= url('user/api-keys/' . (int) $k['id'] . '/revoke') ?>" style="margin: 0;"
-                            onsubmit="return confirm('Revoke this key? Apps using it stop working.');">
+                            onsubmit="return confirm(<?= js(t('Revoke this key? Apps using it stop working.')) ?>);">
                             <?php csrf_field(); ?>
-                            <button type="submit" class="btn btn-ghost" style="font-size: 13px;">Revoke</button>
+                            <button type="submit" class="btn btn-ghost" style="font-size: 13px;"><?= te('Revoke') ?></button>
                         </form>
                     </div>
                 <?php endforeach; ?>
                 <form method="POST" action="<?= url('user/api-keys') ?>" style="display: flex; gap: 10px; align-items: flex-end; flex-wrap: wrap; padding-top: 14px; border-top: 1px solid var(--border);">
                     <?php csrf_field(); ?>
                     <div style="flex: 2 1 180px;">
-                        <label class="form-label" for="key-name">Name</label>
-                        <input type="text" id="key-name" name="name" class="form-input" maxlength="80" required placeholder="e.g. My reporting script">
+                        <label class="form-label" for="key-name"><?= te('Name') ?></label>
+                        <input type="text" id="key-name" name="name" class="form-input" maxlength="80" required placeholder="<?= te('e.g. My reporting script') ?>">
                     </div>
                     <div style="flex: 1 1 150px;">
-                        <label class="form-label" for="key-scope">It may</label>
+                        <label class="form-label" for="key-scope"><?= te('It may') ?></label>
                         <select id="key-scope" name="scope" class="form-input">
-                            <option value="read">Read my data</option>
-                            <option value="write">Read and change my data</option>
-                            <?php if (($user['role'] ?? '') === 'Admin'): ?><option value="admin">Manage everything (admin)</option><?php endif; ?>
+                            <option value="read"><?= te('Read my data') ?></option>
+                            <option value="write"><?= te('Read and change my data') ?></option>
+                            <?php if (($user['role'] ?? '') === 'Admin'): ?><option value="admin"><?= te('Manage everything (admin)') ?></option><?php endif; ?>
                         </select>
                     </div>
                     <div style="flex: 1 1 120px;">
-                        <label class="form-label" for="key-expires">Expires</label>
+                        <label class="form-label" for="key-expires"><?= te('Expires') ?></label>
                         <select id="key-expires" name="expires" class="form-input">
-                            <option value="90">In 90 days</option>
-                            <option value="30">In 30 days</option>
-                            <option value="365">In a year</option>
-                            <option value="never">Never</option>
+                            <option value="90"><?= te('In {n} days', ['n' => 90]) ?></option>
+                            <option value="30"><?= te('In {n} days', ['n' => 30]) ?></option>
+                            <option value="365"><?= te('In a year') ?></option>
+                            <option value="never"><?= te('Never') ?></option>
                         </select>
                     </div>
-                    <button type="submit" class="btn btn-primary" style="font-size: 13px;"><i class="fa-solid fa-plus" aria-hidden="true"></i> New key</button>
+                    <button type="submit" class="btn btn-primary" style="font-size: 13px;"><i class="fa-solid fa-plus" aria-hidden="true"></i> <?= te('New key') ?></button>
                 </form>
             </div>
         </div>
@@ -842,7 +852,7 @@
         <div class="settings-card" id="your-data" style="margin-top: 32px; position: relative; z-index: 1;">
             <div class="sc-header">
                 <div class="sc-icon"><i class="fa-solid fa-database"></i></div>
-                <h3 class="sc-title">Your data</h3>
+                <h3 class="sc-title"><?= te('Your data') ?></h3>
             </div>
             <div class="sc-body">
                 <?php $dm = $dataCard['message']; ?>
@@ -853,53 +863,49 @@
                     </div>
                 <?php endif; ?>
                 <p style="font-size: 13px; color: var(--text-2); margin: 0 0 14px;">
-                    Get a copy of everything this site keeps about you: your account, payments, orders, support
-                    tickets and more, in one JSON file.
+                    <?= te('Get a copy of everything this site keeps about you: your account, payments, orders, support tickets and more, in one JSON file.') ?>
                 </p>
                 <form method="POST" action="<?= url('user/data/download') ?>" style="margin: 0;">
                     <?php csrf_field(); ?>
-                    <button type="submit" class="btn btn-ghost" style="font-size: 13px; border: 1px solid var(--input-border);"><i class="fa-solid fa-download" aria-hidden="true"></i> Download your data</button>
+                    <button type="submit" class="btn btn-ghost" style="font-size: 13px; border: 1px solid var(--input-border);"><i class="fa-solid fa-download" aria-hidden="true"></i> <?= te('Download your data') ?></button>
                 </form>
 
                 <details style="margin-top: 20px; padding-top: 16px; border-top: 1px solid var(--border);"<?= $dm && $dm[0] === 'error' ? ' open' : '' ?>>
-                    <summary style="cursor: pointer; font-weight: 700; color: var(--error); min-height: 32px; display: list-item;">Delete your account</summary>
+                    <summary style="cursor: pointer; font-weight: 700; color: var(--error); min-height: 32px; display: list-item;"><?= te('Delete your account') ?></summary>
                     <?php if ($dataCard['viewingAs']): ?>
-                        <p style="font-size: 13px; color: var(--text-2); margin: 10px 0 0;">You're viewing the site as this member, so
-                            this isn't available here. Admins delete members from Admin › Users.</p>
+                        <p style="font-size: 13px; color: var(--text-2); margin: 10px 0 0;"><?= te('You\'re viewing the site as this member, so this isn\'t available here. Admins delete members from Admin › Users.') ?></p>
                     <?php elseif ($dataCard['onlyAdmin']): ?>
-                        <p style="font-size: 13px; color: var(--text-2); margin: 10px 0 0;">You're the only admin. Make someone else an
-                            admin first, so the site still has one.</p>
+                        <p style="font-size: 13px; color: var(--text-2); margin: 10px 0 0;"><?= te('You\'re the only admin. Make someone else an admin first, so the site still has one.') ?></p>
                     <?php else: ?>
                         <p style="font-size: 13px; color: var(--text-2); margin: 10px 0 14px;">
-                            This deletes your account, your profile, support tickets, connected sign-ins and API keys, and
-                            signs you out everywhere. It can't be undone.
+                            <?= te('This deletes your account, your profile, support tickets, connected sign-ins and API keys, and signs you out everywhere. It can\'t be undone.') ?>
                             <?php if (!empty($user['expires_at']) && strtotime($user['expires_at']) > time()): ?>
-                                Your plan ends with it, and its time left isn't refunded.
+                                <?= te('Your plan ends with it, and its time left isn\'t refunded.') ?>
                             <?php endif; ?>
-                            Store orders you paid for are kept, without your account, as the shop's records.
+                            <?= te('Store orders you paid for are kept, without your account, as the shop\'s records.') ?>
                         </p>
                         <form method="POST" action="<?= url('user/delete') ?>" style="display: grid; gap: 12px; max-width: 420px;"
-                            onsubmit="return confirm('Delete your account for good?');">
+                            onsubmit="return confirm(<?= js(t('Delete your account for good?')) ?>);">
                             <?php csrf_field(); ?>
                             <div>
-                                <label class="form-label" for="del-email">Type your email address to confirm</label>
+                                <label class="form-label" for="del-email"><?= te('Type your email address to confirm') ?></label>
                                 <div id="del-email-is" style="font-size: 13px; color: var(--text); margin: -2px 0 6px; overflow-wrap: anywhere;"><?= htmlspecialchars($user['email']) ?></div>
                                 <input type="email" id="del-email" aria-describedby="del-email-is" name="confirm_email" class="form-input" autocomplete="off" required>
                             </div>
                             <?php if ($hasPassword): ?>
                                 <div>
-                                    <label class="form-label" for="del-password">Your password</label>
+                                    <label class="form-label" for="del-password"><?= te('Your password') ?></label>
                                     <input type="password" id="del-password" name="password" class="form-input" autocomplete="current-password" required>
                                 </div>
                             <?php endif; ?>
                             <?php if (!empty($twofa['enabled'])): ?>
                                 <div>
-                                    <label class="form-label" for="del-code">Code from your app, or a recovery code</label>
+                                    <label class="form-label" for="del-code"><?= te('Code from your app, or a recovery code') ?></label>
                                     <input type="text" id="del-code" name="code" class="form-input" autocomplete="one-time-code" maxlength="20" required>
                                 </div>
                             <?php endif; ?>
                             <div>
-                                <button type="submit" class="btn btn-danger" style="font-size: 13px;"><i class="fa-solid fa-trash-can" aria-hidden="true"></i> Delete my account</button>
+                                <button type="submit" class="btn btn-danger" style="font-size: 13px;"><i class="fa-solid fa-trash-can" aria-hidden="true"></i> <?= te('Delete my account') ?></button>
                             </div>
                         </form>
                     <?php endif; ?>
