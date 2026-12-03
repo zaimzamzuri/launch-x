@@ -16,6 +16,8 @@ class SupportController
 
             if (empty($name) || empty($email) || empty($subject) || empty($message)) {
                 $error = t("All fields are required.");
+            } elseif ($user && !Limits::builtIn('support_tickets', $user)) {
+                limit_reached('support_tickets'); // Admin > Plans > Limits
             } else {
                 $stmt = db()->prepare("INSERT INTO support_tickets (user_id, name, email, subject, message, status) VALUES (?, ?, ?, ?, ?, ?)");
                 $stmt->execute([$user['id'] ?? null, $name, $email, $subject, $message, 'open']);

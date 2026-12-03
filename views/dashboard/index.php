@@ -7,7 +7,7 @@ $billing = setting('billing_enabled', '1') === '1';
 $payStatus = ['pending' => t('Pending'), 'failed' => t('Failed'), 'refunded' => t('Refunded'), 'disputed' => t('Disputed'), 'cancelled' => t('Cancelled'), 'expired' => t('Expired')];
 ?>
 <style>
-    .dash-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 16px; margin-top: 8px; }
+    .dash-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(185px, 1fr)); gap: 16px; margin-top: 8px; }
     .dash-tile { display: flex; flex-direction: column; gap: 6px; padding: 20px; background: var(--surface); border: 1px solid var(--border); border-radius: 14px; text-decoration: none; color: var(--text); transition: border-color .15s, transform .15s; }
     .dash-tile:hover { border-color: var(--accent-ink); transform: translateY(-1px); }
     .dash-tile .dt-icon { width: 36px; height: 36px; border-radius: 10px; display: inline-flex; align-items: center; justify-content: center; background: var(--accent-soft); color: var(--accent-ink); margin-bottom: 6px; }
@@ -57,6 +57,20 @@ $payStatus = ['pending' => t('Pending'), 'failed' => t('Failed'), 'refunded' => 
                     <span class="dt-go"><?= te('See plans') ?> &rarr;</span>
                 <?php endif; ?>
             </a>
+        <?php endif; ?>
+
+        <?php if (!empty($usageTop)): ?>
+        <a class="dash-tile" href="<?= url('usage') ?>">
+            <span class="dt-icon"><i class="fa-solid fa-gauge-high" aria-hidden="true"></i></span>
+            <span class="dt-label"><?= te('Usage') ?></span>
+            <?php if ($usageTop['percent'] !== null): ?>
+                <span class="dt-value"><?= te('{n}% used', ['n' => $usageTop['percent'] === 0 && $usageTop['used'] > 0 ? '<1' : (int) $usageTop['percent']]) ?></span>
+                <span class="dt-note"><?= te('{name}: {used} of {limit}', ['name' => $usageTop['name'], 'used' => number_format($usageTop['used']), 'limit' => number_format((int) $usageTop['limit'])]) ?></span>
+            <?php else: ?>
+                <span class="dt-value"><?= te('Within your plan') ?></span>
+            <?php endif; ?>
+            <span class="dt-go"><?= te('See your usage') ?> &rarr;</span>
+        </a>
         <?php endif; ?>
 
         <?php if ($inbox): ?>

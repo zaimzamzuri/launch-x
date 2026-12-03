@@ -1762,6 +1762,10 @@ class AdminController
             $planName = $stmt->fetchColumn();
             $stmt = db()->prepare("DELETE FROM subscription_plans WHERE id = ?");
             $stmt->execute([$id]);
+            try {
+                db()->prepare("DELETE FROM plan_limit_values WHERE tier = ?")->execute([Limits::planTier((int) $id)]);
+            } catch (Throwable $e) {
+            }
             if ($planName !== false) {
                 admin_log('plan.deleted', ['plan', $id, $planName]);
             }

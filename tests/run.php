@@ -13,7 +13,7 @@ if (PHP_SAPI !== 'cli') {
 }
 
 $APP = rtrim($argv[1] ?? 'http://127.0.0.1:8091', '/');
-$GROUPS = array_slice($argv, 2) ?: ['auth', 'sso', 'payments', 'mail', 'admin', 'api', 'billing', 'invoices', 'affiliates', 'teams', 'i18n'];
+$GROUPS = array_slice($argv, 2) ?: ['auth', 'sso', 'payments', 'mail', 'admin', 'api', 'billing', 'invoices', 'affiliates', 'teams', 'i18n', 'limits'];
 
 require __DIR__ . '/../config.php';
 require __DIR__ . '/../database.php';
@@ -3478,6 +3478,231 @@ if (in_array('i18n', $GROUPS, true)) {
             set_setting($k, $v);
         }
     }
+    fresh_limits();
+}
+
+if (in_array('limits', $GROUPS, true)) {
+    section('limits: the admin lists what each plan includes');
+    fresh_limits();
+    $limSettings = [
+        'billing_enabled' => '1', 'pricing_model' => 'fixed', 'api_enabled' => '1', 'api_rate_limit' => '1000',
+        'webhooks_enabled' => '1', 'webhook_url' => "$IDP/hooks", 'webhook_events' => 'usage.limit_reached', 'webhook_secret' => 'whsec_lxlim',
+    ];
+    $keepLim = [];
+    foreach (array_keys($limSettings) as $k) {
+        $keepLim[$k] = setting_fresh($k);
+    }
+    foreach ($limSettings as $k => $v) {
+        set_setting($k, $v);
+    }
+    hooks(['status' => 200]);
+    q("DELETE FROM users WHERE email LIKE '%@lxlim.test'");
+    q("DELETE FROM subscription_plans WHERE name LIKE 'LX Lim %'");
+    q("DELETE FROM plan_limits");
+    q("DELETE FROM usage_counters");
+    q("DELETE FROM webhook_deliveries WHERE event = 'usage.limit_reached'");
+    q("DELETE FROM email_logs WHERE recipient LIKE '%@lxlim.test'");
+    q("DELETE FROM support_tickets WHERE email LIKE '%@lxlim.test'");
+    q("INSERT INTO subscription_plans (name, amount, prices, duration_days, is_active, features, seats) VALUES ('LX Lim Basic', 10, ?, 30, 1, 'Email help', 1)", [json_encode(['USD' => '10'])]);
+    $basic = (int) db()->lastInsertId();
+    q("INSERT INTO subscription_plans (name, amount, prices, duration_days, is_active, features, seats) VALUES ('LX Lim Pro', 30, ?, 30, 1, 'Phone help', 3)", [json_encode(['USD' => '30'])]);
+    $pro = (int) db()->lastInsertId();
+    $aid = make_user('admin@lxlim.test', ['name' => 'Lim Admin', 'role' => 'Admin']);
+    $fid = make_user('free@lxlim.test', ['name' => 'Fay Free']);
+    $bid = make_user('basic@lxlim.test', ['name' => 'Bo Basic']);
+    $pid = make_user('pro@lxlim.test', ['name' => 'Pia Pro']);
+    $mid = make_user('mate@lxlim.test', ['name' => 'Max Mate']);
+    q("UPDATE users SET plan_id = ?, expires_at = DATE_ADD(NOW(), INTERVAL 30 DAY) WHERE id = ?", [$basic, $bid]);
+    q("UPDATE users SET plan_id = ?, expires_at = DATE_ADD(NOW(), INTERVAL 30 DAY) WHERE id = ?", [$pro, $pid]);
+    $used = fn($uid, $key) => (int) (row("SELECT SUM(used) s FROM usage_counters WHERE user_id = ? AND limit_key = ?", [$uid, $key])['s'] ?? 0);
+    $waitFor = function (callable $ok) {
+        for ($i = 0; $i < 30 && !$ok(); $i++) {
+            usleep(200000);
+        }
+        return $ok();
+    };
+
+    $ab = new Browser();
+    login($ab, 'admin@lxlim.test', 'correct horse battery');
+    $page = $ab->get("$APP/admin/limits");
+    check('Admin > Plan limits opens, in the admin menu, ready for a first limit', $page['status'] === 200 && body_has($page, '/admin/limits"') && body_has($page, 'Add your first limit'));
+    $add = function (array $f) use ($ab, $APP) {
+        $page = $ab->get("$APP/admin/limits");
+        return $ab->post("$APP/admin/limits/new", ['_csrf' => Browser::csrf($page['body'])] + $f);
+    };
+    $r = $add(['label' => 'Exports', 'kind' => 'monthly', 'on_cards' => '1']);
+    $ex = row("SELECT * FROM plan_limits WHERE `key` = 'exports'");
+    check('a limit gets its key from its name', $ex && $ex['kind'] === 'monthly' && body_has($r, 'Added Exports'));
+    $r = $add(['label' => 'Exports again', 'key' => 'exports', 'kind' => 'monthly']);
+    check('a key already in use is refused', body_has($r, "There's already a limit with the key exports"));
+    $r = $add(['label' => 'Lives', 'key' => '9lives', 'kind' => 'total']);
+    check("a key code can't use is refused", body_has($r, 'The key is the name your code uses') && !row("SELECT id FROM plan_limits WHERE `key` = '9lives'"));
+    $add(['label' => 'Projects', 'key' => 'projects', 'kind' => 'total', 'on_cards' => '1']);
+    $add(['label' => 'Custom domain', 'kind' => 'switch', 'on_cards' => '1']);
+    $page = $ab->get("$APP/admin/limits");
+    check('it offers the counts LaunchX keeps on its own', body_has($page, 'Counted by LaunchX on its own') && body_has($page, 'api_requests') && body_has($page, 'support_tickets'));
+    $add(['label' => 'API requests', 'key' => 'api_requests', 'kind' => 'monthly', 'on_cards' => '1']);
+    $add(['label' => 'Support tickets', 'key' => 'support_tickets', 'kind' => 'monthly', 'on_cards' => '1']);
+    $ids = [];
+    foreach (q("SELECT id, `key` FROM plan_limits")->fetchAll(PDO::FETCH_ASSOC) as $l) {
+        $ids[$l['key']] = (int) $l['id'];
+    }
+    check('five limits are listed', count($ids) === 5 && isset($ids['custom_domain']) && row("SELECT kind FROM plan_limits WHERE `key` = 'custom_domain'")['kind'] === 'switch');
+
+    $tb = 'p' . $basic;
+    $tp = 'p' . $pro;
+    $grid = [
+        'exports' => ['free' => '2', $tb => '5', $tp => '', 'paid' => ''],
+        'projects' => ['free' => '1', $tb => '3', $tp => '10', 'paid' => ''],
+        'custom_domain' => ['free' => '0', $tb => '0', $tp => '1', 'paid' => '1'],
+        'api_requests' => ['free' => '3', $tb => '', $tp => '', 'paid' => ''],
+        'support_tickets' => ['free' => '0', $tb => '1', $tp => '', 'paid' => ''],
+    ];
+    $v = [];
+    foreach ($grid as $k => $cols) {
+        $v[$ids[$k]] = $cols;
+    }
+    $page = $ab->get("$APP/admin/limits");
+    $r = $ab->post("$APP/admin/limits", ['_csrf' => Browser::csrf($page['body']), 'v' => $v, 'on_cards' => [$ids['support_tickets'] => '0']]);
+    $val = fn($k, $tier) => ($x = row("SELECT value FROM plan_limit_values WHERE limit_id = ? AND tier = ?", [$ids[$k], $tier])) ? (string) $x['value'] : 'none';
+    check('saving the grid keeps a number per plan, and an empty box as no limit', body_has($r, 'Saved the plan limits') && $val('exports', 'free') === '2' && $val('exports', $tb) === '5' && $val('exports', $tp) === 'none');
+    check("a feature that's off is kept as 0, on as no limit", $val('custom_domain', $tb) === '0' && $val('custom_domain', $tp) === 'none');
+    check('the change is in the activity log, old and new', (bool) row("SELECT id FROM admin_log WHERE action = 'limits.updated' AND detail LIKE '%Exports%'"));
+    $page = $ab->get("$APP/admin/limits");
+    $r = $ab->post("$APP/admin/limits", ['_csrf' => Browser::csrf($page['body']), 'v' => [$ids['projects'] => ['free' => '-4']]]);
+    check('a number below 0 is refused and the old one kept', body_has($r, "weren't a whole number") && $val('projects', 'free') === '1');
+
+    section('limits: what members see');
+    $fb = new Browser();
+    login($fb, 'free@lxlim.test', 'correct horse battery');
+    $sp = $fb->get("$APP/subscription");
+    check('plan cards list what each plan includes', body_has($sp, 'Exports: 5 a month') && body_has($sp, 'Projects: 3') && body_has($sp, 'Exports: unlimited') && body_has($sp, 'Projects: 10') && body_has($sp, 'Custom domain'));
+    check('a limit kept off the cards is not listed there', !body_has($sp, 'Support tickets'));
+    $up = $fb->get("$APP/usage");
+    check('members get a Usage page in their menu', $up['status'] === 200 && body_has($up, '/usage"') && body_has($up, 'Your limits'));
+    check('...with each limit: how much of it is used, or whether the plan has it', body_has($up, '0 of 2 used this month') && body_has($up, '0 of 1 used') && body_has($up, 'Not in your plan') && body_has($up, 'Free'));
+    $bb = new Browser();
+    login($bb, 'basic@lxlim.test', 'correct horse battery');
+    $up = $bb->get("$APP/usage");
+    check("a member on a plan sees that plan's limits", body_has($up, 'LX Lim Basic') && body_has($up, '0 of 5 used this month') && body_has($up, 'No limit'));
+
+    section('limits: counting');
+    $akey = make_key($ab, $aid, 'admin', 'Limits');
+    $count = fn($uid, array $b) => api('POST', "admin/users/$uid/usage", $akey, $b);
+    $mails = fn() => (int) row("SELECT COUNT(*) c FROM email_logs WHERE recipient = 'free@lxlim.test' AND template_slug = 'usage_limit_reached'")['c'];
+    $hooksSent = fn() => (int) row("SELECT COUNT(*) c FROM webhook_deliveries WHERE event = 'usage.limit_reached'")['c'];
+    $r1 = $count($fid, ['key' => 'exports']);
+    $r2 = $count($fid, ['key' => 'exports']);
+    $r3 = $count($fid, ['key' => 'exports']);
+    check('try counts while it fits', $r1['status'] === 200 && ($r1['json']['data']['used'] ?? null) === 1 && ($r2['json']['data']['left'] ?? null) === 0);
+    check('...and past the limit answers 402 limit_reached, counting nothing', $r3['status'] === 402 && ($r3['json']['error']['code'] ?? '') === 'limit_reached'
+        && ($r3['json']['error']['usage']['used'] ?? null) === 2 && $used($fid, 'exports') === 2);
+    $waitFor(fn() => $mails() >= 1 && $hooksSent() >= 1);
+    check('reaching it sends the member one email, and one webhook', $mails() === 1 && $hooksSent() === 1);
+    $hook = row("SELECT payload FROM webhook_deliveries WHERE event = 'usage.limit_reached' ORDER BY id DESC LIMIT 1");
+    $hp = json_decode((string) ($hook['payload'] ?? ''), true);
+    check('...the webhook says who, which limit and when it starts again', ($hp['data']['limit']['key'] ?? '') === 'exports' && ($hp['data']['user']['email'] ?? '') === 'free@lxlim.test' && !empty($hp['data']['resets_at']));
+    $count($fid, ['key' => 'exports', 'mode' => 'add', 'amount' => -1]);
+    $r = $count($fid, ['key' => 'exports']);
+    $waitFor(fn() => $mails() >= 2);
+    check('giving some back lets them use it, and tells them again when they reach it', $r['status'] === 200 && $mails() === 2);
+    $r = $count($fid, ['key' => 'projects', 'mode' => 'set', 'amount' => 1]);
+    $r2 = $count($fid, ['key' => 'projects']);
+    check("set says what a count is now; a limit in all doesn't start again each month", $r['status'] === 200 && ($r['json']['data']['used'] ?? null) === 1 && $r2['status'] === 402
+        && (row("SELECT period FROM usage_counters WHERE user_id = ? AND limit_key = 'projects'", [$fid])['period'] ?? '') === 'all');
+    $r = $count($pid, ['key' => 'exports', 'amount' => 5000]);
+    check('with no limit, everything fits', $r['status'] === 200 && array_key_exists('limit', $r['json']['data'] ?? []) && $r['json']['data']['limit'] === null && ($r['json']['data']['used'] ?? null) === 5000);
+    $r = $count($fid, ['key' => 'custom_domain']);
+    check("a feature that's on or off has nothing to count", $r['status'] === 422 && isset($r['json']['error']['fields']['key']));
+    $r = $count($fid, ['key' => 'exports', 'amount' => -2]);
+    check('try with a negative amount is refused', $r['status'] === 422 && isset($r['json']['error']['fields']['amount']));
+    $r = $count($fid, ['key' => 'beta_widgets', 'amount' => 4]);
+    $page = $ab->get("$APP/admin/limits");
+    check("a key nobody listed has no limit, but it's counted and shown to the admin", $r['status'] === 200 && ($r['json']['data']['used'] ?? null) === 4
+        && body_has($page, 'Counted by your code, not listed here') && body_has($page, 'beta_widgets'));
+    $r = api('GET', "admin/users/$fid/usage", $akey);
+    $byKey = array_column($r['json']['data'] ?? [], null, 'key');
+    check("the admin API shows a member's usage", $r['status'] === 200 && ($byKey['exports']['used'] ?? null) === 2 && ($byKey['custom_domain']['included'] ?? null) === false);
+    $r = api('GET', 'plans');
+    $proPlan = array_values(array_filter($r['json']['data'] ?? [], fn($p) => $p['name'] === 'LX Lim Pro'))[0] ?? [];
+    $proLimits = array_column($proPlan['limits'] ?? [], null, 'key');
+    check('the plans in the API list what each includes', ($proLimits['projects']['limit'] ?? null) === 10 && ($proLimits['custom_domain']['included'] ?? null) === true
+        && array_key_exists('limit', $proLimits['exports'] ?? []) && $proLimits['exports']['limit'] === null);
+
+    q("INSERT INTO teams (owner_id, name) VALUES (?, 'Pia Studio')", [$pid]);
+    $teamId = (int) db()->lastInsertId();
+    q("INSERT INTO team_members (team_id, user_id, email, invited_at, joined_at) VALUES (?, ?, 'mate@lxlim.test', NOW(), NOW())", [$teamId, $mid]);
+    $mb = new Browser();
+    login($mb, 'mate@lxlim.test', 'correct horse battery');
+    $up = $mb->get("$APP/usage");
+    check("someone on a team gets the team plan's limits, with a count of their own", body_has($up, 'LX Lim Pro, shared by Pia Studio') && body_has($up, '0 of 10 used') && !body_has($up, 'Not in your plan'));
+
+    $fkey = make_key($fb, $fid, 'read', 'Mine');
+    $u1 = api('GET', 'me/usage', $fkey);
+    api('GET', 'me', $fkey);
+    $u3 = api('GET', 'me', $fkey);
+    $u4 = api('GET', 'me', $fkey);
+    check('members see their own usage in the API', $u1['status'] === 200 && in_array('exports', array_column($u1['json']['data'] ?? [], 'key'), true));
+    check("a member's own API calls count toward API requests, refused past the limit", $u3['status'] === 200 && $u4['status'] === 402 && ($u4['json']['error']['code'] ?? '') === 'limit_reached'
+        && $used($fid, 'api_requests') === 3);
+    check("an admin key's calls don't count", $used($aid, 'api_requests') === 0);
+
+    section("limits: LaunchX's own counts, and the limit page");
+    $form = $fb->get("$APP/support/create");
+    $r = $fb->post("$APP/support/create", ['_csrf' => Browser::csrf($form['body']), 'name' => 'Fay', 'email' => 'free@lxlim.test', 'subject' => 'Help', 'message' => 'Hello']);
+    check("a feature the plan doesn't include stops at the limit page, with the plans", $r['status'] === 402 && body_has($r, "Support tickets isn't included in your plan.") && body_has($r, 'See plans')
+        && !row("SELECT id FROM support_tickets WHERE email = 'free@lxlim.test'"));
+    $form = $bb->get("$APP/support/create");
+    $bb->post("$APP/support/create", ['_csrf' => Browser::csrf($form['body']), 'name' => 'Bo', 'email' => 'basic@lxlim.test', 'subject' => 'One', 'message' => 'First']);
+    $form = $bb->get("$APP/support/create");
+    $r = $bb->post("$APP/support/create", ['_csrf' => Browser::csrf($form['body']), 'name' => 'Bo', 'email' => 'basic@lxlim.test', 'subject' => 'Two', 'message' => 'Second']);
+    check('one ticket a month on Basic: the second stops at the limit page', $r['status'] === 402 && body_has($r, "You've used all of Support tickets on your plan.") && body_has($r, '1 of 1 used.')
+        && (int) row("SELECT COUNT(*) c FROM support_tickets WHERE email = 'basic@lxlim.test'")['c'] === 1);
+    $r = $bb->request('POST', "$APP/support/create", ['_csrf' => Browser::csrf($form['body']), 'name' => 'Bo', 'email' => 'basic@lxlim.test', 'subject' => 'Three', 'message' => 'Third'], ['Accept: application/json']);
+    $j = json_decode($r['body'], true);
+    check('a script asking for JSON gets it', $r['status'] === 402 && ($j['error'] ?? '') === 'limit_reached' && ($j['limit']['key'] ?? '') === 'support_tickets');
+    $d = $fb->get("$APP/dashboard");
+    check('the dashboard shows the limit closest to full', body_has($d, '100% used') && body_has($d, 'Exports: 2 of 2'));
+
+    $ep = $ab->get("$APP/admin/users/edit/$fid");
+    check("Admin > Users shows a member's usage", body_has($ep, 'id="usage"') && body_has($ep, '2 of 2 used this month'));
+    $r = $ab->post("$APP/admin/users/$fid/usage/reset", ['_csrf' => Browser::csrf($ep['body']), 'key' => 'exports']);
+    check('...and an admin can start a count again from 0', body_has($r, 'starts again from 0') && $used($fid, 'exports') === 0 && (bool) row("SELECT id FROM admin_log WHERE action = 'usage.reset'"));
+    $pp = $fb->get("$APP/user/" . hash_id($fid));
+    $r = $fb->request('POST', "$APP/user/data/download", ['_csrf' => Browser::csrf($pp['body'])]);
+    $data = json_decode($r['body'], true);
+    check('"Your data" includes usage', in_array('projects', array_column($data['usage'] ?? [], 'limit'), true));
+
+    $pl = $ab->get("$APP/admin/plans");
+    check('the plans page leads to the limits', body_has($pl, '/admin/limits"'));
+    $ab->post("$APP/admin/plans/delete/$basic", ['_csrf' => Browser::csrf($pl['body'])]);
+    check("a deleted plan's limits go with it", !row("SELECT 1 FROM plan_limit_values WHERE tier = ?", [$tb]));
+    $page = $ab->get("$APP/admin/limits");
+    $r = $ab->post("$APP/admin/limits/" . $ids['projects'] . '/delete', ['_csrf' => Browser::csrf($page['body'])]);
+    check('removing a limit keeps what was counted, listed for the admin', body_has($r, 'Removed Projects') && !row("SELECT id FROM plan_limits WHERE `key` = 'projects'")
+        && $used($fid, 'projects') === 1 && body_has($r, 'Counted by your code, not listed here'));
+    set_setting('billing_enabled', '0');
+    $page = $ab->get("$APP/admin/limits");
+    $r = api('GET', "admin/users/$fid/usage", $akey);
+    $byKey = array_column($r['json']['data'] ?? [], null, 'key');
+    check('with billing off, one column for everyone', body_has($page, 'Everyone') && !body_has($page, 'LX Lim Pro') && array_key_exists('exports', $byKey) && $byKey['exports']['limit'] === null);
+    set_setting('billing_enabled', '1');
+
+    q("DELETE FROM users WHERE email LIKE '%@lxlim.test'");
+    q("DELETE FROM subscription_plans WHERE name LIKE 'LX Lim %'");
+    q("DELETE FROM plan_limits");
+    q("DELETE FROM usage_counters");
+    q("DELETE FROM webhook_deliveries WHERE event = 'usage.limit_reached'");
+    q("DELETE FROM email_logs WHERE recipient LIKE '%@lxlim.test'");
+    q("DELETE FROM support_tickets WHERE email LIKE '%@lxlim.test'");
+    foreach ($keepLim as $k => $v) {
+        if ($v === null) {
+            q("DELETE FROM settings WHERE `key` = ?", [$k]);
+        } else {
+            set_setting($k, $v);
+        }
+    }
+    hooks(['status' => 200]);
     fresh_limits();
 }
 

@@ -175,6 +175,7 @@
             <div class="card-body">
                 <div class="form-group">
                     <label for="f_features" class="form-label" style="font-weight: 700;">Features (one per line)</label>
+                    <div style="font-size: 12.5px; color: var(--text-2); margin: -2px 0 8px;">Numbers your code checks, like API calls a month or projects, go under <a href="<?= url('admin/limits') ?>" style="color: var(--accent-ink); font-weight: 600;">Plan limits</a>: the plan cards list them above these lines.</div>
                     <textarea id="f_features" name="features" class="form-input" style="min-height: 160px; font-family: inherit; line-height: 1.6;" placeholder="Access to all premium modules&#10;Priority 24/7 technical support&#10;Ad-free viewing experience" required><?= htmlspecialchars($plan['features']) ?></textarea>
                     <div style="font-size: 11px; color: var(--text-3); margin-top: 10px;">
                         <i class="fas fa-info-circle" style="margin-right: 4px;"></i> 

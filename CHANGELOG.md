@@ -2,6 +2,28 @@
 
 Every release of LaunchX, newest first. After updating, always run `php migrate.php`.
 
+## 1.6.0 (2026-12-03)
+
+Run `php migrate.php` after updating: it adds plan limits, usage counts and the "Usage limit reached" email (with a Malay copy).
+
+### New
+
+- **Limits per plan, and a usage page for members.**
+  - Say what each plan includes under Admin › Plans › **Limits**: a number each month (starts again on the 1st), a number in all (never starts again), or a feature that's on or off. One grid, a column for Free and for each plan. An empty box is no limit, 0 is not included.
+  - Plan cards on the plan page and the home page list them ("Exports: 300 a month", "Projects: unlimited"), before your own lines. Untick **On cards** to keep one off.
+  - Members get a **Usage** page in the menu, with a meter for each limit and the date monthly counts start again. The dashboard shows the one closest to full.
+  - At the limit, the member sees a page that says so and offers the plans (status 402). Reaching it sends the "Usage limit reached" email, in the member's language, and the `usage.limit_reached` webhook, once per period.
+  - Someone on a team gets the owner's plan, with a count of their own. Admins have no limits.
+  - Admin › Users shows each member's usage, with **Reset to 0**. "Your data" includes it.
+- **Count anything in one line.** `if (!usage_try('exports')) { limit_reached('exports'); }` before the work; `plan_allows('custom_domain')` for a feature; `usage_left()`, `usage_add()` and `usage_set()` for the rest. Counting is atomic, so two requests can't both take the last one. A key you count before listing it shows up on the Limits page, ready to get a limit.
+- **Two counted for you.** List **API requests** and every call with a member's key counts (admin keys don't). List **Support tickets** and new tickets count.
+- In the API: `GET /me/usage`, `GET` and `POST /admin/users/{id}/usage` to read and count a member's use from your own server (`try`, `add`, `set`), `limits` on each plan, and the `402 limit_reached` error.
+
+### Changed
+
+- Five dashboard tiles fit on one row on a laptop.
+- 718 end-to-end tests, with a new `limits` group (42).
+
 ## 1.5.1 (2026-12-03)
 
 ### Fixed

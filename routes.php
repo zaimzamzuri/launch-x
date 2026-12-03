@@ -833,6 +833,14 @@ get('admin/coupons/{id}', [CouponController::class, 'edit'], ['authMiddleware', 
 post('admin/coupons/{id}', [CouponController::class, 'edit'], ['authMiddleware', function() { roleMiddleware('Admin'); }]);
 post('admin/coupons/{id}/delete', [CouponController::class, 'delete'], ['authMiddleware', function() { roleMiddleware('Admin'); }]);
 
+// Plan limits (Admin > Plans > Limits), each member's Usage page, and an admin's reset of a count
+get('admin/limits', [LimitController::class, 'index'], ['authMiddleware', function() { roleMiddleware('Admin'); }]);
+post('admin/limits', [LimitController::class, 'save'], ['authMiddleware', function() { roleMiddleware('Admin'); }]);
+post('admin/limits/new', [LimitController::class, 'create'], ['authMiddleware', function() { roleMiddleware('Admin'); }]);
+post('admin/limits/{id}/delete', [LimitController::class, 'delete'], ['authMiddleware', function() { roleMiddleware('Admin'); }]);
+post('admin/users/{id}/usage/reset', [LimitController::class, 'resetUsage'], ['authMiddleware', function() { roleMiddleware('Admin'); }]);
+get('usage', [LimitController::class, 'usage'], ['authMiddleware']);
+
 // Invoices (Admin > Invoices), each invoice's own page and PDF, and members' billing details
 get('admin/invoices', [InvoiceController::class, 'index'], ['authMiddleware', function() { roleMiddleware('Admin'); }]);
 get('admin/invoices/export', [InvoiceController::class, 'export'], ['authMiddleware', function() { roleMiddleware('Admin'); }]);

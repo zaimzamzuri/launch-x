@@ -30,6 +30,7 @@ final class ApiController
             ['GET', 'me', 'read', 'me'],
             ['PATCH', 'me', 'write', 'updateMe'],
             ['GET', 'me/subscription', 'read', 'mySubscription'],
+            ['GET', 'me/usage', 'read', 'myUsage'],
             ['GET', 'me/payments', 'read', 'myPayments'],
             ['GET', 'me/orders', 'read', 'myOrders'],
             ['GET', 'me/invoices', 'read', 'myInvoices'],
@@ -46,6 +47,8 @@ final class ApiController
             ['GET', 'admin/users/{id}', 'admin', 'user'],
             ['PATCH', 'admin/users/{id}', 'admin', 'updateUser'],
             ['DELETE', 'admin/users/{id}', 'admin', 'deleteUser'],
+            ['GET', 'admin/users/{id}/usage', 'admin', 'userUsage'],
+            ['POST', 'admin/users/{id}/usage', 'admin', 'countUsage'],
             ['GET', 'admin/payments', 'admin', 'payments'],
             ['GET', 'admin/orders', 'admin', 'orders'],
             ['GET', 'admin/orders/{number}', 'admin', 'order'],
@@ -93,6 +96,10 @@ final class ApiController
                 if (setting('maintenance_enabled', '0') === '1' && ($this->user['role'] ?? '') !== 'Admin') {
                     header('Retry-After: 600');
                     $this->fail(503, 'maintenance', 'The site is down for maintenance. Please try again later.');
+                }
+                // A member's key counts toward their plan's API requests, when the admin limits them
+                if ($this->key !== null && $this->key['scope'] !== 'admin' && !Limits::builtIn('api_requests', $this->user)) {
+                    $this->fail(402, 'limit_reached', "This account has used all the API requests its plan includes for now.", ['usage' => self::usageData(Limits::item('api_requests', $this->user))]);
                 }
                 $this->body = in_array($method, ['POST', 'PATCH', 'DELETE'], true) ? $this->readBody() : [];
                 $this->$handler(...array_map('urldecode', $args));
@@ -334,6 +341,7 @@ final class ApiController
                 'sale' => $offer['sale'],
                 'days' => (int) $p['duration_days'],
                 'seats' => max(1, (int) ($p['seats'] ?? 1)),
+                'limits' => Limits::forTier(Limits::planTier((int) $p['id'])),
                 'features' => $features,
             ];
         }
@@ -601,6 +609,9 @@ final class ApiController
         if ($errors) {
             $this->invalid($errors);
         }
+        if (!Limits::builtIn('support_tickets', $this->user)) {
+            $this->fail(402, 'limit_reached', 'This account has opened all the support tickets its plan includes for now.', ['usage' => self::usageData(Limits::item('support_tickets', $this->user))]);
+        }
         db()->prepare("INSERT INTO support_tickets (user_id, name, email, subject, message, status) VALUES (?, ?, ?, ?, ?, 'open')")
             ->execute([$this->user['id'], $this->user['name'], $this->user['email'], $subject, $message]);
         $id = (int) db()->lastInsertId();
@@ -681,6 +692,71 @@ final class ApiController
             $this->fail(404, 'not_found', 'There is no user with that id.');
         }
         return $u;
+    }
+
+    // ---- Plan limits and usage (services/Limits.php) ------------------------------------------
+
+    public static function usageData(array $it): array
+    {
+        $switch = $it['kind'] === 'switch';
+        return [
+            'key' => $it['key'],
+            'name' => $it['name'],
+            'kind' => $it['kind'],
+            'included' => $it['on'],
+            'limit' => $switch ? null : $it['limit'],
+            'used' => $switch ? null : $it['used'],
+            'left' => $it['left'],
+            'resets_at' => self::time($it['resets_at']),
+        ];
+    }
+
+    private function myUsage(): void
+    {
+        $this->ok(array_map([self::class, 'usageData'], Limits::overview($this->user)));
+    }
+
+    private function userUsage($id): void
+    {
+        $this->ok(array_map([self::class, 'usageData'], Limits::overview($this->findUser($id))));
+    }
+
+    // Count a member's use from your own server: {"key": "api_calls", "amount": 1, "mode": "try"}.
+    // try (the default) counts only within the limit, and answers 402 limit_reached when it won't
+    // fit; add counts whatever the limit (a negative amount gives some back); set says what it is now.
+    private function countUsage($id): void
+    {
+        $u = $this->findUser($id);
+        $key = is_string($this->body['key'] ?? null) ? strtolower(trim($this->body['key'])) : '';
+        $mode = is_string($this->body['mode'] ?? null) ? $this->body['mode'] : 'try';
+        $amount = $this->body['amount'] ?? 1;
+        $errors = [];
+        if (!preg_match(Limits::KEY_PATTERN, $key)) {
+            $errors['key'] = 'A limit key: lowercase letters, digits and _, starting with a letter.';
+        } elseif ((Limits::find($key)['kind'] ?? '') === 'switch') {
+            $errors['key'] = 'This limit is on or off: there is nothing to count.';
+        }
+        if (!in_array($mode, ['try', 'add', 'set'], true)) {
+            $errors['mode'] = 'One of: try, add, set.';
+        }
+        if (!is_int($amount) && !(is_string($amount) && preg_match('/^-?\d{1,13}$/', $amount))) {
+            $errors['amount'] = 'A whole number.';
+        } elseif (($mode === 'try' || $mode === 'set') && (int) $amount < 0) {
+            $errors['amount'] = 'At least 0 here; use "add" with a negative amount to give some back.';
+        }
+        if ($errors) {
+            $this->invalid($errors);
+        }
+        $amount = (int) $amount;
+        if ($mode === 'try' && !Limits::tryUse($key, $amount, $u)) {
+            $this->fail(402, 'limit_reached', 'This would go over their limit, so nothing was counted.', ['usage' => self::usageData(Limits::item($key, $u))]);
+        }
+        if ($mode === 'add') {
+            Limits::add($key, $amount, $u);
+        } elseif ($mode === 'set') {
+            Limits::set($key, $amount, $u);
+        }
+        $this->ok(self::usageData(Limits::item($key, $u)));
     }
 
     private function user($id): void

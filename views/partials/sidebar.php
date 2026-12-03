@@ -40,6 +40,12 @@ $isActive = function($path) use ($relativePath) {
 </a>
 <?php endif; ?>
 
+<?php if (class_exists('Limits', false) && Limits::any()): ?>
+<a href="<?= url('usage') ?>" class="sidebar-link <?= $isActive('usage') ? 'active' : '' ?>">
+    <i class="fas fa-gauge-high"></i> <span><?= te('Usage') ?></span>
+</a>
+<?php endif; ?>
+
 <?php if (setting('billing_enabled', '1') === '1' && setting('affiliate_enabled', '1') === '1'): ?>
 <a href="<?= url('affiliate') ?>" class="sidebar-link <?= $isActive('affiliate') ? 'active' : '' ?>">
     <i class="fas fa-users"></i> <span><?= te('Affiliate') ?></span>
@@ -64,7 +70,7 @@ $isActive = function($path) use ($relativePath) {
     <div class="sidebar-section" style="margin-top: 20px; color: var(--accent-ink); font-weight: 800;">ADMIN</div>
 
     <!-- Insights & Analytics -->
-    <?php $groupActive = ($isActive('admin/statistics') || $isActive('admin/traffic') || $isActive('admin/transactions') || $isActive('admin/plans') || $isActive('admin/coupons') || $isActive('admin/invoices')); ?>
+    <?php $groupActive = ($isActive('admin/statistics') || $isActive('admin/traffic') || $isActive('admin/transactions') || $isActive('admin/plans') || $isActive('admin/limits') || $isActive('admin/coupons') || $isActive('admin/invoices')); ?>
     <div class="sidebar-group <?= $groupActive ? 'expanded' : '' ?>" id="group-insights">
         <button type="button" class="sidebar-section collapsible" onclick="toggleSidebarGroup('insights')" aria-controls="links-insights" aria-expanded="<?= $groupActive ? 'true' : 'false' ?>">
             <span><i class="fas fa-chart-pie" style="margin-right: 4px; width: 16px;" aria-hidden="true"></i> Insights</span>
@@ -85,6 +91,9 @@ $isActive = function($path) use ($relativePath) {
                 <i class="fas fa-tags"></i> <span>Plans</span>
             </a>
             <?php endif; ?>
+            <a href="<?= url('admin/limits') ?>" class="sidebar-link <?= $isActive('admin/limits') ? 'active' : '' ?>">
+                <i class="fas fa-gauge-high"></i> <span>Plan limits</span>
+            </a>
             <?php if (setting('billing_enabled', '1') === '1' || setting('store_enabled', '1') === '1'): ?>
             <a href="<?= url('admin/coupons') ?>" class="sidebar-link <?= $isActive('admin/coupons') ? 'active' : '' ?>">
                 <i class="fas fa-ticket"></i> <span>Discount codes</span>

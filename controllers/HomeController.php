@@ -101,6 +101,8 @@ class HomeController
             Webhooks::retryDue();
             // 5. Forget activity log entries older than the admin chose to keep
             admin_log_prune();
+            // 6. Forget monthly usage counts older than 13 months
+            Limits::prune();
             
             $status = 'success';
             $message = 'Cron tasks triggered successfully';

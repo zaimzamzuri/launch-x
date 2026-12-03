@@ -333,6 +333,39 @@
             <?php endif; ?>
         </div>
     </div>
+
+    <?php if (class_exists('Limits', false) && Limits::any()): $uItems = Limits::overview($user); ?>
+    <div class="card" id="usage" style="margin-bottom: 40px;">
+        <div class="card-header" style="display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap;">
+            <h3 class="card-title">Usage</h3>
+            <span style="font-size: 12.5px; color: var(--text-2);">Limits from: <?= htmlspecialchars(LimitController::planLabel($user) ?: 'Everyone (billing is off)') ?></span>
+        </div>
+        <div class="card-body" style="padding: 0;">
+            <?php foreach ($uItems as $it): ?>
+                <div style="display: flex; align-items: center; gap: 14px; flex-wrap: wrap; padding: 14px 20px; border-top: 1px solid var(--border);">
+                    <div style="flex: 1 1 200px; min-width: 0;">
+                        <div style="font-weight: 700; color: var(--text); overflow-wrap: anywhere;"><?= htmlspecialchars($it['name']) ?> <code style="font-size: 11.5px; color: var(--text-2); font-weight: 500;"><?= htmlspecialchars($it['key']) ?></code></div>
+                        <div style="font-size: 13px; color: var(--text-2); font-variant-numeric: tabular-nums;">
+                            <?php if ($it['kind'] === 'switch' || !$it['on']): ?>
+                                <?= $it['on'] ? 'Included' : 'Not included' ?><?= $it['kind'] !== 'switch' && $it['used'] > 0 ? ' (' . number_format($it['used']) . ' counted)' : '' ?>
+                            <?php else: ?>
+                                <?= number_format($it['used']) ?><?= $it['limit'] === null ? ' used, no limit' : ' of ' . number_format($it['limit']) . ' used' ?><?= $it['kind'] === 'monthly' ? ' this month' : '' ?>
+                            <?php endif; ?>
+                        </div>
+                    </div>
+                    <?php if ($it['kind'] !== 'switch' && $it['used'] > 0): ?>
+                        <form method="POST" action="<?= url('admin/users/' . (int) $user['id'] . '/usage/reset') ?>" style="margin: 0;"
+                            onsubmit="return confirm(<?= htmlspecialchars(json_encode('Start their count of ' . $it['name'] . ' again from 0?', JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT), ENT_QUOTES) ?>);">
+                            <?php csrf_field(); ?>
+                            <input type="hidden" name="key" value="<?= htmlspecialchars($it['key']) ?>">
+                            <button type="submit" class="btn btn-ghost" style="border: 1px solid var(--input-border); padding: 6px 12px; font-size: 12.5px;">Reset to 0</button>
+                        </form>
+                    <?php endif; ?>
+                </div>
+            <?php endforeach; ?>
+        </div>
+    </div>
+    <?php endif; ?>
 </div>
 
 <?php $content = ob_get_clean(); ?>

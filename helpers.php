@@ -2,7 +2,7 @@
 
 // The LaunchX release this copy is: raise it with each release (CHANGELOG.md)
 if (!defined('LAUNCHX_VERSION')) {
-    define('LAUNCHX_VERSION', '1.5.1');
+    define('LAUNCHX_VERSION', '1.6.0');
 }
 
 function logSystemError($level, $message, $file = null, $line = null, $trace = null)
@@ -654,6 +654,96 @@ function access_until($user): ?string {
     return $own;
 }
 
+// ---- Plan limits and usage (services/Limits.php) -----------------------------------------------
+// The keys are the ones listed under Admin > Plans > Limits. $user is a user row; left out, the
+// signed-in member (a guest gets the Free column and counts nothing).
+
+// The user's limit for a key: a number, or null for no limit. For an on/off feature use plan_allows().
+function plan_limit(string $key, ?array $user = null): ?int
+{
+    return Limits::limitFor($key, $user ?? auth() ?? ['id' => 0]);
+}
+
+// Whether the user's plan includes a feature: a switch that's on, or a limit above 0.
+function plan_allows(string $key, ?array $user = null): bool
+{
+    return Limits::allows($key, $user ?? auth() ?? ['id' => 0]);
+}
+
+// How much of a key the user has used: this month for a monthly limit, in all for the rest.
+function usage(string $key, ?array $user = null): int
+{
+    $user ??= auth();
+    return !empty($user['id']) ? Limits::used($key, (int) $user['id']) : 0;
+}
+
+// How much is left, or null for no limit.
+function usage_left(string $key, ?array $user = null): ?int
+{
+    $limit = plan_limit($key, $user);
+    return $limit === null ? null : max(0, $limit - usage($key, $user));
+}
+
+// Count $n uses if they fit in the user's limit: true when counted, false (and nothing counted)
+// when they'd go over. Use it before the work: if (!usage_try('exports')) { limit_reached('exports'); }
+function usage_try(string $key, int $n = 1, ?array $user = null): bool
+{
+    $user ??= auth();
+    return !empty($user['id']) && Limits::tryUse($key, $n, $user);
+}
+
+// Count $n uses whatever the limit (after the work, when only then you know how much); a negative
+// number gives some back. Returns the new count.
+function usage_add(string $key, int $n = 1, ?array $user = null): int
+{
+    $user ??= auth();
+    return !empty($user['id']) ? Limits::add($key, $n, $user) : 0;
+}
+
+// Set the count to one your code worked out (the projects a member has now, say).
+function usage_set(string $key, int $value, ?array $user = null): int
+{
+    $user ??= auth();
+    return !empty($user['id']) ? Limits::set($key, $value, $user) : 0;
+}
+
+// Stop here with the page that says the limit is reached and offers the plans (402), or JSON
+// ({"error": "limit_reached", ...}) for a script that asked for it.
+function limit_reached(string $key): void
+{
+    $def = Limits::find($key);
+    $user = auth() ?? ['id' => 0];
+    $limit = plan_limit($key, $user);
+    $billing = setting('billing_enabled', '1') === '1';
+    $name = $def['label'] ?? $key;
+    $switch = ($def['kind'] ?? '') === 'switch' || $limit === 0;
+    $message = $switch
+        ? t("{limit} isn't included in your plan.", ['limit' => $name])
+        : t("You've used all of {limit} on your plan.", ['limit' => $name]);
+    http_response_code(402);
+    $accept = (string) ($_SERVER['HTTP_ACCEPT'] ?? '');
+    if (str_contains($accept, 'application/json') || strcasecmp((string) ($_SERVER['HTTP_X_REQUESTED_WITH'] ?? ''), 'XMLHttpRequest') === 0) {
+        header('Content-Type: application/json; charset=utf-8');
+        echo json_encode([
+            'error' => 'limit_reached',
+            'message' => $message,
+            'limit' => ['key' => $key, 'name' => $name, 'value' => $limit, 'used' => usage($key, $user), 'resets_at' => ($r = Limits::resetsAt($key)) ? iso_date($r) : null],
+            'upgrade_url' => $billing ? url('subscription') : null,
+        ], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+        exit;
+    }
+    view('usage/limit', [
+        'limitName' => $name,
+        'message' => $message,
+        'limit' => $limit,
+        'used' => usage($key, $user),
+        'switch' => $switch,
+        'resetsAt' => Limits::resetsAt($key),
+        'billing' => $billing,
+    ]);
+    exit;
+}
+
 // Numeric dotted-version compare: true if $a >= $b.
 function version_gte($a, $b) {
     $pa = array_map('intval', explode('.', (string) $a));
@@ -1073,6 +1163,10 @@ function admin_log_label($action)
         'plan.created' => 'created the plan',
         'plan.updated' => 'edited the plan',
         'plan.deleted' => 'deleted the plan',
+        'limit.created' => 'added the plan limit',
+        'limit.deleted' => 'removed the plan limit',
+        'limits.updated' => 'changed',
+        'usage.reset' => 'reset a usage count of',
         'notification.sent' => 'sent the notification',
         'notification.deleted' => 'deleted the notification',
         'errors.cleared' => 'cleared the error log',
@@ -1749,6 +1843,8 @@ function user_data_export(int $id): array
                 $all("SELECT * FROM payouts WHERE user_id = ? ORDER BY id")),
         ],
         'team' => class_exists('Teams', false) ? Teams::export($id) : null,
+        'usage' => class_exists('Limits', false) ? array_map(fn($r) => ['limit' => $r['limit_key'], 'period' => $r['period'] === 'all' ? 'in all' : $r['period'],
+            'used' => (int) $r['used']], Limits::history($id)) : [],
     ];
     return $out;
 }

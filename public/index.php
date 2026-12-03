@@ -86,6 +86,7 @@ require '../controllers/AccountController.php';
 require '../controllers/CouponController.php';
 require '../controllers/InvoiceController.php';
 require '../controllers/TeamController.php';
+require '../controllers/LimitController.php';
 
 require '../services/BayarcashService.php';
 require '../services/StripeService.php';
@@ -98,6 +99,7 @@ require '../services/Tax.php';
 require '../services/Invoices.php';
 require '../services/InvoicePdf.php';
 require '../services/Teams.php';
+require '../services/Limits.php';
 
 // Safe defaults for every page: other sites can't show it in a frame (clickjacking), the browser
 // doesn't guess file types, other sites see only this site's name as the referrer, no page asks for

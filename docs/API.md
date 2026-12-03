@@ -60,6 +60,7 @@ A key can expire in 30, 90 or 365 days, or never. Never put a key in a web page 
 | 403 | `scope` | The key's scope doesn't allow this |
 | 404 | `not_found`, `api_off` | No such address or record, or the API is turned off |
 | 405 | `method_not_allowed` | The address exists but takes another method (see the `Allow` header) |
+| 402 | `limit_reached` | The member's plan doesn't have room for this (see [Plan limits](#plan-limits-and-usage)): `usage` says how much is used |
 | 409 | `own_account` | An admin key can't delete its own owner |
 | 422 | `invalid` | Fields need fixing: `fields` says which and why |
 | 429 | `rate_limited` | Too many requests this minute: wait `Retry-After` seconds |
@@ -113,10 +114,12 @@ The plans on sale, with their price now (after a discount or a running campaign)
 {"data": [{"id": 2, "name": "Pro", "days": 30, "seats": 1,
            "price": {"amount": 15.0, "currency": "USD", "formatted": "$15.00"},
            "was": {"amount": 19.0, "currency": "USD", "formatted": "$19.00"},
-           "sale": "20%", "features": ["Unlimited projects", "Priority support"]}]}
+           "sale": "20%", "features": ["Unlimited projects", "Priority support"],
+           "limits": [{"key": "exports", "name": "Exports", "kind": "monthly", "limit": 300, "included": true},
+                      {"key": "custom_domain", "name": "Custom domain", "kind": "switch", "limit": null, "included": true}]}]}
 ```
 
-`seats` is how many people the plan covers, the buyer included. More than 1 makes it a team plan.
+`seats` is how many people the plan covers, the buyer included. More than 1 makes it a team plan. `limits` is what the plan includes, from Admin › Plans › Limits: `limit` is `null` for no limit, and `included` is `false` for a feature the plan doesn't have (or a limit of 0).
 
 ### Your own data
 
@@ -195,11 +198,24 @@ Support tickets. The list gives `id`, `subject`, `status` (`open`, `processing`,
 
 #### `POST /api/v1/me/tickets` (write)
 
-Opens a ticket: `{"subject": "...", "message": "..."}`. Answers `201` with the ticket.
+Opens a ticket: `{"subject": "...", "message": "..."}`. Answers `201` with the ticket, or `402 limit_reached` when the admin limits support tickets and the member's plan has no room left this month.
 
 #### `POST /api/v1/me/tickets/{id}/replies` (write)
 
 Adds a reply: `{"message": "..."}`. A closed ticket opens again. Answers `201` with the ticket.
+
+#### `GET /api/v1/me/usage`
+
+What the key owner's plan includes and how much of it they've used, one entry per limit:
+
+```json
+{"data": [{"key": "exports", "name": "Exports", "kind": "monthly", "included": true,
+           "limit": 300, "used": 17, "left": 283, "resets_at": "2027-01-01T00:00:00+00:00"},
+          {"key": "custom_domain", "name": "Custom domain", "kind": "switch", "included": false,
+           "limit": null, "used": null, "left": null, "resets_at": null}]}
+```
+
+`kind` is `monthly` (starts again on the 1st), `total` (never starts again) or `switch` (on or off, nothing to count). `limit` and `left` are `null` when there's no limit.
 
 ### Admin
 
@@ -243,6 +259,26 @@ curl -X PATCH https://your-app.example/api/v1/admin/users/42 \
 
 Deletes a user, as Admin › Users does: their payments, affiliate records, keys and tickets go too; store orders stay without the link to the account; a Stripe subscription still running is cancelled. A key can't delete its own owner (`409`). Sends the `user.deleted` webhook.
 
+#### `GET /api/v1/admin/users/{id}/usage`
+
+A member's limits and usage, as in `/me/usage`.
+
+#### `POST /api/v1/admin/users/{id}/usage`
+
+Counts a member's use from your own server, for something your app does outside LaunchX:
+
+```bash
+curl -X POST https://your-app.example/api/v1/admin/users/42/usage \
+  -H "Authorization: Bearer $LAUNCHX_KEY" -H "Content-Type: application/json" \
+  -d '{"key": "exports", "amount": 1}'
+```
+
+- `key`: the limit's key. A key that isn't listed in Admin › Plans › Limits has no limit, but it's still counted (by the month) and shown to the admin, ready to be given limits.
+- `amount`: a whole number, 1 by default.
+- `mode`: `try` (the default) counts only if it fits, and answers `402 limit_reached` with nothing counted when it won't. `add` counts whatever the limit, and a negative amount gives some back. `set` says what the count is now (the projects a member has, say).
+
+Answers with the member's entry for that key, as in `/me/usage`. Reaching a limit sends the member the "Usage limit reached" email and the `usage.limit_reached` webhook, once per period.
+
 #### `GET /api/v1/admin/payments`
 
 All plan payments (a list, as in `/me/payments`). Filters: `status`, `user_id`, `since`.
@@ -263,6 +299,20 @@ Every support ticket, with its messages. Filters: `status`, `since`.
 
 Sends an in-app notification: `title` and `body` are required, `url` optional, and `audience` is `all` (default), `pro` (users with access), `free` (without), or `user` with a `user_id`. Answers `201`.
 
+## Plan limits and usage
+
+The admin lists what each plan includes in **Admin › Plans › Limits**: a number a month, a number in all, or a feature that's on or off. Two are counted by LaunchX on its own once listed: `api_requests` (every call with a member's key; admin keys don't count) and `support_tickets`. Count the rest from your own server with `POST /admin/users/{id}/usage`, or in PHP with `usage_try()` (see AGENTS.md).
+
+When a member's call goes over, the answer is `402`:
+
+```json
+{"error": {"code": "limit_reached", "message": "This account has used all the API requests its plan includes for now.",
+           "usage": {"key": "api_requests", "name": "API requests", "kind": "monthly", "included": true,
+                     "limit": 10000, "used": 10000, "left": 0, "resets_at": "2027-01-01T00:00:00+00:00"}}}
+```
+
+Admins have no limits.
+
 ## Webhooks
 
 LaunchX POSTs an event to your address when something happens. Set it up in **Admin › Developer**: turn webhooks on, give the address, and pick the events.
@@ -282,6 +332,7 @@ LaunchX POSTs an event to your address when something happens. Set it up in **Ad
 | `ticket.created` | A support ticket is opened | The ticket, with `email` and `name` |
 | `team.member_joined` | Someone joins a team with an invite, and now shares the owner's plan | `team` (`id`, `name`), `owner` and `member` (users) |
 | `team.member_left` | Someone leaves a team (`by`: `member`), or its owner removes them (`owner`) | `team`, `owner`, `member`, `by` |
+| `usage.limit_reached` | A member reaches one of their plan's limits, once per period (again if it went back under) | `user`, `limit` (`key`, `name`, `kind`, `value`), `used`, `period`, `resets_at` (`null` for a limit in all) |
 
 **Send a test event** on the Developer page sends a `ping`.
 

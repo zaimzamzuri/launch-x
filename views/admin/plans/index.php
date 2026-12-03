@@ -64,7 +64,10 @@
             <h1 class="page-title">Subscription plans</h1>
             <div class="page-desc">The fixed plans users can subscribe to.</div>
         </div>
-        <div style="display: flex; justify-content: flex-end;">
+        <div style="display: flex; justify-content: flex-end; gap: 10px; flex-wrap: wrap;">
+            <a href="<?= url('admin/limits') ?>" class="btn btn-ghost" style="padding: 10px 20px; border-radius: 50px; border: 1px solid var(--input-border);">
+                <i class="fas fa-gauge-high" aria-hidden="true"></i> Plan limits
+            </a>
             <a href="<?= url('admin/plans/create') ?>" class="btn btn-primary" style="padding: 10px 20px; border-radius: 50px;">
                 <i class="fas fa-plus" aria-hidden="true"></i> Create a plan
             </a>

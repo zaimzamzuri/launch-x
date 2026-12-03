@@ -624,6 +624,9 @@
                 <div class="plan-price"><?= htmlspecialchars(($cc['position'] ?? 'prefix') === 'postfix' ? '0 ' . $cc['symbol'] : $cc['symbol'] . ' 0') ?></div>
                 <ul class="plan-features">
                     <li><i class="fas fa-check" aria-hidden="true"></i> <?= te('Your own account in a minute') ?></li>
+                    <?php foreach (Limits::cardLines('free') as $line): ?>
+                        <li><i class="fas fa-check" aria-hidden="true"></i> <?= htmlspecialchars($line) ?></li>
+                    <?php endforeach; ?>
                     <li><i class="fas fa-check" aria-hidden="true"></i> <?= te('Look around before you pay') ?></li>
                     <li><i class="fas fa-check" aria-hidden="true"></i> <?= te("Upgrade whenever you're ready") ?></li>
                 </ul>
@@ -641,7 +644,7 @@
                         $offer = plan_offer($plan, $curCode);
                         $planCur = $curCode;
                     }
-                    $features = array_slice(array_values(array_filter(array_map('trim', explode("\n", (string) $plan['features'])))), 0, 6);
+                    $features = array_slice(array_merge(Limits::cardLines(Limits::planTier((int) $plan['id'])), array_values(array_filter(array_map('trim', explode("\n", (string) $plan['features']))))), 0, 8);
                     $days = (int) $plan['duration_days'];
                     ?>
                     <div class="pricing-card<?= $i === $featured ? ' popular' : '' ?>">
@@ -675,6 +678,9 @@
                     <div class="plan-price"><?= format_currency($daily, $globalCode) ?> <span>/ <?= te('day') ?></span></div>
                     <ul class="plan-features">
                         <li><i class="fas fa-check" aria-hidden="true"></i> <?= te('Everything, for the days you choose') ?></li>
+                        <?php foreach (Limits::cardLines('paid') as $line): ?>
+                            <li><i class="fas fa-check" aria-hidden="true"></i> <?= htmlspecialchars($line) ?></li>
+                        <?php endforeach; ?>
                         <li><i class="fas fa-check" aria-hidden="true"></i> <?= te('From 3 days up to a year at a time') ?></li>
                         <?php if ($bestCut > 0): ?>
                             <li><i class="fas fa-check" aria-hidden="true"></i> <?= te('Up to {n}% off longer stays', ['n' => $bestCut]) ?></li>

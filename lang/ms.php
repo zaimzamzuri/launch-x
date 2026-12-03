@@ -1092,5 +1092,43 @@ return [
         // controllers/ExtensionController.php (the download, when the server can't build it)
         'Extension folder not found.' => 'Folder sambungan tidak dijumpai.',
         'Failed to create ZIP.' => 'Gagal mencipta ZIP.',
+
+        // ==== Plan limits and usage ====
+
+        // views/usage/index.php (the member's Usage page) and the dashboard tile
+        'Usage' => 'Penggunaan',
+        'What your plan includes, and how much of it you\'ve used.' => 'Apa yang termasuk dalam pelan anda, dan berapa banyak yang telah anda gunakan.',
+        'Your limits' => 'Had anda',
+        'Included in your plan' => 'Termasuk dalam pelan anda',
+        'Not in your plan' => 'Tiada dalam pelan anda',
+        'No limit' => 'Tanpa had',
+        '{used} used this month' => '{used} digunakan bulan ini',
+        '{used} used' => '{used} digunakan',
+        '{used} of {limit} used this month' => '{used} daripada {limit} digunakan bulan ini',
+        '{used} of {limit} used' => '{used} daripada {limit} digunakan',
+        'Starts again on {date}' => 'Bermula semula pada {date}',
+        'Need more room? Other plans include more.' => 'Perlukan lebih? Pelan lain menawarkan lebih banyak.',
+        '{n}% used' => '{n}% digunakan',
+        '{name}: {used} of {limit}' => '{name}: {used} daripada {limit}',
+        'Within your plan' => 'Dalam had pelan anda',
+        'See your usage' => 'Lihat penggunaan anda',
+        'Paid access' => 'Akses berbayar',
+        '{plan}, shared by {team}' => '{plan}, dikongsi oleh {team}',
+
+        // views/usage/limit.php (the page when a limit is reached) and its email
+        'Limit reached' => 'Had dicapai',
+        '{limit} isn\'t included in your plan.' => '{limit} tidak termasuk dalam pelan anda.',
+        'You\'ve used all of {limit} on your plan.' => 'Anda telah menggunakan semua {limit} dalam pelan anda.',
+        '{used} of {limit} used.' => '{used} daripada {limit} digunakan.',
+        'It starts again on {date}.' => 'Ia bermula semula pada {date}.',
+        'A bigger plan lets you keep going now.' => 'Pelan yang lebih besar membolehkan anda teruskan sekarang.',
+        'A plan that includes it unlocks it right away.' => 'Pelan yang menyertakannya akan membukanya serta-merta.',
+        'Ask the site owner if you need it.' => 'Tanya pemilik laman jika anda memerlukannya.',
+        'Free some up, or move to a plan with more.' => 'Kosongkan sedikit, atau tukar ke pelan yang menawarkan lebih banyak.',
+
+        // Plan cards: what each plan includes (the names are the admin's own)
+        '{label}: unlimited' => '{label}: tanpa had',
+        '{label}: {n} a month' => '{label}: {n} sebulan',
+        '{label}: {n}' => '{label}: {n}',
     ],
 ];

@@ -48,7 +48,18 @@ class DashboardController
         if ($team && $team['active'] && (!$ownOn || (!$lifetime && ($team['until'] === null || strtotime($team['until']) > strtotime((string) $me['expires_at']))))) {
             $planName = $team['team'];
         }
+        // The limit closest to full, for the Usage tile (Admin > Plans > Limits)
+        $usageTop = null;
+        if (Limits::any()) {
+            $usageTop = ['percent' => null];
+            foreach (Limits::overview($me) as $it) {
+                if ($it['percent'] !== null && $it['percent'] > ($usageTop['percent'] ?? -1)) {
+                    $usageTop = $it;
+                }
+            }
+        }
         view('dashboard/index', [
+            'usageTop' => $usageTop,
             'active' => user_has_active_access($me),
             'expires' => access_until($me),
             'planName' => $planName,

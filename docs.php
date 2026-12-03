@@ -888,6 +888,7 @@ if (file_exists($fullFavPath)) {
                     <a href="#discount-codes" class="nav-link">Discount codes</a>
                     <a href="#free-trials" class="nav-link">Free trials</a>
                     <a href="#teams" class="nav-link">Teams</a>
+                    <a href="#plan-limits" class="nav-link">Plan limits and usage</a>
                     <a href="#failed-renewals" class="nav-link">Failed renewals</a>
                     <a href="#invoices" class="nav-link">Invoices</a>
                     <a href="#tax" class="nav-link">Tax by country</a>
@@ -1980,6 +1981,50 @@ curl -I https://yoursite.com/config.php    # MUST be 403/404, never 200</pre>
                         Admin &gt; Users. The API's <code>/me</code> shows the team, and the
                         <code>team.member_joined</code> and <code>team.member_left</code> webhooks report changes.</li>
                 </ul>
+            </section>
+
+            <section id="plan-limits">
+                <h2>Plan limits and usage</h2>
+                <p>Say what each plan includes, and LaunchX shows it, counts it and stops a member at the limit.
+                    Open <strong>Admin &gt; Plans &gt; Limits</strong> and add a limit by name. It can be:</p>
+                <ul style="margin-top: 10px; margin-bottom: 20px;">
+                    <li style="margin-bottom: 12px;"><strong>Each month</strong>: a number that starts again on the 1st
+                        (exports, emails sent, AI credits).</li>
+                    <li style="margin-bottom: 12px;"><strong>In all</strong>: a number that never starts again (projects,
+                        sites, people on a list).</li>
+                    <li style="margin-bottom: 12px;"><strong>On or off</strong>: a feature a plan has or doesn't (a custom
+                        domain, priority support).</li>
+                </ul>
+                <p>The page is one grid: a row per limit and a column for Free and for each plan (and for pay as you go,
+                    or other paid access). An empty box means no limit, 0 means not included. Someone on a team gets the
+                    owner's plan, with a count of their own. Admins have no limits.</p>
+                <ul style="margin-top: 10px; margin-bottom: 20px;">
+                    <li style="margin-bottom: 12px;">Plan cards on the plan page and the home page list what each plan
+                        includes ("Exports: 300 a month"), unless you untick <strong>On cards</strong>.</li>
+                    <li style="margin-bottom: 12px;">Members get a <strong>Usage</strong> page with a meter for each limit
+                        and when it starts again, and the dashboard shows the one closest to full.</li>
+                    <li style="margin-bottom: 12px;">Reaching a limit sends the "Usage limit reached" email (edit it under
+                        Admin &gt; Emails) and the <code>usage.limit_reached</code> webhook, once a month at most.</li>
+                    <li style="margin-bottom: 12px;">Going over shows a page that says so and offers the plans, with the
+                        status 402.</li>
+                    <li>Admin &gt; Users shows each member's usage, with <strong>Reset to 0</strong>.</li>
+                </ul>
+                <p>LaunchX counts two on its own once you list them: <strong>API requests</strong> (calls with a member's
+                    key) and <strong>Support tickets</strong>. For the rest, count in your code, by the limit's key:</p>
+                <pre>// Before the work: count one, or stop with the "limit reached" page
+if (!usage_try('exports')) {
+    limit_reached('exports');
+}
+
+// On or off
+if (plan_allows('custom_domain')) { ... }
+
+// What's left (null for no limit), or a count you keep yourself
+$left = usage_left('exports');
+usage_set('projects', $projectCount);</pre>
+                <p>From another server, <code>POST /api/v1/admin/users/{id}/usage</code> counts the same way; see
+                    <code>docs/API.md</code>. A key you count before listing it has no limit yet, and shows up on the
+                    Limits page ready to get one.</p>
             </section>
 
             <section id="languages">

@@ -503,7 +503,13 @@ $txStatus = ['paid' => t('Paid'), 'pending' => t('Pending'), 'failed' => t('Fail
                             </div>
                             <div style="flex: 1;">
                                 <?php
-                                $featuresList = array_filter(array_map('trim', explode("\n", $plan['features'])));
+                                // What the plan includes (Admin > Plans > Limits), then the admin's own lines
+                                foreach (Limits::cardLines(Limits::planTier((int) $plan['id'])) as $line): ?>
+                                    <div style="display: flex; align-items: flex-start; gap: 8px; margin-bottom: 12px; font-size: 13px; color: var(--text); font-weight: 600;">
+                                        <i class="fas fa-check" aria-hidden="true" style="color: var(--accent-ink); font-size: 12px; margin-top: 3px;"></i><span><?= htmlspecialchars($line) ?></span>
+                                    </div>
+                                <?php endforeach;
+                                $featuresList = array_filter(array_map('trim', explode("\n", (string) $plan['features'])));
                                 foreach ($featuresList as $feature):
                                     ?>
                                     <div
