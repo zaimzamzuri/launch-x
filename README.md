@@ -1,22 +1,22 @@
 <div align="center">
 
-<a href="https://zaimzamzuri.github.io/launch-x/"><img src="https://zaimzamzuri.github.io/launch-x/img/logo.png" width="96" height="96" alt="LaunchX"></a>
+<p>
+<a href="https://zaimzamzuri.github.io/launch-x/"><picture><source media="(prefers-color-scheme: dark)" srcset=".github/readme/hero-dark.svg"><img src=".github/readme/hero-light.svg" width="830" alt="LaunchX. Build the core. We handle the rest. A complete SaaS starter in plain PHP: no framework, no packages, no build step. MIT licence, PHP 8.1+, zero dependencies. Beside it, a launch panel counts down T−03, T−02, T−01, liftoff, and a rocket climbs an altimeter past sign-up, billing, teams, invoices, the store, affiliates, admin and the API, each switching from standby to go, up to the last line: your product. All systems go."></picture></a>
+</p>
 
-# LaunchX
+**LaunchX is a complete SaaS starter in plain PHP. No framework, nothing to install, free.**<br>Sign-in, payments, invoices, a store, an admin panel and an API are done, so your time goes into your product.
 
-### Build the core. We handle the rest.
-
-A complete SaaS starter in plain PHP. No framework, nothing to install, free.<br>
-Sign-in, payments, invoices, a store, an admin panel and an API are done, so your time goes into your product.
-
-[![Release](https://img.shields.io/github/v/release/zaimzamzuri/launch-x?label=release&color=f97316)](https://github.com/zaimzamzuri/launch-x/releases)
-[![License: MIT](https://img.shields.io/badge/license-MIT-2563eb)](LICENSE)
-![PHP 8.1+](https://img.shields.io/badge/PHP-8.1%2B-4f5b93)
-![Dependencies: 0](https://img.shields.io/badge/dependencies-0-16a34a)
+[![Release](https://img.shields.io/github/v/release/zaimzamzuri/launch-x?label=release&color=f97316)](https://github.com/zaimzamzuri/launch-x/releases) [![License: MIT](https://img.shields.io/badge/license-MIT-2563eb)](LICENSE) ![PHP 8.1+](https://img.shields.io/badge/PHP-8.1%2B-4f5b93) ![Dependencies: 0](https://img.shields.io/badge/dependencies-0-16a34a)
 
 **[Website](https://zaimzamzuri.github.io/launch-x/)** · [Quick start](#quick-start) · [What's inside](#whats-already-built) · [API](docs/API.md) · [Deploy](docs/DEPLOY.md) · [Changelog](CHANGELOG.md)
 
 </div>
+
+```sh
+git clone https://github.com/zaimzamzuri/launch-x.git && cd launch-x
+```
+
+<sub>Then four commands make the tables, the defaults and your admin account: see the <a href="#quick-start">Quick start</a>.</sub>
 
 <br>
 
@@ -25,33 +25,49 @@ Sign-in, payments, invoices, a store, an admin panel and an API are done, so you
   <img src="https://zaimzamzuri.github.io/launch-x/img/admin-light.webp" alt="The LaunchX admin statistics page: sign-ins, paying users, revenue today, this month and all time, new users, affiliate payouts and a revenue-by-month chart.">
 </picture>
 
+<p align="center"><sub>The admin's view of the business: sign-ins, paying users, revenue and payouts, with a chart drawn without a chart library.</sub></p>
+
 <br>
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset=".github/readme/stage-01-dark.svg">
+  <img src=".github/readme/stage-01-light.svg" width="830" alt="Stage 01 of 8: Complete">
+</picture>
 
 ## The launch checklist
 
-Every SaaS needs the same list before it can take its first payment. LaunchX ticks all of it:
+Every SaaS needs the same list before it can take its first payment. LaunchX ticks all of it: written, wired together and tested end to end. You start at the last line, and that part's yours.
 
-| | |
-|:---|:---|
-| ✅ Sign-up, sign-in, password reset | ✅ Admin panel and statistics |
-| ✅ Google, GitHub, Microsoft, Apple, Facebook and your own SSO | ✅ Affiliate program |
-| ✅ Passkeys and two-step sign-in | ✅ Support tickets and notices |
-| ✅ Plans, limits, team seats, payments and invoices | ✅ REST API and signed webhooks |
-| ✅ A store with guest checkout | ✅ Pages and emails in each member's language |
-| ✅ An installable app with free push | ⬜ **Your product.** That part's yours. |
+<p>
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset=".github/readme/checklist-dark.svg">
+  <img src=".github/readme/checklist-light.svg" width="830" alt="Pre-flight checklist, all systems go. T−12 Sign-in, passkeys, SSO, two-step. T−11 Bot protection, rate limits, CSRF. T−10 Plans, limits, team seats, free trials. T−09 Stripe, Bayarcash, any provider in one file. T−08 Invoices and tax by country. T−07 Many currencies, each member's language. T−06 A store with guest checkout. T−05 Affiliates, discount codes, sales campaigns. T−04 Install as an app, free push, email broadcasts. T−03 SEO, pixels, server-side events, traffic. T−02 Admin, tickets, backups, activity log. T−01 REST API and signed webhooks. Each one switches from standby to go. T−00 Your product: yours.">
+</picture>
+</p>
+
+- **Wired together.** A payment grants access, issues the invoice, credits the affiliate and fires the webhook, whichever payment method took the money.
+- **Made for the whole world.** Many currencies, tax by country, each member's own language and time zone, and every screen readable in light and dark.
+- **Happy on cheap hosting.** PHP 8.1 and MySQL or MariaDB are all it needs.
+
+<br>
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset=".github/readme/stage-02-dark.svg">
+  <img src=".github/readme/stage-02-light.svg" width="830" alt="Stage 02 of 8: Lightweight and fast">
+</picture>
 
 ## Light by design
 
 No framework, no Composer or npm packages, no build step. A request runs the code it needs and stops.
 
-| | |
-|---:|:---|
-| **6.8 ms** | to build the home page on the server (median) |
-| **2 MB** | of memory for a typical page |
-| **0** | third-party packages to update, audit or lose |
-| **0** | scripts, fonts or trackers from other servers, out of the box |
-| **~1 MB** | to download, all of it code you can read |
-| **959** | end-to-end tests, run before every release |
+<p>
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset=".github/readme/telemetry-dark.svg">
+  <img src=".github/readme/telemetry-light.svg" width="830" alt="Telemetry: 6.8 ms to build the home page on the server (median). 2 MB of memory for a typical page. 0 packages to update, audit or lose. 959 end-to-end tests before every release.">
+</picture>
+</p>
+
+The home page takes **6.8 ms** to build on the server (median), in **2 MB** of memory for a typical page. There are **0** third-party packages to update, audit or lose, and **0** scripts, fonts or trackers from other servers, out of the box. It's **~1 MB** to download, all of it code you can read, and **959** end-to-end tests run before every release.
 
 <details>
 <summary>Every page we measured</summary>
@@ -73,6 +89,13 @@ No framework, no Composer or npm packages, no build step. A request runs the cod
 PHP 8.4 with OPcache on a desktop processor, database on the same machine, median of repeated requests. Peak memory is 2 MB per page and 4 MB for admin settings. Services you choose to turn on (Stripe, Cloudflare Turnstile, Firebase push, ad pixels) load their own code only when they're on.
 
 </details>
+
+<br>
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset=".github/readme/stage-03-dark.svg">
+  <img src=".github/readme/stage-03-light.svg" width="830" alt="Stage 03 of 8: Every feature">
+</picture>
 
 ## What's already built
 
@@ -124,6 +147,19 @@ PHP 8.4 with OPcache on a desktop processor, database on the same machine, media
 - Offers, badges, quantities, discount codes, tax by country, shipping and payment fees
 - SEO settings and ad pixels for each page
 
+**Growth**
+- Affiliate program: links, recurring commissions, monthly payouts in each currency earned
+- Broadcasts to the members you pick (plan, language, country, last visit): inbox, push and email, with one-click unsubscribe
+- Announcement bar, promo pop-up, sales campaigns with a start and end
+- Meta and TikTok pixels with server-side events
+- Cookie consent, strict for visitors in the EU
+
+**Developers**
+- A JSON API with read, write and admin keys, and rate limits ([API.md](docs/API.md))
+- Webhooks signed with HMAC, retried when they fail
+- Email through your own SMTP server, with templates you edit
+- Numbered database migrations: `php migrate.php` updates any copy
+
 </td>
 </tr>
 <tr>
@@ -140,18 +176,6 @@ PHP 8.4 with OPcache on a desktop processor, database on the same machine, media
 </td>
 <td valign="top">
 
-**Growth**
-- Affiliate program: links, recurring commissions, monthly payouts in each currency earned
-- Broadcasts to the members you pick (plan, language, country, last visit): inbox, push and email, with one-click unsubscribe
-- Announcement bar, promo pop-up, sales campaigns with a start and end
-- Meta and TikTok pixels with server-side events
-- Cookie consent, strict for visitors in the EU
-
-</td>
-</tr>
-<tr>
-<td valign="top">
-
 **Members**
 - A dashboard with their plan, payments and notices, in their own time zone
 - Pages and emails in their own language: English and Bahasa Melayu built in, any other in one file
@@ -160,19 +184,17 @@ PHP 8.4 with OPcache on a desktop processor, database on the same machine, media
 - A browser extension that signs in with the same account
 
 </td>
-<td valign="top">
-
-**Developers**
-- A JSON API with read, write and admin keys, and rate limits ([API.md](docs/API.md))
-- Webhooks signed with HMAC, retried when they fail
-- Email through your own SMTP server, with templates you edit
-- Numbered database migrations: `php migrate.php` updates any copy
-
-</td>
 </tr>
 </table>
 
 Every module can be turned off from the admin panel. The full list, with every setting: [docs/FEATURES.md](docs/FEATURES.md).
+
+<br>
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset=".github/readme/stage-04-dark.svg">
+  <img src=".github/readme/stage-04-light.svg" width="830" alt="Stage 04 of 8: See it">
+</picture>
 
 ## See it
 
@@ -198,8 +220,14 @@ Every module can be turned off from the admin panel. The full list, with every s
 <img src="https://zaimzamzuri.github.io/launch-x/img/store-light.webp" alt="A sales page with a checkout: three items, Stripe as the payment method and a total.">
 <p align="center"><b>A sales page with its checkout</b></p>
 </td>
-<td valign="top" align="center">
-<img src="https://zaimzamzuri.github.io/launch-x/img/mobile-dark.webp" width="300" alt="The member dashboard on a phone, in dark mode.">
+<td valign="top">
+<img src="https://zaimzamzuri.github.io/launch-x/img/invoice.webp" alt="Invoice INV-2026-00304 from Northwind Labs Ltd in Dublin to Farouk Studio in Kuala Lumpur: Lite, 30 days, $29.00, SST 8% $2.32, total $31.32, paid with Stripe.">
+<p align="center"><b>A numbered invoice for every payment</b></p>
+</td>
+</tr>
+<tr>
+<td colspan="2" align="center">
+<img src="https://zaimzamzuri.github.io/launch-x/img/mobile-dark.webp" width="260" alt="The member dashboard on a phone, in dark mode.">
 <p align="center"><b>On a phone, in dark mode</b></p>
 </td>
 </tr>
@@ -207,26 +235,48 @@ Every module can be turned off from the admin panel. The full list, with every s
 
 Every screen follows the visitor's light or dark setting, works at 390 pixels wide, and keeps text at 4.5:1 contrast or better in both themes.
 
+<br>
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset=".github/readme/stage-05-dark.svg">
+  <img src=".github/readme/stage-05-light.svg" width="830" alt="Stage 05 of 8: Ignition">
+</picture>
+
 ## Quick start
 
 You need **PHP 8.1 or newer** and **MySQL 8 or MariaDB 10.4 or newer**. Nothing to install with a package manager.
 
+**T−3 · Get the code.** Clone it, or download the [latest release](https://github.com/zaimzamzuri/launch-x/releases/latest) as a zip.
+
 ```sh
 git clone https://github.com/zaimzamzuri/launch-x.git
 cd launch-x
+```
+
+**T−2 · Set it up.** Add your database details to `config.php`, then make the tables, the defaults and your admin account.
+
+```sh
 cp config.example.php config.php   # then fill in the database name, user and password
 php migrate.php                    # makes the tables
 php seed.php                       # default settings, plans and email templates
 php create-admin.php               # asks for your name, email and a password
 ```
 
-Point your web server at the `public` folder and sign in. No account ever ships with a known password.
+**T−1 · Put it online.** Point your web server at the `public` folder and sign in. No account ever ships with a known password.
 
-**The easy way on Windows:** [OWN DevKit](https://zaimzamzuri.github.io/own-devkit/) is a free, portable local web development environment. Add the LaunchX folder under **Projects** and it sets up PHP and MariaDB and serves it at `http://launch-x.localhost`.
+> [!TIP]
+> **The easy way on Windows:** [OWN DevKit](https://zaimzamzuri.github.io/own-devkit/) is a free, portable local web development environment. Add the LaunchX folder under **Projects** and it sets up PHP and MariaDB and serves it at `http://launch-x.localhost`.
 
-**Putting it online:** [Project OWN (Open Web Node)](https://zaimzamzuri.github.io/project-own/) is a free control panel for your own Linux server. It makes the site, the database and HTTPS, and deploys LaunchX from Git. The [deploy guide](docs/DEPLOY.md) covers it step by step, plus Nginx, Apache and the hourly task.
+**On your own server:** [Project OWN (Open Web Node)](https://zaimzamzuri.github.io/project-own/) is a free control panel for your own Linux server. It makes the site, the database and HTTPS, and deploys LaunchX from Git. The [deploy guide](docs/DEPLOY.md) covers it step by step, plus Nginx, Apache and the hourly task.
 
 **Updating:** `git pull`, then `php migrate.php`. Pictures uploaded from the admin live in `public/uploads`, so an update never touches them.
+
+<br>
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset=".github/readme/stage-06-dark.svg">
+  <img src=".github/readme/stage-06-light.svg" width="830" alt="Stage 06 of 8: Under the hood">
+</picture>
 
 ## Made to be changed
 
@@ -235,6 +285,7 @@ public/index.php        every request starts here
 routes.php              get('/pricing', [HomeController::class, 'pricing'])
 controllers/            one class per area: auth, billing, store, admin…
 views/                  plain PHP templates
+services/               payments, tax, invoices, webhooks…
 payments/               add a payment provider: one file
 database/migrations/    numbered, applied by php migrate.php
 helpers.php             auth(), setting(), url(), format_currency()…
@@ -258,15 +309,34 @@ curl https://yourapp.com/api/v1/me -H "Authorization: Bearer lx_your_key"
           "subscription": {"active": true, "plan": {"id": 2, "name": "Pro"}, "days_left": 30}}}
 ```
 
+<br>
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset=".github/readme/stage-07-dark.svg">
+  <img src=".github/readme/stage-07-light.svg" width="830" alt="Stage 07 of 8: The free stack">
+</picture>
+
 ## Part of a free stack
 
 LaunchX is one of three free, open-source projects that fit together, from your laptop to your own server, without paying anyone.
 
-| | Project | What it does |
-|:---:|:---|:---|
-| 1 | **[OWN DevKit](https://zaimzamzuri.github.io/own-devkit/)** | Build on your PC: a portable local web development environment for Windows |
-| 2 | **LaunchX** | Start from a finished foundation: accounts, billing, a store, an admin panel and an API |
-| 3 | **[Project OWN (Open Web Node)](https://zaimzamzuri.github.io/project-own/)** | Run it on a server you own: sites, databases, HTTPS, backups and Git deploys |
+<p>
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset=".github/readme/stack-dark.svg">
+  <img src=".github/readme/stack-light.svg" width="830" alt="The free stack. 1, build: OWN DevKit, on your PC, a portable local web development environment for Windows. 2, start: LaunchX, a finished foundation with accounts, billing, a store, an admin panel and an API. 3, run: Project OWN (Open Web Node), on a server you own, with sites, databases, HTTPS, backups and Git deploys.">
+</picture>
+</p>
+
+1. **[OWN DevKit](https://zaimzamzuri.github.io/own-devkit/)**: build on your PC, with a portable local web development environment for Windows.
+2. **LaunchX**: start from a finished foundation: accounts, billing, a store, an admin panel and an API.
+3. **[Project OWN (Open Web Node)](https://zaimzamzuri.github.io/project-own/)**: run it on a server you own, with sites, databases, HTTPS, backups and Git deploys.
+
+<br>
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset=".github/readme/stage-faq-dark.svg">
+  <img src=".github/readme/stage-faq-light.svg" width="830" alt="Last stage: Questions">
+</picture>
 
 ## Questions
 
@@ -283,6 +353,12 @@ No. It's plain PHP, HTML, CSS and JavaScript. Copy the files to a server, run th
 </details>
 
 <details>
+<summary><b>Does it run on cheap or shared hosting?</b></summary>
+
+Yes. It needs PHP 8.1 or newer and MySQL 8 or MariaDB 10.4 or newer, and it keeps working on hosts that turn off `exec` and `popen` or have no `mysqldump`.
+</details>
+
+<details>
 <summary><b>Which payment providers does it support?</b></summary>
 
 Stripe (cards, wallets and local methods, one-time or recurring) and Bayarcash for FPX in Malaysia are built in. Any other provider is one PHP file in [`payments/`](payments/README.md).
@@ -292,6 +368,60 @@ Stripe (cards, wallets and local methods, one-time or recurring) and Bayarcash f
 <summary><b>Can my users sign in with Google, GitHub or their company account?</b></summary>
 
 Yes. Turn on the ones you want: Google, GitHub, Microsoft, Apple, Facebook, or any OpenID Connect single sign-on such as Okta, Auth0 or Keycloak. Only those show on the sign-in page.
+</details>
+
+<details>
+<summary><b>Can people install my product like an app, and get push notifications?</b></summary>
+
+Yes. Turn on **Install as app**, and people add it to their phone or computer from the browser, with your name, icon and colours, and no app store. Turn on push, and you send notifications from the admin panel to the members you pick, through Firebase Cloud Messaging, which doesn't charge for messages. On iPhone and iPad, push works once the app is on the home screen (iOS 16.4 or newer).
+</details>
+
+<details>
+<summary><b>Can members sign in without a password?</b></summary>
+
+Yes. Members add a passkey on their profile, then sign in with their face, fingerprint or device PIN: nothing to type, and nothing a fake sign-in page can catch. It counts as both steps of two-step sign-in. Passwords, Google and the other providers keep working alongside. Browsers offer passkeys on https sites with a domain name.
+</details>
+
+<details>
+<summary><b>Can I send newsletters and win-back emails?</b></summary>
+
+Yes. **Admin › Broadcast** sends one message to members' inbox, as a push notification and by email: to everyone, paying or free members, narrowed by plan, language, country or how long since their last visit. Emails go out from your own mail server in the background, in each member's language, at a pace you set, and every one has an unsubscribe link and the one-click unsubscribe button Gmail and Yahoo ask for. Members can turn news off on their profile; receipts and password resets still reach them.
+</details>
+
+<details>
+<summary><b>Can each plan include different amounts, like 300 exports a month?</b></summary>
+
+Yes. List what each plan includes under **Admin › Plans › Limits**: a number each month, a number in all, or a feature that's on or off. Plan cards show it, members get a Usage page with a meter for each, and at the limit they see a page that offers your plans. In your code it's one line: `usage_try('exports')`.
+</details>
+
+<details>
+<summary><b>Can my app be in my customers' language?</b></summary>
+
+Yes. Member pages, the store, checkout and emails come in each member's language, picked from a menu or their profile and kept on their account. English and Bahasa Melayu are built in, guests get their browser's language or a `?lang=` link, and you add another language by translating one file.
+</details>
+
+<details>
+<summary><b>What happens when a member changes plans?</b></summary>
+
+The days they paid for and haven't used come off the new plan's price, counted to the second. They pay the difference and the new plan starts that day, or, when the unused days are worth more, the switch is free and they get the extra days. Plans that renew with Stripe switch through Stripe, which shows the charge first. Trial days, gifted days and what a code paid for count for nothing, so a credit is never more than was paid.
+</details>
+
+<details>
+<summary><b>What if my server is lost or hacked?</b></summary>
+
+Turn on offsite copies under **Admin › System › Backups**, and every backup also goes to S3-compatible storage (Amazon S3, Cloudflare R2, Backblaze B2 and others) or another server over SFTP, sealed with a passphrase if you like. On a new server, install LaunchX, connect the same storage, bring back the newest copy and press **Restore**: every member, payment and setting comes back as of that backup.
+</details>
+
+<details>
+<summary><b>Do I need Google Analytics or another analytics service?</b></summary>
+
+Not to see who visits your home page. The Traffic page shows visitors, countries, languages, devices, browsers, referrers and the busiest hours, counted on your own server. To use an analytics or ad service as well, add its script, or Google Tag Manager, for each audience in the settings.
+</details>
+
+<details>
+<summary><b>Can an AI coding agent work on it?</b></summary>
+
+Yes. [AGENTS.md](AGENTS.md) explains how a request flows, where the helpers are and the house rules, and the end-to-end tests check the result. It's plain PHP, so there are no framework conventions to guess.
 </details>
 
 <details>
@@ -323,6 +453,14 @@ Bug reports and pull requests are welcome: [CONTRIBUTING.md](CONTRIBUTING.md) ex
 [MIT](LICENSE). Free to use, change and sell, with no warranty.
 
 <div align="center">
+<br>
+
+<a href="https://zaimzamzuri.github.io/launch-x/"><img src="https://zaimzamzuri.github.io/launch-x/img/logo.png" width="80" height="80" alt="LaunchX"></a>
+
+**Your product is the part that's left.**<br>Everything else is ready: free, fast, and yours to change.
+
+**[Get LaunchX](https://github.com/zaimzamzuri/launch-x/releases/latest)** · [Website](https://zaimzamzuri.github.io/launch-x/) · [Quick start](#quick-start)
+
 <br>
 <sub>More free tools by zaimzamzuri: <a href="https://zaimzamzuri.github.io/project-own/">Project OWN (Open Web Node)</a> · <a href="https://zaimzamzuri.github.io/own-devkit/">OWN DevKit</a> · <a href="https://zaimzamzuri.github.io/riftline/">Riftline</a> · <a href="https://zaimzamzuri.github.io/oled-saver/">OLED Saver</a> · <a href="https://zaimzamzuri.github.io/dns-picker/">DNS Picker</a> · <a href="https://zaimzamzuri.github.io/">All projects</a></sub>
 </div>
