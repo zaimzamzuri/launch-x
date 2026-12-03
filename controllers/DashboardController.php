@@ -4,6 +4,14 @@ class DashboardController
 {
     public function index()
     {
+        // Back to a team invite the member opened before signing in (TeamController::join)
+        if (!empty($_SESSION['team_invite'])) {
+            $token = (string) $_SESSION['team_invite'];
+            unset($_SESSION['team_invite']);
+            if (preg_match('/^[a-f0-9]{48}$/', $token)) {
+                redirect(url('team/join/' . $token));
+            }
+        }
         checkAndGeneratePayouts('/dashboard');
         BackupController::triggerIfDue('/dashboard');
         $me = User::find(auth()['id']);
@@ -33,9 +41,16 @@ class DashboardController
             $n->execute(array_merge([$me['id']], $params));
             $notices = $n->fetchAll(PDO::FETCH_ASSOC);
         }
+        // On a team, with no plan of their own running: the team stands for the plan
+        $team = team_access_for($me);
+        $ownOn = (int) ($me['extension'] ?? 0) === 1 || (!empty($me['expires_at']) && strtotime($me['expires_at']) > time());
+        $lifetime = (int) ($me['extension'] ?? 0) === 1;
+        if ($team && $team['active'] && (!$ownOn || (!$lifetime && ($team['until'] === null || strtotime($team['until']) > strtotime((string) $me['expires_at']))))) {
+            $planName = $team['team'];
+        }
         view('dashboard/index', [
             'active' => user_has_active_access($me),
-            'expires' => $me['expires_at'] ?? null,
+            'expires' => access_until($me),
             'planName' => $planName,
             'unread' => $inbox ? unread_notifications_count() : 0,
             'inbox' => $inbox,

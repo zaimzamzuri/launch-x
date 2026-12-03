@@ -112,6 +112,8 @@ class SubscriptionController
 
         view('subscription/index', [
             'expiresAt' => $expiresAt,
+            'team' => team_access_for(['id' => $userId]),
+            'ownsTeam' => class_exists('Teams', false) && Teams::canOwn(User::find($userId) ?: []),
             'transactions' => $transactions,
             'currentPage' => $page,
             'totalPages' => $totalPages,

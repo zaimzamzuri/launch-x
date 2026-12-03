@@ -35,6 +35,9 @@ $isActive = function($path) use ($relativePath) {
 <a href="<?= url('subscription') ?>" class="sidebar-link <?= $isActive('subscription') ? 'active' : '' ?>">
     <i class="fas fa-credit-card"></i> <span>Subscription</span>
 </a>
+<a href="<?= url('team') ?>" class="sidebar-link <?= $isActive('team') ? 'active' : '' ?>">
+    <i class="fas fa-user-group"></i> <span>Team</span>
+</a>
 <?php endif; ?>
 
 <?php if (setting('billing_enabled', '1') === '1' && setting('affiliate_enabled', '1') === '1'): ?>

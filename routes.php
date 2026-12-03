@@ -507,6 +507,16 @@ post(
     ['authMiddleware']
 );
 
+// Teams: several people on one plan (TeamController, services/Teams.php)
+get('team', [TeamController::class, 'index'], ['authMiddleware']);
+post('team/invite', [TeamController::class, 'invite'], ['authMiddleware']);
+post('team/resend', [TeamController::class, 'resend'], ['authMiddleware']);
+post('team/remove', [TeamController::class, 'remove'], ['authMiddleware']);
+post('team/rename', [TeamController::class, 'rename'], ['authMiddleware']);
+post('team/leave', [TeamController::class, 'leave'], ['authMiddleware']);
+get('team/join/{token}', [TeamController::class, 'join']);
+post('team/join/{token}', [TeamController::class, 'join'], ['authMiddleware']);
+
 get(
     'support',
     [SupportController::class, 'userTickets'],

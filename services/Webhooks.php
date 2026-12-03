@@ -21,6 +21,8 @@ final class Webhooks
         'order.refunded' => 'A store order paid with Stripe was refunded or disputed',
         'invoice.issued' => 'An invoice was issued for a paid plan payment or store order',
         'ticket.created' => 'A support ticket was opened',
+        'team.member_joined' => "Someone joined a team with an invite, and now shares the owner's plan",
+        'team.member_left' => 'Someone left a team, or its owner removed them',
     ];
     private const RETRY_AFTER = [60, 300, 1800, 7200, 43200];   // seconds, after each failed try
     private static array $queued = [];
@@ -155,6 +157,9 @@ final class Webhooks
     // What a user looks like in events and in the API
     public static function userData(array $u): array
     {
+        // Access from their own plan or a team seat, whichever lasts longer
+        $until = access_until($u);
+        $team = team_access_for($u);
         return [
             'id' => (int) $u['id'],
             'name' => $u['name'],
@@ -163,8 +168,8 @@ final class Webhooks
             'role' => $u['role'] ?? 'User',
             'email_verified' => !empty($u['email_verified_at']),
             'plan_id' => !empty($u['plan_id']) ? (int) $u['plan_id'] : null,
-            'access_until' => !empty($u['expires_at']) ? gmdate('c', strtotime($u['expires_at'])) : null,
-            'active' => !empty($u['expires_at']) && strtotime($u['expires_at']) > time(),
+            'access_until' => $until !== null ? gmdate('c', strtotime($until)) : null,
+            'active' => ($until !== null && strtotime($until) > time()) || ($team !== null && $team['active']),
             'renews' => (int) ($u['auto_renew'] ?? 0) === 1,
             'payment_failed' => !empty($u['payment_failed_at']),
             'trial_used' => !empty($u['trial_used_at']),

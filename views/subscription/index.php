@@ -186,6 +186,34 @@ if ($activeCampaign) {
         </div>
     <?php endif; ?>
 
+    <?php if (!empty($team)): ?>
+        <!-- Access through a team (services/Teams.php): shown above the member's own plan -->
+        <div class="card" style="margin-bottom: 24px; border: 1px solid <?= $team['active'] ? 'var(--accent-border)' : 'var(--border)' ?>; background: <?= $team['active'] ? 'var(--accent-soft)' : 'var(--surface)' ?>;">
+            <div class="card-body" style="padding: 18px 24px; display: flex; align-items: center; gap: 16px; flex-wrap: wrap;">
+                <i class="fas fa-user-group" aria-hidden="true" style="font-size: 20px; color: var(--accent-ink);"></i>
+                <div style="flex: 1 1 240px; min-width: 0;">
+                    <div style="font-weight: 800; font-size: 15px; color: var(--text);">
+                        <?php if ($team['active']): ?>
+                            You have access through <?= htmlspecialchars($team['team']) ?><?= $team['until'] ? ' until ' . local_date($team['until'], 'M d, Y') : '' ?>
+                        <?php else: ?>
+                            <?= htmlspecialchars($team['team']) ?> gives you no access right now
+                        <?php endif; ?>
+                    </div>
+                    <div style="font-size: 13px; color: var(--text-2); margin-top: 2px;">
+                        <?= $team['active'] ? htmlspecialchars($team['owner']) . "'s plan covers you, so there's nothing to pay. A plan of your own still adds to it: you keep whichever lasts longer."
+                            : ($team['owner_active'] ? 'Every seat is taken by people who joined first.' : htmlspecialchars($team['owner']) . "'s plan has ended.") . ' You can get access of your own below.' ?>
+                    </div>
+                </div>
+                <a href="<?= url('team') ?>" class="btn btn-ghost" style="border: 1px solid var(--border);">Team page</a>
+            </div>
+        </div>
+    <?php elseif (!empty($ownsTeam)): ?>
+        <div style="margin: -8px 0 20px; font-size: 13px; color: var(--text-2);">
+            <i class="fas fa-user-group" aria-hidden="true" style="margin-right: 6px; color: var(--accent-ink);"></i>
+            Your plan covers a team. <a href="<?= url('team') ?>" style="color: var(--accent-ink); font-weight: 600;">Invite people</a> to share it.
+        </div>
+    <?php endif; ?>
+
     <!-- Premium Subscription Status Card (also hosts the flexible pricing form for new/expired users) -->
     <?php if (($expiresAt && strtotime($expiresAt) > time()) || setting('pricing_model', 'flexible') !== 'fixed'): ?>
         <div class="card"
@@ -463,6 +491,11 @@ if ($activeCampaign) {
                                 <?php if (!empty($trialOpen) && (int) ($plan['trial_days'] ?? 0) > 0): ?>
                                     <div style="font-size: 12px; color: var(--accent-ink); font-weight: 700; margin-top: 6px;">
                                         <i class="fas fa-gift" aria-hidden="true" style="margin-right: 4px;"></i> Free for the first <?= (int) $plan['trial_days'] ?> days
+                                    </div>
+                                <?php endif; ?>
+                                <?php if ((int) ($plan['seats'] ?? 1) > 1): ?>
+                                    <div style="font-size: 12px; color: var(--text-2); font-weight: 700; margin-top: 6px;">
+                                        <i class="fas fa-user-group" aria-hidden="true" style="margin-right: 4px; color: var(--accent-ink);"></i> For up to <?= (int) $plan['seats'] ?> people, each with their own sign-in
                                     </div>
                                 <?php endif; ?>
                             </div>

@@ -141,6 +141,7 @@
                                             <div>
                                                 <div style="font-weight: 600; font-size: 13px; white-space: nowrap;"><?= (int) $plan['duration_days'] ?> <?= (int) $plan['duration_days'] === 1 ? 'day' : 'days' ?></div>
                                                 <div style="font-size: 11px; color: var(--text-2);"><?= (int) ($plan['trial_days'] ?? 0) > 0 ? (int) $plan['trial_days'] . '-day free trial' : 'Access length' ?></div>
+                                                <?php if ((int) ($plan['seats'] ?? 1) > 1): ?><div style="font-size: 11px; color: var(--text-2); white-space: nowrap;"><i class="fas fa-user-group" aria-hidden="true"></i> <?= (int) $plan['seats'] ?> people</div><?php endif; ?>
                                             </div>
                                         </div>
                                     </td>

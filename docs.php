@@ -887,6 +887,7 @@ if (file_exists($fullFavPath)) {
                     <a href="#billing" class="nav-link">Billing and plans</a>
                     <a href="#discount-codes" class="nav-link">Discount codes</a>
                     <a href="#free-trials" class="nav-link">Free trials</a>
+                    <a href="#teams" class="nav-link">Teams</a>
                     <a href="#failed-renewals" class="nav-link">Failed renewals</a>
                     <a href="#invoices" class="nav-link">Invoices</a>
                     <a href="#tax" class="nav-link">Tax by country</a>
@@ -1841,6 +1842,9 @@ curl -I https://yoursite.com/config.php    # MUST be 403/404, never 200</pre>
                         <li style="margin-bottom: 12px;"><strong>Free trial (days):</strong> optional. New members can
                             try the plan for this many days with no card (see <a href="#free-trials">Free trials</a>).</li>
 
+                        <li style="margin-bottom: 12px;"><strong>People per plan (seats):</strong> 1 for one person. More
+                            makes it a team plan: the buyer invites people to share it (see <a href="#teams">Teams</a>).</li>
+
                         <li><strong>Active:</strong> turning a plan off hides it from new buyers at once. Members on that
                             plan keep their access until it ends.</li>
                     </ul>
@@ -1948,6 +1952,32 @@ curl -I https://yoursite.com/config.php    # MUST be 403/404, never 200</pre>
                     <li style="margin-bottom: 12px;">About 3 days before it ends, they get the "Trial ending" email.</li>
                     <li>Paying for the same plan during the trial adds its days after the trial's. Choosing another plan
                         ends the trial and starts that plan at once.</li>
+                </ul>
+            </section>
+
+            <section id="teams">
+                <h2>Teams</h2>
+                <p>Sell one plan to a whole team. Give a plan more than one <strong>seat</strong> on its page
+                    (<strong>People per plan</strong>); the seats count the buyer, so a 5-seat plan covers the buyer and 4
+                    more people.</p>
+                <ul style="margin-top: 10px; margin-bottom: 20px;">
+                    <li style="margin-bottom: 12px;">The buyer, the team's owner, opens <strong>Team</strong> in the menu and
+                        invites people by email. Each one gets the "Team invite" email, and the owner can also copy the
+                        link and send it in a chat. Only the person with that email address can use it, and it works for
+                        14 days.</li>
+                    <li style="margin-bottom: 12px;">The person signs in, or makes a free account, with that email and
+                        clicks <strong>Join the team</strong>. Someone who opens the link signed out comes back to it right
+                        after signing in.</li>
+                    <li style="margin-bottom: 12px;">Members have the owner's access, until the owner's end date. It's
+                        worked out from the owner's account each time, so a renewal, a refund or a plan change reaches
+                        the whole team at once. A member who also pays for a plan keeps whichever lasts longer.</li>
+                    <li style="margin-bottom: 12px;">Invites waiting to be used hold a seat. If the owner moves to a plan with
+                        fewer seats, the people who joined last lose access until a seat frees up; nobody is removed.</li>
+                    <li style="margin-bottom: 12px;">The owner renames the team, sends an invite again (the old link stops
+                        working), cancels invites and removes people. Members can leave. One team per person.</li>
+                    <li>Plan cards say how many people a plan covers. The admin sees a member's team on their page under
+                        Admin &gt; Users. The API's <code>/me</code> shows the team, and the
+                        <code>team.member_joined</code> and <code>team.member_left</code> webhooks report changes.</li>
                 </ul>
             </section>
 
@@ -2059,6 +2089,8 @@ curl -I https://yoursite.com/config.php    # MUST be 403/404, never 200</pre>
                         grace period after a failed renewal ends.</li>
                     <li style="margin-bottom: 12px;"><strong>Order confirmation:</strong> sent to a store buyer after
                         payment, with what they bought (a download link or a licence key, for example).</li>
+                    <li style="margin-bottom: 12px;"><strong>Team invite:</strong> sent when a team's owner invites someone
+                        to share their plan, with the link to join.</li>
                 </ul>
 
                 <h3>Placeholders</h3>
@@ -2327,7 +2359,8 @@ curl -I https://yoursite.com/config.php    # MUST be 403/404, never 200</pre>
                         <li style="margin-bottom: 12px;"><strong>Their own link:</strong> they choose a tag for their
                             referral link, such as <code>?i=james-promo</code>.</li>
                         <li style="margin-bottom: 12px;"><strong>Progress to payout:</strong> a bar shows how close
-                            their unpaid earnings are to the <strong>minimum payout</strong>.</li>
+                            their unpaid earnings are to the <strong>minimum payout</strong>, one for each currency they
+                            earn in.</li>
                         <li style="margin-bottom: 12px;"><strong>Referral details:</strong>
                             <ul>
                                 <li><strong>Free members:</strong> see their referrals' names and emails partly hidden
@@ -2366,9 +2399,13 @@ curl -I https://yoursite.com/config.php    # MUST be 403/404, never 200</pre>
                         affiliates who have an active plan themselves.</li>
                     <li style="margin-bottom: 10px;"><strong>Rate for guest users:</strong> for example 10% for
                         affiliates on the free plan.</li>
-                    <li>The rate is chosen at the time of each sale. Affiliates earn on every payment their referrals
-                        make, renewals included. A full Stripe refund or a dispute takes back commission that hasn't been
-                        paid out yet.</li>
+                    <li style="margin-bottom: 10px;">The rate is chosen at the time of each sale. Affiliates earn on every payment their referrals
+                        make, renewals included, on the price without tax. A full Stripe refund or a dispute takes back
+                        commission that hasn't been paid out yet.</li>
+                    <li><strong>In the currency paid:</strong> a commission is in the currency its payment was made in.
+                        Balances, payouts and rankings keep each currency apart; amounts in different currencies are never
+                        added together. Set a minimum payout for your main currency, and one for each other currency under
+                        <strong>Minimum payout in other currencies</strong> (none means any balance is paid).</li>
                 </ul>
 
                 <h3 style="margin-top: 30px;">3. Monthly payouts</h3>
@@ -2377,7 +2414,7 @@ curl -I https://yoursite.com/config.php    # MUST be 403/404, never 200</pre>
                     <ol style="margin-top: 10px; padding-left: 20px;">
                         <li style="margin-bottom: 8px;"><strong>Made for you:</strong> on your <strong>monthly payout
                                 day</strong>, LaunchX finds every affiliate whose unpaid earnings reach the minimum and
-                            makes a payout with the status "Processing".</li>
+                            makes a payout with the status "Processing", one for each currency.</li>
                         <li style="margin-bottom: 8px;"><strong>Check them:</strong> go to <strong>Admin &gt; People
                                 &gt; Payouts</strong> to see the payouts and each affiliate's bank or wallet details.
                             <strong>Process payout</strong> makes one by hand for any affiliate with a balance.

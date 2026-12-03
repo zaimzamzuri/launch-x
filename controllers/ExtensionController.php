@@ -11,7 +11,8 @@ class ExtensionController
 
         $hasAccess = isPro() || hasExtension() || hasRole('Admin');
 
-        $expiresAt = auth()['expires_at'] ?? null;
+        $me = User::find(auth()['id']);
+        $expiresAt = $me ? access_until($me) : null;
         $daysLeft = !empty($expiresAt)
             ? max(0, (int) ceil((strtotime($expiresAt) - time()) / 86400))
             : null;

@@ -110,11 +110,13 @@ What this API is, and who the key belongs to when one is sent.
 The plans on sale, with their price now (after a discount or a running campaign). `?currency=EUR` for another enabled currency; by default the key owner's, or the site's.
 
 ```json
-{"data": [{"id": 2, "name": "Pro", "days": 30,
+{"data": [{"id": 2, "name": "Pro", "days": 30, "seats": 1,
            "price": {"amount": 15.0, "currency": "USD", "formatted": "$15.00"},
            "was": {"amount": 19.0, "currency": "USD", "formatted": "$19.00"},
            "sale": "20%", "features": ["Unlimited projects", "Priority support"]}]}
 ```
+
+`seats` is how many people the plan covers, the buyer included. More than 1 makes it a team plan.
 
 ### Your own data
 
@@ -127,8 +129,10 @@ The key owner's. `read` scope unless marked `write`.
           "email_verified": true, "plan_id": 2, "access_until": "2027-01-02T09:30:00+00:00", "active": true,
           "renews": true, "payment_failed": false, "trial_used": false, "currency": "EUR", "timezone": "Europe/Lisbon", "created_at": "2026-11-20T14:02:11+00:00",
           "subscription": {"active": true, "plan": {"id": 2, "name": "Pro"},
-                           "access_until": "2027-01-02T09:30:00+00:00", "days_left": 30}}}
+                           "access_until": "2027-01-02T09:30:00+00:00", "days_left": 30, "team": null}}}
 ```
+
+`active` and `access_until` count a team seat: a member on someone's team plan has the owner's end date, or their own when it's later. `subscription.team` is `null`, or the team they joined: `{"id", "name", "owner", "has_seat", "active"}`. `has_seat` is false when the owner's plan has fewer seats than people (those who joined first get the seats); `active` is false then, or when the owner's plan has ended.
 
 #### `PATCH /api/v1/me` (write)
 
@@ -140,7 +144,7 @@ Change `name`, `phone` and `timezone`. A phone in international form (`+14155550
 
 #### `GET /api/v1/me/subscription`
 
-`{"active", "plan", "access_until", "days_left"}`, as inside `/me`.
+`{"active", "plan", "access_until", "days_left", "team"}`, as inside `/me`.
 
 #### `GET /api/v1/me/payments`
 
@@ -276,6 +280,8 @@ LaunchX POSTs an event to your address when something happens. Set it up in **Ad
 | `order.refunded` | A store order paid once with Stripe is refunded in full or disputed (`reason`: `refund` or `dispute`) | The order, as in `/admin/orders` |
 | `invoice.issued` | An invoice is issued for a paid plan payment or store order | The invoice, as in `/admin/invoices` |
 | `ticket.created` | A support ticket is opened | The ticket, with `email` and `name` |
+| `team.member_joined` | Someone joins a team with an invite, and now shares the owner's plan | `team` (`id`, `name`), `owner` and `member` (users) |
+| `team.member_left` | Someone leaves a team (`by`: `member`), or its owner removes them (`owner`) | `team`, `owner`, `member`, `by` |
 
 **Send a test event** on the Developer page sends a `ping`.
 

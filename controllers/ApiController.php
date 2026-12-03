@@ -333,6 +333,7 @@ final class ApiController
                 'was' => $offer['was'] !== null ? self::money($offer['was'], $code) : null,
                 'sale' => $offer['sale'],
                 'days' => (int) $p['duration_days'],
+                'seats' => max(1, (int) ($p['seats'] ?? 1)),
                 'features' => $features,
             ];
         }
@@ -350,12 +351,14 @@ final class ApiController
             $p = $s->fetch(PDO::FETCH_ASSOC);
             $plan = $p ? ['id' => (int) $p['id'], 'name' => $p['name']] : null;
         }
-        $until = $u['expires_at'] ?? null;
+        $until = access_until($u);
+        $team = team_access_for($u);
         return [
             'active' => user_has_active_access($u),
             'plan' => $plan,
             'access_until' => self::time($until),
             'days_left' => $until ? max(0, (int) ceil((strtotime($until) - time()) / 86400)) : null,
+            'team' => $team ? ['id' => $team['team_id'], 'name' => $team['team'], 'owner' => $team['owner'], 'has_seat' => $team['seat'], 'active' => $team['active']] : null,
         ];
     }
 

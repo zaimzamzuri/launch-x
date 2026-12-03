@@ -9,7 +9,7 @@ class ExtAuthController {
     }
 
     private function gatePayload($user) {
-        $exp = $user['expires_at'] ?? null;
+        $exp = access_until($user);   // their own plan or a team seat, whichever lasts longer
         $daysLeft = !empty($exp) ? max(0, (int) ceil((strtotime($exp) - time()) / 86400)) : null;
         // users has no plan_name column: look the name up from the user's plan
         $planName = null;

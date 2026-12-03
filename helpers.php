@@ -2,7 +2,7 @@
 
 // The LaunchX release this copy is: raise it with each release (CHANGELOG.md)
 if (!defined('LAUNCHX_VERSION')) {
-    define('LAUNCHX_VERSION', '1.3.0');
+    define('LAUNCHX_VERSION', '1.4.0');
 }
 
 function logSystemError($level, $message, $file = null, $line = null, $trace = null)
@@ -517,16 +517,12 @@ function isPro()
     if (!$user)
         return false;
 
-    $stmt = db()->prepare("SELECT expires_at, extension FROM users WHERE id = ?");
+    $stmt = db()->prepare("SELECT id, expires_at, extension FROM users WHERE id = ?");
     $stmt->execute([$user['id']]);
     $row = $stmt->fetch(PDO::FETCH_ASSOC);
 
-    if (!$row) return false;
-
-    $expiresAt = $row['expires_at'];
-    $extension = (int)$row['extension'];
-
-    return ($extension === 1) || ($expiresAt && strtotime($expiresAt) > time());
+    // Their own access, or a seat on a team (user_has_active_access)
+    return $row ? user_has_active_access($row) : false;
 }
 
 // Free trials: a plan's own (Admin > Plans), or for pay as you go the one in Settings > Pricing.
@@ -629,13 +625,33 @@ function api_require_token() {
     return $user;
 }
 
-// Whether a user ROW has active paid access: active subscription OR grandfathered flag. Billing-off => everyone.
+// Whether a user ROW has active paid access: their own plan that hasn't ended, the grandfathered
+// flag, or a seat on a team whose owner's access is on (services/Teams.php). Billing off => everyone.
 function user_has_active_access($user) {
     if (!$user) { return false; }
     if (setting('billing_enabled', '1') !== '1') { return true; }
     if ((int) ($user['extension'] ?? 0) === 1) { return true; }
     $exp = $user['expires_at'] ?? null;
-    return !empty($exp) && strtotime($exp) > time();
+    if (!empty($exp) && strtotime($exp) > time()) { return true; }
+    $team = team_access_for($user);
+    return $team !== null && $team['active'];
+}
+
+// What a team seat gives a user ROW (Teams::access), or null when they're on no team.
+function team_access_for($user): ?array {
+    return !empty($user['id']) && class_exists('Teams', false) ? Teams::access((int) $user['id']) : null;
+}
+
+// When a user ROW's access ends: the later of their own end date and the one a team seat gives them.
+// null when they have neither (a seat on a team whose owner has lifetime access also gives null, with
+// user_has_active_access true).
+function access_until($user): ?string {
+    $own = !empty($user['expires_at']) ? (string) $user['expires_at'] : null;
+    $team = team_access_for($user);
+    if ($team && $team['active'] && $team['until'] && ($own === null || strtotime($team['until']) > strtotime($own))) {
+        return $team['until'];
+    }
+    return $own;
 }
 
 // Numeric dotted-version compare: true if $a >= $b.
@@ -1292,7 +1308,10 @@ function hasRole($roles)
 function notifications_visible_to(array $user): array
 {
     $since = $user['email_verified_at'] ?? $user['created_at'];
-    $active = !empty($user['expires_at']) && strtotime($user['expires_at']) > time();
+    // Paid members, team members with a seat included
+    $until = access_until($user);
+    $team = team_access_for($user);
+    $active = ($until !== null && strtotime($until) > time()) || ($team !== null && $team['active']);
     return [
         "n.created_at >= ? AND (n.target_type IS NULL OR n.target_type IN ('all', '') OR n.target_type = ? OR (n.target_type = 'specific' AND n.user_id = ?))",
         [$since, $active ? 'pro' : 'free', $user['id']],
@@ -1434,6 +1453,7 @@ function user_data_export(int $id): array
                 'notes' => $r['notes'], 'requested' => $time($r['created_at'])],
                 $all("SELECT * FROM payouts WHERE user_id = ? ORDER BY id")),
         ],
+        'team' => class_exists('Teams', false) ? Teams::export($id) : null,
     ];
     return $out;
 }

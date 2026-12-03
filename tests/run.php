@@ -5,7 +5,7 @@
 //
 //   php tests/run.php [app-url] [group ...]      e.g.  php tests/run.php http://127.0.0.1:8091 sso
 //
-// Groups: auth, sso, payments, mail, admin, api, billing, invoices, affiliates (default: all). Only run this against a TEST database: it deletes users
+// Groups: auth, sso, payments, mail, admin, api, billing, invoices, affiliates, teams (default: all). Only run this against a TEST database: it deletes users
 // whose email ends in @example.test and rewrites the sign-in settings.
 
 if (PHP_SAPI !== 'cli') {
@@ -13,7 +13,7 @@ if (PHP_SAPI !== 'cli') {
 }
 
 $APP = rtrim($argv[1] ?? 'http://127.0.0.1:8091', '/');
-$GROUPS = array_slice($argv, 2) ?: ['auth', 'sso', 'payments', 'mail', 'admin', 'api', 'billing', 'invoices', 'affiliates'];
+$GROUPS = array_slice($argv, 2) ?: ['auth', 'sso', 'payments', 'mail', 'admin', 'api', 'billing', 'invoices', 'affiliates', 'teams'];
 
 require __DIR__ . '/../config.php';
 require __DIR__ . '/../database.php';
@@ -2802,6 +2802,223 @@ if (in_array('affiliates', $GROUPS, true)) {
     q("DELETE FROM users WHERE email LIKE '%@lxaff.test'");
     q("DELETE FROM subscription_plans WHERE name LIKE 'LX Aff %'");
     foreach ($keepAff as $k => $v) {
+        if ($v === null) {
+            q("DELETE FROM settings WHERE `key` = ?", [$k]);
+        } else {
+            set_setting($k, $v);
+        }
+    }
+    fresh_limits();
+}
+
+if (in_array('teams', $GROUPS, true)) {
+    section('teams: a plan with seats, invites by email');
+    fresh_limits();
+    $ROOT = dirname(__DIR__);
+    $teamSettings = [
+        'billing_enabled' => '1', 'pricing_model' => 'fixed', 'api_enabled' => '1', 'trial_days' => '0',
+        'webhooks_enabled' => '1', 'webhook_url' => "$IDP/hooks", 'webhook_events' => 'team.member_joined,team.member_left', 'webhook_secret' => 'whsec_lxteam',
+        'disable_email_verify' => '0',
+    ];
+    $keepTeam = [];
+    foreach (array_keys($teamSettings) as $k) {
+        $keepTeam[$k] = setting_fresh($k);
+    }
+    foreach ($teamSettings as $k => $v) {
+        set_setting($k, $v);
+    }
+    hooks(['status' => 200]);
+    q("DELETE FROM users WHERE email LIKE '%@lxteam.test'");
+    q("DELETE FROM subscription_plans WHERE name LIKE 'LX Team %'");
+    q("DELETE FROM webhook_deliveries WHERE event LIKE 'team.%'");
+    q("INSERT INTO subscription_plans (name, amount, prices, duration_days, is_active, features, seats) VALUES ('LX Team Trio', 30, ?, 30, 1, '', 3)", [json_encode(['USD' => '30'])]);
+    $trio = (int) db()->lastInsertId();
+    $oid = make_user('owner@lxteam.test', ['name' => 'Olive Owner']);
+    q("UPDATE users SET plan_id = ?, expires_at = DATE_ADD(NOW(), INTERVAL 30 DAY) WHERE id = ?", [$trio, $oid]);
+    $ownerUntil = row("SELECT expires_at FROM users WHERE id = ?", [$oid])['expires_at'];
+    $amy = make_user('amy@lxteam.test', ['name' => 'Amy Adams']);
+    $ben = make_user('ben@lxteam.test', ['name' => 'Ben Brown']);
+    $cat = make_user('cat@lxteam.test', ['name' => 'Cat Cole']);
+    $hookCount = fn($event) => (int) row("SELECT COUNT(*) c FROM webhook_deliveries WHERE event = ?", [$event])['c'];
+    $linkIn = fn($r) => preg_match('#team/join/([a-f0-9]{48})#', $r['body'], $m) ? $m[1] : null;
+
+    $cb = new Browser();
+    login($cb, 'cat@lxteam.test', 'correct horse battery');
+    $tp = $cb->get("$APP/team");
+    check('the Team page is in the menu', strpos($tp['body'], 'href="' . url('team') . '"') !== false || body_has($tp, '/team"'));
+    check('without a team plan it points to the plans that have seats', body_has($tp, 'Bring your team on one plan') && body_has($tp, 'LX Team Trio · 3 people'));
+    $sp = $cb->get("$APP/subscription");
+    check('plan cards say how many people a plan covers', body_has($sp, 'For up to 3 people'));
+
+    $ob = new Browser();
+    login($ob, 'owner@lxteam.test', 'correct horse battery');
+    $tp = $ob->get("$APP/team");
+    check('an owner gets a team named after them', body_has($tp, "Olive's team") && (int) row("SELECT COUNT(*) c FROM teams WHERE owner_id = ?", [$oid])['c'] === 1);
+    check('...with their own seat counted', preg_match('/1 <span[^>]*>of 3</', $tp['body']) === 1);
+    $r = $ob->post("$APP/team/invite", ['_csrf' => Browser::csrf($tp['body']), 'email' => 'owner@lxteam.test']);
+    check('inviting yourself is refused', body_has($r, "That's your own email"));
+    $r = $ob->post("$APP/team/invite", ['_csrf' => Browser::csrf($r['body']), 'email' => 'not an email']);
+    check('so is an address that is not one', body_has($r, 'Enter a valid email address'));
+    $r = $ob->post("$APP/team/invite", ['_csrf' => Browser::csrf($r['body']), 'email' => ' Amy@LXteam.test ']);
+    $amyToken = $linkIn($r);
+    $inv = row("SELECT * FROM team_members WHERE email = 'amy@lxteam.test'");
+    check('an invite is sent, and its link shown once to share by hand', body_has($r, 'Invite sent to amy@lxteam.test') && $amyToken !== null);
+    check('...only a hash of the link is kept', $inv && $inv['user_id'] === null && $amyToken !== null && $inv['token_hash'] === hash('sha256', $amyToken) && strpos(json_encode($inv), $amyToken) === false);
+    $again = $ob->get("$APP/team");
+    check('...and the link is not shown again', $linkIn($again) === null);
+    $logged = false;
+    for ($i = 0; $i < 20 && !$logged; $i++) {
+        $logged = (bool) row("SELECT id FROM email_logs WHERE recipient = 'amy@lxteam.test' AND template_slug = 'team_invite'");
+        if (!$logged) usleep(250000);
+    }
+    check('the invite goes out with the team_invite email', $logged);
+    $r = $ob->post("$APP/team/invite", ['_csrf' => Browser::csrf($again['body']), 'email' => 'ben@lxteam.test']);
+    $benToken = $linkIn($r);
+    $r = $ob->post("$APP/team/invite", ['_csrf' => Browser::csrf($r['body']), 'email' => 'cat@lxteam.test']);
+    check('open invites hold seats: a third is refused on a 3-seat plan', body_has($r, 'Every seat is taken') && !row("SELECT id FROM team_members WHERE email = 'cat@lxteam.test'"));
+
+    section('teams: joining with the link');
+    $gb = new Browser();
+    $jp = $gb->get("$APP/team/join/$amyToken");
+    check('signed out, the link explains the invite and asks to sign in', body_has($jp, "Join Olive's team") && body_has($jp, 'amy@lxteam.test') && body_has($jp, 'Sign in'));
+    $after = login($gb, 'amy@lxteam.test', 'correct horse battery');
+    check('...and after signing in it comes straight back to the invite', strpos(path_of($after), "/team/join/$amyToken") !== false && body_has($after, 'Join the team'));
+    $bb = new Browser();
+    login($bb, 'ben@lxteam.test', 'correct horse battery');
+    $wrong = $bb->get("$APP/team/join/$amyToken");
+    check('someone signed in with another email cannot take it', body_has($wrong, 'This invite is for amy@lxteam.test') && !body_has($wrong, 'Join the team</button>'));
+    $r = $bb->post("$APP/team/join/$amyToken", ['_csrf' => Browser::csrf($wrong['body'])]);
+    check('...not even by posting the form', row("SELECT user_id FROM team_members WHERE email = 'amy@lxteam.test'")['user_id'] === null);
+    $joined = $gb->post("$APP/team/join/$amyToken", ['_csrf' => Browser::csrf($after['body'])]);
+    $m = row("SELECT * FROM team_members WHERE email = 'amy@lxteam.test'");
+    check('the invited person joins', body_has($joined, "Welcome to Olive's team") && (int) $m['user_id'] === $amy && $m['joined_at'] !== null && $m['token_hash'] === null, preg_match('#alert-error">(.*?)</div>#s', $joined['body'], $em) ? trim(strip_tags($em[1])) : 'no alert');
+    check('...and the team.member_joined webhook goes out', $hookCount('team.member_joined') === 1);
+    $payload = json_decode((string) row("SELECT payload FROM webhook_deliveries WHERE event = 'team.member_joined'")['payload'], true);
+    check('...naming the team, the owner and the member', ($payload['data']['team']['name'] ?? '') === "Olive's team" && ($payload['data']['member']['email'] ?? '') === 'amy@lxteam.test'
+        && ($payload['data']['owner']['email'] ?? '') === 'owner@lxteam.test' && ($payload['data']['member']['active'] ?? false) === true);
+    $reuse = $gb->get("$APP/team/join/$amyToken");
+    check('a used link stops working', body_has($reuse, "This invite isn't valid"));
+    $dash = $gb->get("$APP/dashboard");
+    check("a member has access, until the owner's end date", body_has($dash, "Olive's team") && body_has($dash, 'Active until ' . date('M j, Y', strtotime($ownerUntil))));
+    $sub = $gb->get("$APP/subscription");
+    check('their subscription page says the team covers them', body_has($sub, "You have access through Olive's team"));
+    $mine = $gb->get("$APP/team");
+    check('their Team page shows whose plan they are on', body_has($mine, 'On Olive Owner') && body_has($mine, 'Leave team'));
+    $key = make_key($gb, $amy, 'read', 'Team');
+    $me = api('GET', 'me', $key);
+    check('the API shows the access and the team', ($me['json']['data']['subscription']['active'] ?? null) === true && ($me['json']['data']['subscription']['team']['name'] ?? '') === "Olive's team"
+        && ($me['json']['data']['active'] ?? null) === true, substr($me['body'], 0, 300));
+    $plansApi = api('GET', 'plans', $key);
+    $trioApi = array_values(array_filter($plansApi['json']['data'] ?? [], fn($p) => ($p['id'] ?? 0) === $trio));
+    check('...and how many seats each plan has', ($trioApi[0]['seats'] ?? null) === 3);
+    $notOwner = $gb->post("$APP/team/remove", ['_csrf' => Browser::csrf($mine['body']), 'member' => (string) $m['id']]);
+    check('a member cannot remove people', body_has($notOwner, 'That person is not on your team') && row("SELECT id FROM team_members WHERE id = ?", [$m['id']]) !== null);
+
+    section('teams: seats, plan changes and the end of the plan');
+    $bj = $bb->get("$APP/team/join/$benToken");
+    $bb->post("$APP/team/join/$benToken", ['_csrf' => Browser::csrf($bj['body'])]);
+    check('the second member fills the last seat', (int) row("SELECT COUNT(*) c FROM team_members WHERE joined_at IS NOT NULL AND email IN ('amy@lxteam.test','ben@lxteam.test')")['c'] === 2);
+    q("UPDATE team_members SET joined_at = DATE_SUB(NOW(), INTERVAL 1 DAY) WHERE email = 'amy@lxteam.test'");
+    $adm = new Browser();
+    make_user('admin@lxteam.test', ['name' => 'Team Admin', 'role' => 'Admin']);
+    login($adm, 'admin@lxteam.test', 'correct horse battery');
+    $ep = $adm->get("$APP/admin/plans/edit/$trio");
+    check('the plan form has a seats field', strpos($ep['body'], 'name="seats"') !== false && strpos($ep['body'], 'value="3"') !== false);
+    $adm->post("$APP/admin/plans/edit/$trio", ['_csrf' => Browser::csrf($ep['body']), 'name' => 'LX Team Trio', 'prices' => ['USD' => '30'], 'duration_days' => '30',
+        'features' => '', 'is_active' => '1', 'normal_discount_type' => 'none', 'normal_discount_value' => '0', 'campaign_discount_type' => 'percentage', 'campaign_discount_value' => '0', 'seats' => '2', 'trial_days' => '0']);
+    check('an admin can change the seats, and it is logged', (int) row("SELECT seats FROM subscription_plans WHERE id = ?", [$trio])['seats'] === 2
+        && strpos((string) (row("SELECT detail FROM admin_log WHERE action = 'plan.updated' ORDER BY id DESC LIMIT 1")['detail'] ?? ''), 'seats') !== false);
+    $bd = $bb->get("$APP/dashboard");
+    $ad = $gb->get("$APP/dashboard");
+    check('with fewer seats, the member who joined last loses access', body_has($bd, 'Free') && !body_has($bd, "Olive's team"));
+    check('...and the first keeps it', body_has($ad, 'Active until'));
+    $bt = $bb->get("$APP/team");
+    check('the one left out is told why', body_has($bt, 'No seat') && body_has($bt, 'joined before you'));
+    $ot = $ob->get("$APP/team");
+    check('the owner sees who has no seat', body_has($ot, 'No seat') && body_has($ot, 'Has access'));
+    q("UPDATE subscription_plans SET seats = 3 WHERE id = ?", [$trio]);
+    $bd = $bb->get("$APP/dashboard");
+    check('more seats give access back', body_has($bd, 'Active until'));
+
+    q("UPDATE users SET expires_at = DATE_SUB(NOW(), INTERVAL 1 HOUR) WHERE id = ?", [$oid]);
+    $ad = $gb->get("$APP/dashboard");
+    $at = $gb->get("$APP/team");
+    check("when the owner's plan ends, the members' access ends with it", body_has($ad, 'Free') && body_has($at, 'Plan ended'));
+    $ot = $ob->get("$APP/team");
+    check('...and the owner is told the team has no access', body_has($ot, "Your plan doesn't include a team right now") && strpos($ot['body'], 'name="email"') === false);
+    q("UPDATE users SET expires_at = DATE_ADD(NOW(), INTERVAL 60 DAY) WHERE id = ?", [$oid]);
+    $ad = $gb->get("$APP/dashboard");
+    check("a renewal reaches the members at once, with the owner's new date", body_has($ad, 'Active until ' . date('M j, Y', strtotime('+60 days'))));
+    q("UPDATE users SET expires_at = DATE_ADD(NOW(), INTERVAL 90 DAY), plan_id = NULL WHERE id = ?", [$amy]);
+    $ad = $gb->get("$APP/dashboard");
+    check('a member with a longer plan of their own keeps their own date', body_has($ad, 'Active until ' . date('M j, Y', strtotime('+90 days'))));
+    q("UPDATE users SET expires_at = NULL WHERE id = ?", [$amy]);
+
+    section('teams: leaving, removing, cancelling and resending');
+    $bt = $bb->get("$APP/team");
+    $r = $bb->post("$APP/team/leave", ['_csrf' => Browser::csrf($bt['body'])]);
+    check('a member can leave', body_has($r, "You left Olive's team") && !row("SELECT id FROM team_members WHERE email = 'ben@lxteam.test'"));
+    $left = json_decode((string) (row("SELECT payload FROM webhook_deliveries WHERE event = 'team.member_left' ORDER BY id DESC LIMIT 1")['payload'] ?? ''), true);
+    check('...with the team.member_left webhook, by the member', ($left['data']['by'] ?? '') === 'member' && ($left['data']['member']['email'] ?? '') === 'ben@lxteam.test');
+    $ot = $ob->get("$APP/team");
+    $amyRow = row("SELECT id FROM team_members WHERE email = 'amy@lxteam.test'");
+    $r = $ob->post("$APP/team/remove", ['_csrf' => Browser::csrf($ot['body']), 'member' => (string) $amyRow['id']]);
+    $ad = $gb->get("$APP/dashboard");
+    check('the owner can remove someone, who loses access', body_has($r, 'amy@lxteam.test is no longer on your team') && body_has($ad, 'Free'));
+    $left = json_decode((string) (row("SELECT payload FROM webhook_deliveries WHERE event = 'team.member_left' ORDER BY id DESC LIMIT 1")['payload'] ?? ''), true);
+    check('...the webhook says the owner did it', ($left['data']['by'] ?? '') === 'owner');
+    $r = $ob->post("$APP/team/invite", ['_csrf' => Browser::csrf($r['body']), 'email' => 'cat@lxteam.test']);
+    $catToken = $linkIn($r);
+    $catRow = row("SELECT * FROM team_members WHERE email = 'cat@lxteam.test'");
+    $r = $ob->post("$APP/team/resend", ['_csrf' => Browser::csrf($r['body']), 'member' => (string) $catRow['id']]);
+    $catToken2 = $linkIn($r);
+    $old = $cb->get("$APP/team/join/$catToken");
+    check('sending again makes a new link, and the old one stops working', $catToken2 !== null && $catToken2 !== $catToken && body_has($old, "This invite isn't valid"));
+    q("UPDATE team_members SET invite_expires_at = DATE_SUB(NOW(), INTERVAL 1 MINUTE) WHERE id = ?", [$catRow['id']]);
+    $exp = $cb->get("$APP/team/join/$catToken2");
+    check('an invite runs out after its days', body_has($exp, 'This invite ran out'));
+    $r = $cb->post("$APP/team/join/$catToken2", ['_csrf' => Browser::csrf($exp['body'])]);
+    check('...and cannot be used then', row("SELECT user_id FROM team_members WHERE id = ?", [$catRow['id']])['user_id'] === null);
+    $ot = $ob->get("$APP/team");
+    check('the owner sees it ran out', body_has($ot, 'Expired'));
+    $r = $ob->post("$APP/team/remove", ['_csrf' => Browser::csrf($ot['body']), 'member' => (string) $catRow['id']]);
+    check('an invite can be cancelled', body_has($r, 'The invite to cat@lxteam.test is cancelled') && !row("SELECT id FROM team_members WHERE id = ?", [$catRow['id']]));
+    $r = $ob->post("$APP/team/rename", ['_csrf' => Browser::csrf($r['body']), 'name' => '<b>Olive</b> & Co']);
+    check('the team can be renamed, shown safely', (string) row("SELECT name FROM teams WHERE owner_id = ?", [$oid])['name'] === '<b>Olive</b> & Co'
+        && strpos($r['body'], '<b>Olive</b>') === false && strpos($r['body'], '&lt;b&gt;Olive&lt;/b&gt; &amp; Co') !== false);
+
+    section('teams: one team per person');
+    $o2 = make_user('owner2@lxteam.test', ['name' => 'Otto Other']);
+    q("UPDATE users SET plan_id = ?, expires_at = DATE_ADD(NOW(), INTERVAL 30 DAY) WHERE id = ?", [$trio, $o2]);
+    $r = $ob->post("$APP/team/invite", ['_csrf' => Browser::csrf($r['body']), 'email' => 'amy@lxteam.test']);
+    $t1 = $linkIn($r);
+    $aj = $gb->get("$APP/team/join/$t1");
+    $gb->post("$APP/team/join/$t1", ['_csrf' => Browser::csrf($aj['body'])]);
+    $o2b = new Browser();
+    login($o2b, 'owner2@lxteam.test', 'correct horse battery');
+    $p2 = $o2b->get("$APP/team");
+    $r2 = $o2b->post("$APP/team/invite", ['_csrf' => Browser::csrf($p2['body']), 'email' => 'amy@lxteam.test']);
+    $t2 = $linkIn($r2);
+    $aj2 = $gb->get("$APP/team/join/$t2");
+    check('someone on a team cannot join a second one', body_has($aj2, "You're already on a team"));
+    $au = $adm->get("$APP/admin/users/edit/$amy");
+    check("the admin sees a member's team on their page", body_has($au, "Olive Owner</a>'s team") && body_has($au, 'has access through it'));
+    $ou = $adm->get("$APP/admin/users/edit/$oid");
+    check("...and an owner's", body_has($ou, 'Runs <b>Olive</b> & Co') || body_has($ou, 'Runs &lt;b&gt;Olive&lt;/b&gt; &amp; Co'));
+    require_once "$ROOT/services/Teams.php";
+    $export = user_data_export($oid);
+    check("the owner's data download lists the team", ($export['team']['role'] ?? '') === 'owner' && in_array('amy@lxteam.test', array_column($export['team']['members'] ?? [], 'email'), true));
+    q("DELETE FROM users WHERE id = ?", [$oid]);
+    check("deleting the owner's account removes the team", !row("SELECT id FROM teams WHERE owner_id = ?", [$oid]) && !row("SELECT id FROM team_members WHERE email = 'amy@lxteam.test' AND team_id NOT IN (SELECT id FROM teams WHERE owner_id = ?)", [$o2]));
+
+    set_setting('billing_enabled', '0');
+    $off = $cb->request('GET', "$APP/team");
+    check('with billing off there is no Team page', $off['status'] === 404);
+
+    q("DELETE FROM users WHERE email LIKE '%@lxteam.test'");
+    q("DELETE FROM subscription_plans WHERE name LIKE 'LX Team %'");
+    q("DELETE FROM webhook_deliveries WHERE event LIKE 'team.%'");
+    foreach ($keepTeam as $k => $v) {
         if ($v === null) {
             q("DELETE FROM settings WHERE `key` = ?", [$k]);
         } else {

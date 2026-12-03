@@ -131,6 +131,24 @@
                         <small style="color: var(--text-3); font-size: 11px; margin-top: 6px; display: block;">Changing this sets the expiry relative to today.</small>
                     </div>
                 </div>
+                <?php
+                // Teams (services/Teams.php): the team this user joined, or runs
+                $uTeam = class_exists('Teams', false) ? Teams::access((int) $user['id']) : null;
+                $uOwns = class_exists('Teams', false) ? Teams::ofOwner((int) $user['id']) : null;
+                ?>
+                <?php if ($uTeam || $uOwns): ?>
+                    <div style="margin-top: 16px; padding: 12px 14px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface-2); font-size: 13px; color: var(--text);">
+                        <i class="fas fa-user-group" aria-hidden="true" style="margin-right: 6px; color: var(--accent-ink);"></i>
+                        <?php if ($uTeam): ?>
+                            On <a href="<?= url('admin/users/edit/' . $uTeam['owner_id']) ?>" style="color: var(--accent-ink); font-weight: 600;"><?= htmlspecialchars($uTeam['owner']) ?></a>'s team, <?= htmlspecialchars($uTeam['team']) ?>:
+                            <?= $uTeam['active'] ? 'has access through it' . ($uTeam['until'] ? ' until ' . local_date($uTeam['until'], 'M j, Y') : '') : ($uTeam['owner_active'] ? 'no seat free' : "the owner's plan has ended") ?>.
+                            The days above are this member's own.
+                        <?php else: ?>
+                            <?php $uCount = Teams::taken((int) $uOwns['id']); $uSeats = Teams::seatsOf($user); ?>
+                            Runs <?= htmlspecialchars($uOwns['name']) ?>: <?= $uCount ?> <?= $uCount === 1 ? 'person' : 'people' ?> joined or invited, of <?= max(0, $uSeats - 1) ?> seat<?= $uSeats - 1 === 1 ? '' : 's' ?> on the plan.
+                        <?php endif; ?>
+                    </div>
+                <?php endif; ?>
                 <?php if (!empty($user['plan_id']) || (!empty($user['expires_at']) && strtotime($user['expires_at']) > time()) || (int)($user['extension'] ?? 0) === 1): ?>
                 <div style="display: flex; justify-content: flex-end; margin-top: 12px;">
                     <button type="button" class="btn btn-ghost" style="color: var(--danger, #e5484d);"

@@ -651,6 +651,9 @@
                         <?php endif; ?>
                         <div class="plan-price"><?= format_currency($offer['price'], $planCur) ?> <span>/ <?= $days === 30 ? 'month' : ($days === 365 ? 'year' : $days . ' days') ?></span></div>
                         <ul class="plan-features">
+                            <?php if ((int) ($plan['seats'] ?? 1) > 1): ?>
+                                <li><i class="fas fa-check" aria-hidden="true"></i> For up to <?= (int) $plan['seats'] ?> people</li>
+                            <?php endif; ?>
                             <?php foreach ($features as $feature): ?>
                                 <li><i class="fas fa-check" aria-hidden="true"></i> <?= htmlspecialchars((string) preg_replace('/^[\p{So}\x{2022}\x{FE0F}*\-\s]+/u', '', $feature)) ?></li>
                             <?php endforeach; ?>

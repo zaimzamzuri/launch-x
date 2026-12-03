@@ -47,4 +47,4 @@ Notes for anyone changing this code, people and coding agents alike. The rules i
 - Pages must not scroll sideways on a 390 px phone.
 
 ## Tests
-End-to-end tests in [tests/run.php](tests/run.php) drive a running copy of the app like a browser. How to run them: [tests/README.md](tests/README.md). Run the groups your change touches (`auth`, `sso`, `payments`, `mail`, `admin`, `api`, `billing`, `invoices`), and `php -l` every changed file.
+End-to-end tests in [tests/run.php](tests/run.php) drive a running copy of the app like a browser. How to run them: [tests/README.md](tests/README.md). Run the groups your change touches (`auth`, `sso`, `payments`, `mail`, `admin`, `api`, `billing`, `invoices`, `affiliates`, `teams`), and `php -l` every changed file.

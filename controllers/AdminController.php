@@ -1637,6 +1637,7 @@ class AdminController
             $recurringTracking = isset($_POST['recurring_tracking']) ? 1 : 0;
             $stripePriceId = trim($_POST['stripe_price_id'] ?? '');
             $trialDays = max(0, min(365, (int) ($_POST['trial_days'] ?? 0)));
+            $seats = max(1, min(Teams::MAX_SEATS, (int) ($_POST['seats'] ?? 1)));
 
             // Per-currency prices: prices[USD]=12.00, prices[MYR]=50.00, ... The legacy `amount`
             // column is kept = the default currency's price (also the fallback when a user's
@@ -1644,9 +1645,9 @@ class AdminController
             [$pricesJson, $amount] = $this->parsePlanPrices($_POST['prices'] ?? [], $amount);
 
             if (!empty($name)) {
-                $stmt = db()->prepare("INSERT INTO subscription_plans (name, amount, prices, normal_discount_type, normal_discount_value, duration_days, features, is_active, campaign_discount_type, campaign_discount_value, payment_link_url, stripe_promo_code, recurring_tracking, stripe_price_id, trial_days) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
-                $stmt->execute([$name, $amount, $pricesJson, $normalDiscountType, $normalDiscountValue, $durationDays, $features, $isActive, $campaignDiscountType, $campaignDiscountValue, $paymentLinkUrl, $stripePromoCode, $recurringTracking, $stripePriceId, $trialDays]);
-                admin_log('plan.created', ['plan', db()->lastInsertId(), $name], array_filter(['prices' => $pricesJson, 'days' => (int) $durationDays, 'trial_days' => $trialDays]));
+                $stmt = db()->prepare("INSERT INTO subscription_plans (name, amount, prices, normal_discount_type, normal_discount_value, duration_days, features, is_active, campaign_discount_type, campaign_discount_value, payment_link_url, stripe_promo_code, recurring_tracking, stripe_price_id, trial_days, seats) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
+                $stmt->execute([$name, $amount, $pricesJson, $normalDiscountType, $normalDiscountValue, $durationDays, $features, $isActive, $campaignDiscountType, $campaignDiscountValue, $paymentLinkUrl, $stripePromoCode, $recurringTracking, $stripePriceId, $trialDays, $seats]);
+                admin_log('plan.created', ['plan', db()->lastInsertId(), $name], array_filter(['prices' => $pricesJson, 'days' => (int) $durationDays, 'trial_days' => $trialDays, 'seats' => $seats > 1 ? $seats : 0]));
 
                 redirect(url('admin/plans'));
             }
@@ -1684,18 +1685,19 @@ class AdminController
             $recurringTracking = isset($_POST['recurring_tracking']) ? 1 : 0;
             $stripePriceId = trim($_POST['stripe_price_id'] ?? '');
             $trialDays = max(0, min(365, (int) ($_POST['trial_days'] ?? 0)));
+            $seats = max(1, min(Teams::MAX_SEATS, (int) ($_POST['seats'] ?? ($plan['seats'] ?? 1))));
 
             [$pricesJson, $amount] = $this->parsePlanPrices($_POST['prices'] ?? [], $amount);
 
             if (!empty($name)) {
-                $stmt = db()->prepare("UPDATE subscription_plans SET name = ?, amount = ?, prices = ?, normal_discount_type = ?, normal_discount_value = ?, duration_days = ?, features = ?, is_active = ?, campaign_discount_type = ?, campaign_discount_value = ?, payment_link_url = ?, stripe_promo_code = ?, recurring_tracking = ?, stripe_price_id = ?, trial_days = ? WHERE id = ?");
-                $stmt->execute([$name, $amount, $pricesJson, $normalDiscountType, $normalDiscountValue, $durationDays, $features, $isActive, $campaignDiscountType, $campaignDiscountValue, $paymentLinkUrl, $stripePromoCode, $recurringTracking, $stripePriceId, $trialDays, $id]);
+                $stmt = db()->prepare("UPDATE subscription_plans SET name = ?, amount = ?, prices = ?, normal_discount_type = ?, normal_discount_value = ?, duration_days = ?, features = ?, is_active = ?, campaign_discount_type = ?, campaign_discount_value = ?, payment_link_url = ?, stripe_promo_code = ?, recurring_tracking = ?, stripe_price_id = ?, trial_days = ?, seats = ? WHERE id = ?");
+                $stmt->execute([$name, $amount, $pricesJson, $normalDiscountType, $normalDiscountValue, $durationDays, $features, $isActive, $campaignDiscountType, $campaignDiscountValue, $paymentLinkUrl, $stripePromoCode, $recurringTracking, $stripePriceId, $trialDays, $seats, $id]);
                 $changes = admin_log_changes($plan, [
                     'name' => $name, 'amount' => $amount, 'prices' => $pricesJson, 'normal_discount_type' => $normalDiscountType,
                     'normal_discount_value' => $normalDiscountValue, 'duration_days' => $durationDays, 'features' => $features,
                     'is_active' => $isActive, 'campaign_discount_type' => $campaignDiscountType, 'campaign_discount_value' => $campaignDiscountValue,
                     'payment_link_url' => $paymentLinkUrl, 'stripe_promo_code' => $stripePromoCode,
-                    'recurring_tracking' => $recurringTracking, 'stripe_price_id' => $stripePriceId, 'trial_days' => $trialDays,
+                    'recurring_tracking' => $recurringTracking, 'stripe_price_id' => $stripePriceId, 'trial_days' => $trialDays, 'seats' => $seats,
                 ]);
                 if ($changes) {
                     admin_log('plan.updated', ['plan', $id, $name], ['changes' => $changes]);

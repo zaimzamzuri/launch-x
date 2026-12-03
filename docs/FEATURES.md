@@ -2,7 +2,7 @@
 
 ## Summary
 
-**LaunchX** is a self-hosted, white-label SaaS starter written in **vanilla PHP** (no framework, no Composer, no third-party packages), on **MySQL 8 or MariaDB 10.4** or newer. It has what a paid software product needs: sign-up and sign-in, subscriptions and payments (Stripe, Bayarcash, and any payment method added as one file), numbered invoices with PDFs, tax by country, prices in several currencies, an affiliate program, a store with sales pages and guest checkout, sign-in with Google, GitHub, Microsoft, Apple, Facebook or your own single sign-on, two-step sign-in, an API with signed webhooks, a starter browser extension that signs in with the site's accounts, web push and an installable app (PWA), support tickets, and admin tools: backups, error and cron logs, and an optional file manager and SQLite explorer.
+**LaunchX** is a self-hosted, white-label SaaS starter written in **vanilla PHP** (no framework, no Composer, no third-party packages), on **MySQL 8 or MariaDB 10.4** or newer. It has what a paid software product needs: sign-up and sign-in, subscriptions and payments (Stripe, Bayarcash, and any payment method added as one file), team plans that several people share, numbered invoices with PDFs, tax by country, prices in several currencies, an affiliate program, a store with sales pages and guest checkout, sign-in with Google, GitHub, Microsoft, Apple, Facebook or your own single sign-on, two-step sign-in, an API with signed webhooks, a starter browser extension that signs in with the site's accounts, web push and an installable app (PWA), support tickets, and admin tools: backups, error and cron logs, and an optional file manager and SQLite explorer.
 
 **Who it's for:** founders and agencies who want to sell a SaaS or digital product on low-cost or shared hosting, with their own branding, prices and currencies, without wiring together many outside services.
 
@@ -12,10 +12,10 @@
 
 - **Sign-in and accounts**: registration with email verification (code or link), remember me, password reset, two-step sign-in with an authenticator app, sign-in with Google/GitHub/Microsoft/Apple/Facebook or any OpenID Connect single sign-on (only the ones the admin turns on), bot protection (honeypot and time trap on sign-up, Cloudflare Turnstile), rate limits, roles, impersonation, profile and payout details, and "Your data" (download it all, or delete the account).
 - **API and webhooks**: a versioned JSON API (`/api/v1`) with read and write keys for members and admins, rate limits, and HMAC-signed webhooks with retries. See [API.md](API.md).
-- **Subscriptions and payments**: a daily price or fixed plans, discounts for longer periods and sales campaigns, discount codes, free trials, a grace period when a renewal fails, Stripe (one-time payments and recurring payment links), Bayarcash (FPX), payment methods added as one file in `payments/`, redeeming payment-link purchases, and refunds and chargebacks handled for Stripe payments, recurring or once.
+- **Subscriptions and payments**: a daily price or fixed plans, discounts for longer periods and sales campaigns, discount codes, free trials, team plans with seats (the buyer invites people by email), a grace period when a renewal fails, Stripe (one-time payments and recurring payment links), Bayarcash (FPX), payment methods added as one file in `payments/`, redeeming payment-link purchases, and refunds and chargebacks handled for Stripe payments, recurring or once.
 - **Invoices and tax**: a numbered invoice for every paid payment and order, as a private page and a PDF made without a library, with the buyer's company and tax ID; tax by country, added or included, with reverse charge for businesses abroad.
 - **Currencies**: each member's currency set by the address they sign up from, prices per currency for plans and store items, a currency switcher in the store, and Stripe amounts right for zero- and three-decimal currencies.
-- **Affiliate program**: referral links, commission for as long as a referred customer pays, a higher rate for affiliates on a paid plan, monthly payouts, rankings, and commissions taken back on refunds of recurring Stripe plans. One level only: one referrer per customer.
+- **Affiliate program**: referral links, commission for as long as a referred customer pays, a higher rate for affiliates on a paid plan, balances and monthly payouts kept apart per currency, rankings, and commissions taken back on refunds of recurring Stripe plans. One level only: one referrer per customer.
 - **Store**: sales pages with their own checkout, guest checkout, discount codes, delivery of a link or text after payment, tax by country, business details for the invoice, payment fees, and search, sharing and pixel settings for each page.
 - **Browser extension**: a starter Chrome side-panel extension (Manifest V3) that signs in with the site's accounts (bearer tokens), checks for an active plan and a minimum version, then shows an empty screen to build on; each download carries the site's branding.
 - **Email, notifications and PWA**: an SMTP sender with no dependencies, email templates in the database, Firebase web push, an in-app inbox, and an installable PWA with an offline page.
@@ -319,9 +319,19 @@
 - **Printable receipts** — Paid transactions expose a "Receipt" button showing a printable receipt with the site's branding.
 - **Payment result modals** — Post-payment status modals report success, pending, or failure/cancel based on the gateway status code.
 
+### Teams (several people on one plan)
+- **Seats per plan** — Each fixed plan has "People per plan (seats)" (`subscription_plans.seats`, default 1, up to 1000). The seats count the buyer, so a 5-seat plan covers its buyer, the team's owner, and 4 more people. Plan cards on the plan page and the home page say "For up to N people"; `GET /api/v1/plans` gives `seats`.
+- **Team page (`GET /team`)** — In the menu while billing is on. An owner sees the seats in use (their own counted) with a meter, the people who joined, the invites waiting, and a field to rename the team (made on first visit as "{first name}'s team"). A member sees whose plan they're on, since when, until when, and a Leave button. Anyone else sees the plans that have seats.
+- **Invites by email** — `POST /team/invite` sends the `team_invite` email template with a link that works for 14 days. The link is also shown once on the page, to send in a chat. Only a SHA-256 hash of its token is stored. 20 invites an hour per team; inviting your own email, someone already on the team, or past the free seats is refused. Invites waiting to be used hold a seat.
+- **Joining** — `GET /team/join/{token}` explains the invite. Signed out, it asks to sign in or make an account and keeps the invite in the session; the dashboard brings them straight back after sign-in. Joining needs an account with the invited email, one team per person (`team_members.user_id` is unique), and someone running a team of their own can't join another. The last seat is re-counted with the team row locked, so two people can't take it at once.
+- **Access worked out live** — `Teams::access()` gives a member the owner's end date while they hold a seat and the owner's access is on, computed from the owner's account each time (once per request), never copied: a renewal, refund, grace period or plan change reaches the whole team at once. `user_has_active_access()`, `isPro()`, `access_until()`, the dashboard, the plan page, the extension, push-notification audiences, the API and webhook user data all count it. A member who pays for their own plan keeps whichever lasts longer.
+- **Fewer seats than people** — If the owner moves to a plan with fewer seats, the members who joined first keep the seats and the others see "No seat" until one frees up; nobody is removed. When the owner's plan ends, members lose access with it, and the owner's page says so.
+- **Managing** — The owner sends an invite again (`POST /team/resend`, the old link stops working), cancels invites and removes people (`POST /team/remove`), and renames the team (`POST /team/rename`). Members leave with `POST /team/leave`. Deleting the owner's account removes the team.
+- **Admin and data** — Admin › Users › Edit shows the team a member is on (with a link to the owner) or the team an owner runs. Seat changes on a plan go in the activity log. "Your data" includes the team (and, for an owner, the people invited). Webhooks `team.member_joined` and `team.member_left` (with `by`: `member` or `owner`); `/api/v1/me` gives `subscription.team`.
+
 ### What happens on every payment
 - **Server-side purchase events** — Each paid transaction sends Meta `Purchase` and TikTok `PlaceAnOrder` server-side events with hashed user data and the order value, unless the buyer declined tracking.
-- **Affiliate commission crediting** — On payment, a referred (non-self) buyer credits commission at a Pro/free rate (`affiliate_rate_pro`/`affiliate_rate_free`, default 30%/10%) depending on the referrer's current subscription, gated by `affiliate_enabled`.
+- **Affiliate commission crediting** — On payment, a referred (non-self) buyer credits commission at a Pro/free rate (`affiliate_rate_pro`/`affiliate_rate_free`, default 30%/10%) depending on the referrer's current subscription, on the price without tax and in the currency paid, gated by `affiliate_enabled`.
 - **Lifetime Value (LTV) tracking** — Every paid charge increments `customer_value`; refunds/disputes decrement it (floored at 0).
 
 ---
@@ -411,7 +421,8 @@ Members earn commission on the customers they refer, for as long as those custom
 ### Commission rates and earnings
 - **Two commission-rate tiers** — Paid ("Pro") affiliates earn `affiliate_rate_pro` (default 30%), free ones `affiliate_rate_free` (default 10%); chosen automatically based on whether the *affiliate* has an active subscription at the time of sale. (This is two rate tiers on a single-tier referral — not a multi-level structure.)
 - **Commission for as long as they pay** — One-time payments by a referred member always earn commission. Recurring Stripe payments (first and renewals) earn it only on plans with recurring tracking on. Redeemed orders never do.
-- **Every payment method** — Commission rows are written where every paid plan is granted, whichever method took the payment; each row records amount, rate, commission, the referred user, and a `source_invoice_id`.
+- **Every payment method** — Commission rows are written where every paid plan is granted, whichever method took the payment; each row records amount, rate, commission, its currency (`currency_code`), the referred user, and a `source_invoice_id`.
+- **One currency per amount** — A commission is in the currency its payment was made in; a renewal's commission is worked out on the price before tax. Balances, payouts, rankings, statistics and CSV downloads keep each currency apart and never add different currencies together. Commissions made before 1.4.0 get the currency of their payment when you migrate, else the main currency.
 - **Self-referral protection** — Skipped when a user's `affiliate_id` equals their own ID.
 - **Upgrade prompt** — Free affiliates see their current rate and a prompt to upgrade for the higher rate.
 
@@ -420,8 +431,8 @@ Members earn commission on the customers they refer, for as long as those custom
 - **Partial-refund safety** — Partial refunds are detected and left in place; only full reversals trigger clawback.
 
 ### Affiliate dashboard (`GET /affiliate`)
-- **Stat cards** — Month Earnings, Lifetime Earnings, current Earning Rate, and Total Referrals.
-- **Withdrawal progress bar** — Live meter of unpaid "cycle earnings" vs. the `affiliate_minimum_payout` threshold (seeded 100, 50 if unset, in the site currency).
+- **Stat cards** — Month Earnings, Lifetime Earnings (one line per currency when there's more than one), current Earning Rate, and Total Referrals.
+- **Withdrawal progress bar** — Live meter of unpaid "cycle earnings" vs. the minimum payout, one bar per currency: `affiliate_minimum_payout` (seeded 100, 50 if unset) for the main currency, `affiliate_minimum_payouts` (JSON, from "Minimum payout in other currencies") for the others; a currency with no minimum is paid whatever its balance.
 - **Payout schedule** — Shows the monthly payout day (`affiliate_payout_day`, default the 15th) and that smaller balances roll over.
 - **Recent previews** — Latest 5 referrals, latest 5 commission entries, and recent payout requests, each with "View All" links.
 - **Privacy masking for free users** — Non-Pro affiliates see referred users' names/emails partially masked (e.g. `j****n@gmail.com`) with an "Upgrade to see details" link; Pro affiliates see full details.
@@ -434,15 +445,15 @@ Members earn commission on the customers they refer, for as long as those custom
 
 ### Payout methods and payouts
 - **Multiple payout methods per affiliate** — Local Bank, International Bank (SWIFT + country), and E-Wallet/Crypto (PayPal, Wise, crypto wallet + network), saved on the profile (see §2 Profile).
-- **Automated monthly payout generation** — `checkAndGeneratePayouts()` runs once per month on/after the payout day, aggregates each affiliate's unpaid commissions before the cycle cutoff, and for those at/above the minimum creates a `processing` payout, snapshots bank details, links the earnings, and logs the run (guarded by a `last_payout_run` month flag).
+- **Automated monthly payout generation** — `checkAndGeneratePayouts()` runs once per month on/after the payout day, aggregates each affiliate's unpaid commissions before the cycle cutoff, and for each currency at/above its minimum creates a `processing` payout in that currency, snapshots bank details, links the earnings, and logs the run (guarded by a `last_payout_run` month flag).
 - **Carry-forward of sub-threshold balances** — Affiliates below the minimum keep their unpaid earnings for the next cycle; nothing is lost. Affiliates with no payout details for their chosen method get no payout either, and their balance carries forward.
 
 ### Rankings (`GET /affiliate/rankings`)
-- **Monthly and lifetime leaderboards** — A toggle switches between current-month and all-time top-10 by total commission.
+- **Monthly and lifetime leaderboards** — A toggle switches between current-month and all-time top-10 by total commission, in one currency at a time ("Commissions in" picks it when commissions came in more than one).
 - **"Your current position" card** — Computes and highlights the user's exact rank and period total, with their row highlighted in the top-10 if present.
 
 ### Settings
-- `affiliate_enabled` (seeded off), `affiliate_rate_pro` (30) / `affiliate_rate_free` (10), `affiliate_minimum_payout` (seeded 100; 50 if unset), `affiliate_payout_day` (15), `affiliate_cookies_enabled` (seeded off) / `affiliate_cookie_duration` (seeded 7 days; 30 if unset).
+- `affiliate_enabled` (seeded off), `affiliate_rate_pro` (30) / `affiliate_rate_free` (10), `affiliate_minimum_payout` (seeded 100; 50 if unset) and `affiliate_minimum_payouts` (per other currency), `affiliate_payout_day` (15), `affiliate_cookies_enabled` (seeded off) / `affiliate_cookie_duration` (seeded 7 days; 30 if unset).
 
 *(Admin-side payout management is covered in §12.)*
 
@@ -642,7 +653,7 @@ LaunchX includes a starter Chrome extension (Manifest V3, side panel) that signs
 - **Errors returned** — Returns `true` or a human-readable error string, surfaced by the admin test tool.
 
 ### Email templates and placeholders
-- **Template-driven transactional emails** — `send_template_mail($to, $slug, $data)` loads a row from `email_templates`, substitutes `{{placeholder}}` tokens in subject + body, and sends. Slugs include `email_verification`, `plan_expiry_warning`, `plan_expired`, `forgot_password`, `order_confirmation`, etc.
+- **Template-driven transactional emails** — `send_template_mail($to, $slug, $data)` loads a row from `email_templates`, substitutes `{{placeholder}}` tokens in subject + body, and sends. Slugs include `email_verification`, `plan_expiry_warning`, `plan_expired`, `forgot_password`, `order_confirmation`, `team_invite`, etc.
 - **Automatic `{{app_name}}` injection** — Every templated send auto-fills `{{app_name}}` from settings.
 - **Placeholders** — Any `$data` key becomes a `{{key}}` in subject and body.
 
@@ -744,7 +755,7 @@ All routes are guarded by `authMiddleware` + `roleMiddleware('Admin')` (except `
 - **All Users directory** — `GET /admin/users` lists every user (50/page, newest first) with a live search matching name, email, and inviter name/email. Each row joins plan name, inviter, and computed lifetime + current-month commission.
 - **Per-user activity & status columns** — Plan status (PRO badge with exact days-left and expiry, or "Free"), join date, last-login ("Never" if absent), referral source, and monthly/lifetime commission.
 - **Create user manually** — `GET/POST /admin/users/create` adds name, email, phone, password, role, and optional "pro_days"; auto-verifies the email, blocks duplicate email/phone, and stamps the site's default currency.
-- **Edit user (full profile)** — `GET/POST /admin/users/edit/{id}` edits name/email/phone/role, optional password reset, expiry, plan, the extension flag, and the complete payout profile. Rejects a phone already used by another account.
+- **Edit user (full profile)** — `GET/POST /admin/users/edit/{id}` edits name/email/phone/role, optional password reset, expiry, plan, the extension flag, and the complete payout profile, and shows the team the user is on or runs. Rejects a phone already used by another account.
 - **Delete user (with cascade)** — `POST /admin/users/delete/{id}` removes a user; subscriptions, earnings, and payouts cascade. Admins can't delete themselves.
 - **Grant / set plan days ("Add Pro Days")** — `POST /admin/users/add-pro-days/{id}` sets access to exactly N days from today and assigns a plan, via a modal with a live "Ends on" estimate.
 - **Remove all PRO access** — `POST /admin/users/remove-plan/{id}` clears `plan_id`, `expires_at` and lifetime extension access (`extension`), redirecting back to edit or list as appropriate.
@@ -755,9 +766,9 @@ All routes are guarded by `authMiddleware` + `roleMiddleware('Admin')` (except `
 - **Every CSV is safe to open** — All downloads go through `csv_download()`: UTF-8 with a byte-order mark (so Excel keeps accents), dates in ISO 8601 with their offset, and a `'` before any cell that starts like a formula (`=`, `+`, `-`, `@`). Each download is written to the activity log.
 
 ### Affiliate payouts
-- **Payout management dashboard** — `GET /admin/payouts` shows affiliates with unpaid balances (sorted high-to-low, flagged "ELIGIBLE FOR PAYOUT" at or above `affiliate_minimum_payout`, in the site currency) and the payout history, 25 a page (processing first). Gated behind `billing_enabled` + `affiliate_enabled`.
+- **Payout management dashboard** — `GET /admin/payouts` shows affiliates with unpaid balances, one row per affiliate and currency (flagged "ELIGIBLE FOR PAYOUT" at or above that currency's minimum, shown on the row) and the payout history, 25 a page (processing first). Gated behind `billing_enabled` + `affiliate_enabled`.
 - **Per-affiliate payout detail rendering** — Renders the correct destination per chosen method (local bank, international/SWIFT, or e-wallet/PayPal/Wise/crypto), or flags "No payment details provided."
-- **Process manual payout** — `POST /admin/payouts/manual/{id}` creates a "processing" record snapshotting current details, sums all unpaid earnings, and links them (blocks when balance is zero).
+- **Process manual payout** — `POST /admin/payouts/manual/{id}` creates a "processing" record in the row's currency, snapshotting current details, sums that currency's unpaid earnings, and links them (blocks when the balance is zero).
 - **Update payout status + notes** — `POST /admin/payouts/{id}` marks processing/completed/failed with quick-note presets; marking one "failed" unlinks its earnings so the balance comes back, unless it was already marked completed.
 - **Download payouts** — `GET /admin/payouts/export`: every payout with its status, amount, payee and the details it was paid to.
 
@@ -779,7 +790,7 @@ All routes are guarded by `authMiddleware` + `roleMiddleware('Admin')` (except `
 ### Statistics
 - **System overview** — `GET /admin/statistics` headline cards: logins today, active paid users, total users, today's revenue, this-month revenue, lifetime gross (revenue cards hidden when `billing_enabled` is off).
 - **User growth panel** — Accounts joined today and this month.
-- **Affiliate payouts overview** — Total "processing" and total "completed" payouts (billing + affiliate only).
+- **Affiliate payouts overview** — Total "processing" and total "completed" payouts in the currency picked with "Revenue in" (billing + affiliate only).
 - **One currency at a time** — When payments came in more than one currency, a "Revenue in" switch picks the currency for every revenue figure and the chart (`?cur=EUR`); amounts in different currencies are never added together.
 - **12-month revenue chart** — A line chart of monthly paid revenue, drawn by `public/assets/lx-chart.js` (no library), with a table of the numbers.
 - **Daily transaction summary with date filter** — A range-filterable table of successful payments grouped by day (count + revenue), with a "Range Totals" footer (defaults to current month).
@@ -962,7 +973,7 @@ The full reference, with examples, is [API.md](API.md).
 - **Members' endpoints** — `/api/v1/me`: the account, subscription, payments, orders, invoices, notifications and support tickets (open a ticket, reply).
 - **Admin endpoints** — Statistics, users (list, create, change, delete), payments, orders, invoices, tickets and broadcast notifications, with an `admin` key, which stops working the moment its owner is no longer an admin, and acts as a write key while the site requires two-step sign-in for admins and its owner hasn't turned it on.
 - **Safe by default** — A key is shown once and only its SHA-256 hash is kept; requests are rate-limited per key (120 a minute by default); lists are paged; errors come back as JSON with a stable `code`. Admin > Developer lists the 200 most recently used keys with when and from where it was last used, and can revoke any.
-- **Webhooks** — Signed with HMAC-SHA256 (`X-LaunchX-Signature`), sent for sign-ups, deleted accounts, payments, failed renewals, free trials, refunds, expired subscriptions, store orders and their refunds, invoices, and new support tickets, and tried again 1 minute, 5 minutes, 30 minutes, 2 hours and 12 hours later when your address doesn't answer `2xx`. The last 25 deliveries are shown in the admin, and ones that weren't delivered can be sent again.
+- **Webhooks** — Signed with HMAC-SHA256 (`X-LaunchX-Signature`), sent for sign-ups, deleted accounts, payments, failed renewals, free trials, refunds, expired subscriptions, store orders and their refunds, invoices, new support tickets, and people joining or leaving a team, and tried again 1 minute, 5 minutes, 30 minutes, 2 hours and 12 hours later when your address doesn't answer `2xx`. The last 25 deliveries are shown in the admin, and ones that weren't delivered can be sent again.
 
 ## 16. Explore page
 

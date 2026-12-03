@@ -2,6 +2,33 @@
 
 Every release of LaunchX, newest first. After updating, always run `php migrate.php`.
 
+## 1.4.0 (2026-12-03)
+
+Run `php migrate.php` after updating: it adds teams, the "Team invite" email, and a currency on every affiliate commission and payout. Commissions and payouts made before get the currency of the payment they came from, or your main currency.
+
+### New
+
+- **Teams: several people on one plan.**
+  - Give a plan more than one seat (Admin › Plans › **People per plan**). The seats count the buyer, so a 5-seat plan covers the buyer and 4 more people. Plan cards say "For up to 5 people".
+  - The buyer opens **Team** in the menu and invites people by email. Each invite comes with a link, also shown once on the page to send in a chat. Only the person with that email address can use it, and it works for 14 days.
+  - Someone who opens the link signed out signs in, or makes a free account, and comes straight back to join.
+  - Members get the owner's access until the owner's end date. It's worked out from the owner's account each time, so a renewal, a refund or a plan change reaches the whole team at once. A member who pays for a plan of their own keeps whichever lasts longer.
+  - Invites waiting to be used hold a seat. With fewer seats than people (after a move to a smaller plan), those who joined first keep access and the others see "No seat" until one frees up. Nobody is removed.
+  - The owner renames the team, sends invites again, cancels them and removes people. Members can leave. One team per person.
+  - The admin sees a member's team, or the team an owner runs, on their page under Admin › Users. "Your data" includes it.
+  - New webhooks `team.member_joined` and `team.member_left`. In the API, `/me` has `subscription.team`, `active` and `access_until` count a team seat, and plans have `seats`.
+- **Affiliate balances and payouts in each currency.**
+  - A commission is in the currency its payment was made in. Renewal commissions are worked out on the price before tax, as first payments already were.
+  - The affiliate page shows earnings and balances per currency, with a bar toward the minimum payout for each one. Rankings show one currency at a time.
+  - Set a minimum payout for each currency (Settings › Affiliate program › **Minimum payout in other currencies**). A currency with none is paid whatever its balance.
+  - The monthly payout run makes one payout per currency that reached its minimum. Admin › Payouts has a row per affiliate and currency, and **Process payout** pays that currency only.
+  - Statistics, the payouts CSV, the users list and "Your data" give each amount its currency. Amounts in different currencies are never added together.
+
+### Changed
+
+- Push notices sent to paid members reach team members with a seat too.
+- 622 end-to-end tests, with new `affiliates` (23) and `teams` (54) groups.
+
 ## 1.3.0 (2026-12-03)
 
 Run `php migrate.php` after updating: it adds invoices, billing details and tax by country. If your store charged tax, its rate becomes the rate for everywhere else, for the store only. Check it under Admin › Insights › Invoices › **Invoice and tax settings**, and fill in your business details there.
