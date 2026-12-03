@@ -2,7 +2,7 @@
 
 // The LaunchX release this copy is: raise it with each release (CHANGELOG.md)
 if (!defined('LAUNCHX_VERSION')) {
-    define('LAUNCHX_VERSION', '1.2.0');
+    define('LAUNCHX_VERSION', '1.3.0');
 }
 
 function logSystemError($level, $message, $file = null, $line = null, $trace = null)
@@ -262,7 +262,16 @@ function currency_meta($code)
         }
     }
     $g = global_currency();
-    return ['code' => $code ?: $g['code'], 'symbol' => $g['symbol'], 'position' => $g['position']];
+    if ($code === '' || $code === $g['code']) {
+        return ['code' => $code ?: $g['code'], 'symbol' => $g['symbol'], 'position' => $g['position']];
+    }
+    // Not in the list: its usual symbol (or its code), so 30 euros never shows as "$30.00"
+    $known = ['USD' => '$', 'EUR' => '€', 'GBP' => '£', 'JPY' => '¥', 'CNY' => '¥', 'INR' => '₹', 'MYR' => 'RM', 'SGD' => 'S$', 'AUD' => 'A$',
+        'CAD' => 'C$', 'NZD' => 'NZ$', 'HKD' => 'HK$', 'TWD' => 'NT$', 'IDR' => 'Rp', 'THB' => '฿', 'PHP' => '₱', 'VND' => '₫', 'KRW' => '₩',
+        'BRL' => 'R$', 'MXN' => 'MX$', 'ZAR' => 'R', 'TRY' => '₺', 'NGN' => '₦', 'ILS' => '₪', 'PKR' => 'Rs', 'BDT' => '৳', 'SEK' => 'kr',
+        'NOK' => 'kr', 'DKK' => 'kr', 'PLN' => 'zł', 'CZK' => 'Kč'];
+    return ['code' => $code, 'symbol' => $known[$code] ?? $code,
+        'position' => in_array($code, ['SEK', 'NOK', 'DKK', 'PLN', 'CZK'], true) ? 'postfix' : 'prefix'];
 }
 
 // The currency to render for the current request: the logged-in user's, else global.
@@ -1095,6 +1104,9 @@ function admin_log_label($action)
         'coupon.created' => 'made the discount code',
         'coupon.updated' => 'edited the discount code',
         'coupon.deleted' => 'deleted the discount code',
+        'invoice.updated' => 'corrected the buyer on invoice',
+        'invoices.exported' => 'downloaded the invoices as CSV',
+        'invoices.settings_saved' => 'changed the invoice and tax settings',
     ];
     return $labels[$action] ?? str_replace(['.', '_'], ' ', (string) $action);
 }
@@ -1329,6 +1341,7 @@ function delete_user_account(int $id, string $source = 'admin'): void
             "DELETE FROM notifications WHERE user_id = ? AND target_type = 'specific'",
             "DELETE FROM support_tickets WHERE user_id = ?",
             "UPDATE orders SET user_id = NULL WHERE user_id = ?",
+            "UPDATE invoices SET user_id = NULL WHERE user_id = ?",
             "UPDATE users SET affiliate_id = NULL WHERE affiliate_id = ?",
             "DELETE FROM users WHERE id = ?",
         ] as $sql) {

@@ -157,6 +157,20 @@ if ($activeCampaign) {
         </div>
     <?php endif; ?>
 
+    <?php if (!empty($tax) && ($tax['rate'] > 0 || $tax['reverse'])): ?>
+        <p class="tax-note" style="margin: -8px 0 20px; font-size: 13.5px; color: var(--text-2);">
+            <i class="fas fa-receipt" aria-hidden="true" style="margin-right: 6px;"></i>
+            <?php if ($tax['reverse']): ?>
+                No <?= htmlspecialchars($tax['name']) ?>: as a business outside <?= htmlspecialchars(country_name(Tax::sellerCountry())) ?>, you account for it (reverse charge).
+            <?php elseif ($tax['included']): ?>
+                Prices include <?= htmlspecialchars(Tax::label($tax)) ?> for <?= htmlspecialchars(country_name($taxCountry)) ?>.
+            <?php else: ?>
+                <?= htmlspecialchars(Tax::label($tax)) ?> for <?= htmlspecialchars(country_name($taxCountry)) ?> is added at checkout.
+            <?php endif; ?>
+            <?php if (!empty($showBilling)): ?><a href="#billing-details" style="color: var(--accent-ink); font-weight: 600; margin-left: 4px;">Change your country</a><?php endif; ?>
+        </p>
+    <?php endif; ?>
+
     <?php if (!empty($trialOpen) && setting('pricing_model', 'flexible') !== 'fixed' && $trialDays > 0): ?>
         <div class="card" style="margin-bottom: 24px; border: 1px solid var(--accent-border); background: var(--accent-soft);">
             <div class="card-body" style="padding: 20px 24px; display: flex; align-items: center; gap: 16px; flex-wrap: wrap;">
@@ -440,6 +454,11 @@ if ($activeCampaign) {
                                         <i class="fas fa-tags" aria-hidden="true" style="margin-right: 4px;"></i> With the code <?= htmlspecialchars($coupon['code']) ?>
                                     </div>
                                 <?php endif; ?>
+                                <?php if (!empty($tax) && $tax['rate'] > 0 && !$tax['included'] && $offer['price'] > 0): ?>
+                                    <div style="font-size: 12px; color: var(--text-2); margin-top: 4px;">
+                                        <?= format_currency(Tax::split((float) $offer['price'], $tax, current_currency_code())['total'], current_currency_code()) ?> with <?= htmlspecialchars(Tax::label($tax)) ?>
+                                    </div>
+                                <?php endif; ?>
                                 <?php endif; ?>
                                 <?php if (!empty($trialOpen) && (int) ($plan['trial_days'] ?? 0) > 0): ?>
                                     <div style="font-size: 12px; color: var(--accent-ink); font-weight: 700; margin-top: 6px;">
@@ -579,7 +598,7 @@ if ($activeCampaign) {
                                         <?php endif; ?>
                                     </td>
                                     <td>
-                                        <div style="display:flex; flex-direction:column; gap:2px;">
+                                        <div style="display:flex; flex-direction:column; align-items:flex-start; gap:2px;">
                                             <span
                                                 class="badge <?= $tx['status'] === 'paid' ? 'badge-accent' : (in_array($tx['status'], ['pending', 'trial'], true) ? 'badge-gray' : 'badge-danger') ?>">
                                                 <?= $tx['status'] === 'trial' ? 'Free trial' : ucfirst(htmlspecialchars($tx['status'])) ?>
@@ -591,7 +610,9 @@ if ($activeCampaign) {
                                         </div>
                                     </td>
                                     <td style="text-align: right;">
-                                        <?php if ($tx['status'] === 'paid'): ?>
+                                        <?php if (isset($invoices[$tx['order_number']])): $txInv = $invoices[$tx['order_number']]; ?>
+                                            <a href="<?= htmlspecialchars(Invoices::url($txInv)) ?>" target="_blank" rel="noopener" class="btn btn-ghost" style="padding: 4px 12px; font-size: 11px;" aria-label="Invoice <?= htmlspecialchars($txInv['number']) ?> (opens in a new tab)">Invoice</a>
+                                        <?php elseif ($tx['status'] === 'paid'): ?>
                                             <button class="btn btn-ghost" style="padding: 4px 12px; font-size: 11px;" onclick="viewReceipt(<?= htmlspecialchars(json_encode([
                                                 'order' => $tx['order_number'],
                                                 'date' => local_date($tx['created_at'], 'M d, Y'),
@@ -626,6 +647,34 @@ if ($activeCampaign) {
             </div>
         <?php endif; ?>
     </div>
+
+<?php if (!empty($showBilling)): $b = $billing ?? []; ?>
+    <div class="card" id="billing-details" style="margin-top: 24px; scroll-margin-top: 80px;">
+        <div class="card-header">
+            <div>
+                <h3 class="card-title">Billing details</h3>
+                <p class="card-sub" style="margin: 2px 0 0;">Shown on your invoices<?= Tax::on('plan') ? ', and your country sets the tax you pay' : '' ?>. Invoices already issued keep the details they had.</p>
+            </div>
+        </div>
+        <div class="card-body">
+            <form method="POST" action="<?= url('subscription/billing-details') ?>" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr)); gap: 0 16px; max-width: 760px;">
+                <?php csrf_field(); ?>
+                <div class="form-group"><label for="bd-name" class="form-label">Name or company</label>
+                    <input id="bd-name" type="text" name="billing_name" class="form-input" maxlength="190" value="<?= htmlspecialchars((string) ($b['billing_name'] ?? '')) ?>" placeholder="<?= htmlspecialchars((string) (auth()['name'] ?? '')) ?>"></div>
+                <div class="form-group"><label for="bd-country" class="form-label">Country</label>
+                    <select id="bd-country" name="billing_country" class="form-input">
+                        <option value="">Not given<?= !empty($taxCountry) ? ' (we use ' . htmlspecialchars(country_name($taxCountry)) . ')' : '' ?></option>
+                        <?php foreach (countries() as $cc => $c): ?><option value="<?= $cc ?>" <?= strtoupper((string) ($b['billing_country'] ?? '')) === $cc ? 'selected' : '' ?>><?= htmlspecialchars($c[0]) ?></option><?php endforeach; ?>
+                    </select></div>
+                <div class="form-group" style="grid-column: 1 / -1;"><label for="bd-address" class="form-label">Address</label>
+                    <textarea id="bd-address" name="billing_address" class="form-input" rows="3" maxlength="500"><?= htmlspecialchars((string) ($b['billing_address'] ?? '')) ?></textarea></div>
+                <div class="form-group"><label for="bd-taxid" class="form-label"><?= htmlspecialchars(Tax::idLabel()) ?> <span style="font-weight: 400; color: var(--text-2);">(for businesses)</span></label>
+                    <input id="bd-taxid" type="text" name="tax_id" class="form-input" maxlength="64" value="<?= htmlspecialchars((string) ($b['tax_id'] ?? '')) ?>" autocapitalize="characters" spellcheck="false"></div>
+                <div style="grid-column: 1 / -1;"><button type="submit" class="btn btn-primary">Save billing details</button></div>
+            </form>
+        </div>
+    </div>
+<?php endif; ?>
 </div>
 
 <!-- Modal Logic -->

@@ -19,6 +19,7 @@ final class Webhooks
         'subscription.expired' => "A user's plan ran out",
         'order.paid' => 'A store order was paid',
         'order.refunded' => 'A store order paid with Stripe was refunded or disputed',
+        'invoice.issued' => 'An invoice was issued for a paid plan payment or store order',
         'ticket.created' => 'A support ticket was opened',
     ];
     private const RETRY_AFTER = [60, 300, 1800, 7200, 43200];   // seconds, after each failed try

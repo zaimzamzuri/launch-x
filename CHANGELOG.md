@@ -2,6 +2,41 @@
 
 Every release of LaunchX, newest first. After updating, always run `php migrate.php`.
 
+## 1.3.0 (2026-12-03)
+
+Run `php migrate.php` after updating: it adds invoices, billing details and tax by country. If your store charged tax, its rate becomes the rate for everywhere else, for the store only. Check it under Admin › Insights › Invoices › **Invoice and tax settings**, and fill in your business details there.
+
+### New
+
+- **Invoices** (Admin › Insights › Invoices).
+  - Every paid plan payment and store order gets a numbered invoice, whichever payment method took the money.
+  - Numbers follow your format (`INV-{YYYY}-00001` by default). They never repeat and leave no gaps, even when two payments land at once.
+  - Each invoice has a private page with **Print** and **Download PDF**. The PDF is made by LaunchX itself, with no library.
+  - Your business name, address, tax ID and a note at the bottom, set once in the invoice settings.
+  - Members find theirs in their billing history, and store buyers on the thank-you page.
+  - An invoice is a copy made when it's issued: later changes to your settings or the buyer's details don't change it. To fix a typo in the buyer's details, use **Edit buyer**. The amounts and the number stay, and the change goes in the activity log.
+  - A refund or dispute marks the invoice Refunded or Disputed.
+  - The admin list searches, filters by status and dates, adds up each currency, and downloads as CSV.
+  - Issuing one sends the new `invoice.issued` webhook.
+- **Billing details.** Members add a name or company, an address, a country and a tax ID on their plan page. Store buyers add them at checkout under "Buying for a business?". They go on every invoice after that.
+- **Tax by country**, for plans, the store, or both.
+  - A name and a rate for each country (VAT 19% in Germany, GST 10% in Australia, SST 8% in Malaysia…), and one for everywhere else.
+  - Added at checkout, or already in your prices.
+  - The country comes from the buyer's billing details, else from where they're browsing. Store checkout asks for it.
+  - Reverse charge: a business that gives its tax ID, in another country than yours, pays no tax, and its invoice says why.
+  - The plan page says which tax applies and shows each price with it. The store's checkout updates the tax as the buyer picks a country or types a tax ID, and the server works it out again before charging.
+  - Each payment and order keeps the tax it was charged, so reports don't change when rates do. Affiliates earn on the price without tax.
+
+### Changed
+
+- **Revenue in different currencies is no longer added up as one number.** Statistics has a "Revenue in" switch when payments came in more than one currency, and Admin › Transactions, the store's orders and the invoice list show a total for each currency.
+- An amount in a currency that isn't in your currency list shows its own symbol (€30.00), not your main currency's.
+- In the API, payments and orders have `invoice` (its number, status and links), and payments have `tax`. New endpoints: `GET /me/invoices`, `GET /admin/invoices` and `GET /admin/invoices/{number}`.
+- Store checkout fills in a signed-in buyer's name and email.
+- The store's tax settings moved to the invoice and tax settings, which cover plans too.
+- The page numbers under long lists had the top bar's background and border. They don't any more.
+- 545 end-to-end tests, with a new `invoices` group of 59.
+
 ## 1.2.0 (2026-12-03)
 
 Run `php migrate.php` after updating: it adds discount codes, free trials, and what failed renewals need. If you sell Stripe subscriptions, add three events to your Stripe webhook: `invoice.payment_failed`, `customer.subscription.updated` and `customer.subscription.deleted`.

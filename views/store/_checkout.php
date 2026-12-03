@@ -77,22 +77,25 @@ foreach ($items as $it) {
         <?php endforeach; ?>
         <input type="hidden" name="product" id="coSelProduct" value="<?= htmlspecialchars($p['slug']) ?>">
 
-        <div class="form-group"><label class="form-label">Name</label><input type="text" name="buyer_name" class="form-input" placeholder="Your name"></div>
-        <div class="form-group"><label class="form-label">Email <span style="color:var(--error)">*</span></label><input type="email" name="buyer_email" class="form-input" required placeholder="you@example.com"></div>
+        <div class="form-group"><label for="coBuyerName" class="form-label">Name</label><input id="coBuyerName" type="text" name="buyer_name" class="form-input" placeholder="Your name" autocomplete="name" value="<?= empty($co['preview']) ? htmlspecialchars((string) (auth()['name'] ?? '')) : '' ?>"></div>
+        <div class="form-group"><label for="coBuyerEmail" class="form-label">Email <span style="color:var(--error)">*</span></label><input id="coBuyerEmail" type="email" name="buyer_email" class="form-input" required placeholder="you@example.com" autocomplete="email" value="<?= empty($co['preview']) ? htmlspecialchars((string) (auth()['email'] ?? '')) : '' ?>"></div>
 
         <?php foreach ($fields as $f): ?>
             <div class="form-group">
-                <label class="form-label"><?= htmlspecialchars($f['label']) ?><?= !empty($f['required']) ? ' <span style="color:var(--error)">*</span>' : '' ?></label>
+                <?php $fid = 'co-cf-' . preg_replace('/[^A-Za-z0-9_-]/', '', (string) $f['key']); ?>
+                <label for="<?= $fid ?>" class="form-label"><?= htmlspecialchars($f['label']) ?><?= !empty($f['required']) ? ' <span style="color:var(--error)">*</span>' : '' ?></label>
                 <?php $req = !empty($f['required']) ? 'required' : ''; $nm = 'cf[' . htmlspecialchars($f['key']) . ']'; ?>
                 <?php if ($f['type'] === 'textarea'): ?>
-                    <textarea name="<?= $nm ?>" class="form-input" rows="3" <?= $req ?>></textarea>
+                    <textarea id="<?= $fid ?>" name="<?= $nm ?>" class="form-input" rows="3" <?= $req ?>></textarea>
                 <?php elseif ($f['type'] === 'select'): ?>
-                    <select name="<?= $nm ?>" class="form-input" <?= $req ?>><option value="">— choose —</option><?php foreach (($f['options'] ?? []) as $o): ?><option><?= htmlspecialchars($o) ?></option><?php endforeach; ?></select>
+                    <select id="<?= $fid ?>" name="<?= $nm ?>" class="form-input" <?= $req ?>><option value="">— choose —</option><?php foreach (($f['options'] ?? []) as $o): ?><option><?= htmlspecialchars($o) ?></option><?php endforeach; ?></select>
                 <?php else: ?>
-                    <input type="<?= in_array($f['type'], ['email', 'number'], true) ? $f['type'] : 'text' ?>" name="<?= $nm ?>" class="form-input" <?= $req ?>>
+                    <input id="<?= $fid ?>" type="<?= in_array($f['type'], ['email', 'number'], true) ? $f['type'] : 'text' ?>" name="<?= $nm ?>" class="form-input" <?= $req ?>>
                 <?php endif; ?>
             </div>
         <?php endforeach; ?>
+
+        <?php $preview = !empty($co['preview']); require __DIR__ . '/_billing.php'; ?>
 
         <?php // Shipping block: always rendered, shown/required toggled by JS per selected product. ?>
         <div id="coShipping" style="<?= (int) $p['requires_shipping'] === 1 ? '' : 'display:none;' ?>">
@@ -182,6 +185,29 @@ foreach ($items as $it) {
             select(sel.value);
             if (codeData) codeSays();
         });
+<?php if (Tax::on('store')): ?>
+        // The tax follows the country picked (and a business's tax ID): the server works the lines out again
+        var quoteUrl = <?= json_encode(url('store/quote'), JSON_UNESCAPED_SLASHES | JSON_HEX_TAG) ?>;
+        function quote(withCode) {
+            var fd = new FormData(form);
+            if (!withCode) fd.delete('coupon');
+            return fetch(quoteUrl, { method: 'POST', body: fd, credentials: 'same-origin' }).then(function (r) { return r.json(); });
+        }
+        function requote() {
+            quote(false).then(function (res) {
+                if (!res || !res.ok) return;
+                base = res.products;
+                return codeData ? quote(true).then(function (res2) { if (res2 && res2.ok && codeData) codeData.products = res2.products; }) : null;
+            }).then(function () {
+                data = Object.assign({}, base, codeData ? codeData.products : {});
+                select(sel.value);
+            }).catch(function () {});
+        }
+        ['bill[country]', 'bill[tax_id]'].forEach(function (n) {
+            var el = form.querySelector('[name="' + n + '"]');
+            if (el) el.addEventListener('change', requote);
+        });
+<?php endif; ?>
 
         form.addEventListener('submit', function () {
             var d = data[sel.value] || {}; var v = d.totalRaw || 0; var c = <?= json_encode($cur['code']) ?>;

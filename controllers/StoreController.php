@@ -151,7 +151,10 @@ class StoreController
         }
 
         $coupon = $this->couponFor((int) $product['id'], $cur['code'], $buyerEmail, $backUrl);
-        $t = $this->computeTotals($product, $cur, $coupon);
+        $taxInfo = $this->taxFromPost();
+        $billing = $this->billingFromPost();
+        $t = $this->computeTotals($product, $cur, $coupon, $taxInfo);
+        $taxed = $t['tax'] > 0 || $t['tax_reverse'];
         $orderNumber = 'ORD-' . str_pad((string) random_int(0, 999999), 6, '0', STR_PAD_LEFT) . '-' . date('ymd');
         $token = bin2hex(random_bytes(16));
         $user = auth();
@@ -161,7 +164,7 @@ class StoreController
             $this->checkGateway($gateway, $source, $cur['code'], $backUrl);
         }
 
-        db()->prepare("INSERT INTO orders (order_number, token, product_id, page_id, product_name, buyer_name, buyer_email, buyer_phone, currency_code, subtotal, tax_amount, shipping_amount, fee_amount, total, gateway, status, user_id, shipping, custom_fields, coupon_id, coupon_code, discount_amount) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?, ?, ?, ?)")
+        db()->prepare("INSERT INTO orders (order_number, token, product_id, page_id, product_name, buyer_name, buyer_email, buyer_phone, currency_code, subtotal, tax_amount, shipping_amount, fee_amount, total, gateway, status, user_id, shipping, custom_fields, coupon_id, coupon_code, discount_amount, tax_rate, tax_name, tax_country, tax_included, billing) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
             ->execute([
                 $orderNumber, $token, $product['id'], $page['id'] ?? null, $product['name'], $buyerName, $buyerEmail,
                 $this->buyerPhone($backUrl), $cur['code'],
@@ -170,6 +173,8 @@ class StoreController
                 $shipping ? json_encode($shipping) : null,
                 $custom ? json_encode($custom) : null,
                 $coupon['id'] ?? null, $coupon['code'] ?? null, $coupon ? $t['discount'] : null,
+                $taxed ? $taxInfo['rate'] : null, $taxed ? $taxInfo['name'] : null, $taxInfo['country'], $t['tax_included'] ? 1 : 0,
+                $billing ? json_encode($billing, JSON_UNESCAPED_UNICODE) : null,
             ]);
 
         if ($free) {
@@ -244,12 +249,16 @@ class StoreController
         $coupon = $this->couponFor(0, $cur['code'], $buyerEmail, $backUrl);
         $discount = $coupon ? Coupons::discount($coupon, $subtotal, $cur['code']) : 0.0;
         $net = round($subtotal - $discount, $dp);
-        $tax = setting('store_tax_enabled', '0') === '1' ? round($net * ((float) setting('store_tax_rate', '0')) / 100, $dp) : 0.0;
+        $taxInfo = $this->taxFromPost();
+        $billing = $this->billingFromPost();
+        $tax = Tax::split($net, $taxInfo, $cur['code'])['tax'];
+        $taxAdded = $taxInfo['included'] ? 0.0 : $tax; // tax in the prices isn't added again
+        $taxed = $tax > 0 || $taxInfo['reverse'];
         $fee = 0.0;
-        if (setting('store_fee_enabled', '0') === '1' && $net + $tax > 0) {
-            $fee = round(($net + $tax) * ((float) setting('store_fee_percent', '0')) / 100 + $this->perCurrencyAmount(setting('store_fee_fixed', ''), $cur['code']), $dp);
+        if (setting('store_fee_enabled', '0') === '1' && $net + $taxAdded > 0) {
+            $fee = round(($net + $taxAdded) * ((float) setting('store_fee_percent', '0')) / 100 + $this->perCurrencyAmount(setting('store_fee_fixed', ''), $cur['code']), $dp);
         }
-        $total = round($net + $tax + $fee, $dp);
+        $total = round($net + $taxAdded + $fee, $dp);
         $free = $coupon && $total <= 0;
         $gateway = (string) ($_POST['gateway'] ?? '');
         if (!$free) {
@@ -261,7 +270,7 @@ class StoreController
         $user = auth();
         $productName = $lines[0]['name'] . (count($lines) > 1 ? ' +' . (count($lines) - 1) . ' more' : '');
 
-        db()->prepare("INSERT INTO orders (order_number, token, product_id, page_id, product_name, buyer_name, buyer_email, buyer_phone, currency_code, subtotal, tax_amount, shipping_amount, fee_amount, total, gateway, status, user_id, custom_fields, items, coupon_id, coupon_code, discount_amount) VALUES (?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, 'pending', ?, ?, ?, ?, ?, ?)")
+        db()->prepare("INSERT INTO orders (order_number, token, product_id, page_id, product_name, buyer_name, buyer_email, buyer_phone, currency_code, subtotal, tax_amount, shipping_amount, fee_amount, total, gateway, status, user_id, custom_fields, items, coupon_id, coupon_code, discount_amount, tax_rate, tax_name, tax_country, tax_included, billing) VALUES (?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, 'pending', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
             ->execute([
                 $orderNumber, $token, $page['id'] ?? null, $productName, $buyerName, $buyerEmail, $buyerPhone, $cur['code'],
                 $subtotal, $tax, $fee, $total, $free ? 'coupon' : $gateway,
@@ -269,6 +278,8 @@ class StoreController
                 $custom ? json_encode($custom) : null,
                 json_encode($lines),
                 $coupon['id'] ?? null, $coupon['code'] ?? null, $coupon ? $discount : null,
+                $taxed ? $taxInfo['rate'] : null, $taxed ? $taxInfo['name'] : null, $taxInfo['country'], $taxed && $taxInfo['included'] ? 1 : 0,
+                $billing ? json_encode($billing, JSON_UNESCAPED_UNICODE) : null,
             ]);
 
         if ($free) {
@@ -455,6 +466,7 @@ class StoreController
         $pxSource = !empty($order['page_id']) ? $this->pageById($order['page_id']) : $product;
         view('store/thankyou', [
             'order' => $order,
+            'invoice' => $order['status'] === 'paid' || $order['status'] === 'refunded' ? Invoices::find('store', (string) $order['order_number']) : null,
             'product' => $product,
             'seo' => ['title' => 'Thank you'],
             'pixels' => $pxSource ? $this->pixelsOf($pxSource) : ['meta_id' => '', 'tiktok_id' => ''],
@@ -659,6 +671,7 @@ class StoreController
         if ($order && !empty($order['coupon_id'])) {
             Coupons::redeem($order['coupon_id'], 'store', $orderNumber, $order['user_id'], $order['buyer_email'], (float) $order['discount_amount'], $order['currency_code']);
         }
+        Invoices::forOrder((string) $orderNumber);
         // The page that sold the product owns the pixels; fall back to the product for standalone sales.
         $capiSource = $order && !empty($order['page_id'])
             ? $this->pageById($order['page_id'])
@@ -876,36 +889,65 @@ class StoreController
         return 0.0;
     }
 
-    // A product's price, with a discount code (taken off before tax), tax, shipping and the payment fee
-    public function computeTotals($product, $cur, ?array $coupon = null): array
+    // A product's price, with a discount code (taken off before tax), tax, shipping and the payment fee.
+    // $tax: Tax::rate() for the buyer (default: where they seem to be). Tax included in the price is
+    // shown but not added again.
+    public function computeTotals($product, $cur, ?array $coupon = null, ?array $tax = null): array
     {
         $code = $cur['code'];
         $dp = currency_decimals($code);
+        $tax ??= Tax::rate('store', Tax::guessCountry(auth()));
         $subtotal = round((float) plan_price($product, $code), $dp);
         $discount = $coupon ? Coupons::discount($coupon, $subtotal, $code) : 0.0;
         $net = round($subtotal - $discount, $dp);
-        $tax = 0.0;
-        if (setting('store_tax_enabled', '0') === '1' && (int) $product['taxable'] === 1) {
-            $tax = round($net * ((float) setting('store_tax_rate', '0')) / 100, $dp);
-        }
+        $taxable = (int) $product['taxable'] === 1;
+        $taxAmt = $taxable ? Tax::split($net, $tax, $code)['tax'] : 0.0;
+        $added = $tax['included'] ? 0.0 : $taxAmt;
         $shipping = 0.0;
         if ((int) $product['requires_shipping'] === 1) {
             $shipping = $this->perCurrencyAmount(setting('store_shipping_fee', ''), $code);
         }
         $fee = 0.0;
-        if (setting('store_fee_enabled', '0') === '1' && $net + $tax + $shipping > 0) {
+        if (setting('store_fee_enabled', '0') === '1' && $net + $added + $shipping > 0) {
             $pct = (float) setting('store_fee_percent', '0');
             $fixed = $this->perCurrencyAmount(setting('store_fee_fixed', ''), $code);
-            $fee = round(($net + $tax + $shipping) * $pct / 100 + $fixed, $dp);
+            $fee = round(($net + $added + $shipping) * $pct / 100 + $fixed, $dp);
         }
         return [
             'subtotal' => $subtotal,
             'discount' => $discount,
-            'tax' => $tax,
+            'tax' => $taxAmt,
+            'tax_included' => $tax['included'] && $taxAmt > 0,
+            'tax_label' => Tax::label($tax),
+            'tax_name' => (string) $tax['name'],
+            'tax_reverse' => $taxable && $tax['reverse'],
             'shipping' => $shipping,
             'fee' => $fee,
-            'total' => round($net + $tax + $shipping + $fee, $dp),
+            'total' => round($net + $added + $shipping + $fee, $dp),
         ];
+    }
+
+    // The tax for the buyer at this checkout: the country they picked (else where they seem to be),
+    // and their tax ID when they're buying for a business
+    private function taxFromPost(): array
+    {
+        $bill = is_array($_POST['bill'] ?? null) ? $_POST['bill'] : [];
+        $country = Tax::country($bill['country'] ?? '') ?: Tax::guessCountry(auth());
+        return Tax::rate('store', $country, trim((string) ($bill['tax_id'] ?? '')));
+    }
+
+    // The business details typed at checkout, for the invoice (null when none)
+    private function billingFromPost(): ?array
+    {
+        $bill = is_array($_POST['bill'] ?? null) ? $_POST['bill'] : [];
+        $taxId = trim(preg_replace('/\s+/', ' ', (string) ($bill['tax_id'] ?? '')));
+        $out = array_filter([
+            'company' => mb_substr(trim(preg_replace('/\s+/', ' ', (string) ($bill['company'] ?? ''))), 0, 190),
+            'tax_id' => preg_match('/^[A-Za-z0-9][A-Za-z0-9 .\/-]{1,62}$/', $taxId) ? strtoupper($taxId) : '',
+            'address' => mb_substr(trim(str_replace("\r", '', (string) ($bill['address'] ?? ''))), 0, 500),
+            'country' => Tax::country($bill['country'] ?? ''),
+        ], fn($v) => $v !== '');
+        return $out ?: null;
     }
 
     // The lines under a checkout: subtotal, the code, tax, shipping, fee and total
@@ -919,10 +961,18 @@ class StoreController
         if (($t['discount'] ?? 0) > 0) {
             $h .= $line('Code ' . htmlspecialchars((string) $couponCode), $t['discount'], true);
         }
-        if ($t['tax'] > 0) $h .= $line(htmlspecialchars(setting('store_tax_name', 'Tax')), $t['tax']);
+        if ($t['tax'] > 0 && empty($t['tax_included'])) {
+            $h .= $line(htmlspecialchars($t['tax_label'] ?? 'Tax'), $t['tax']);
+        } elseif (!empty($t['tax_reverse'])) {
+            $h .= $line(htmlspecialchars((($t['tax_name'] ?? '') ?: 'Tax') . ' 0%, reverse charge'), 0);
+        }
         if ($t['shipping'] > 0) $h .= $line('Shipping', $t['shipping']);
         if ($t['fee'] > 0) $h .= $line(htmlspecialchars(setting('store_fee_label', 'Processing fee')), $t['fee']);
         $h .= '<div style="display:flex;justify-content:space-between;padding:8px 0 0;font-weight:800;font-size:17px;"><span>Total</span><span style="color:var(--accent-ink);">' . format_currency($t['total'], $cur['code']) . '</span></div>';
+        if ($t['tax'] > 0 && !empty($t['tax_included'])) {
+            $h .= '<div style="display:flex;justify-content:space-between;padding:4px 0 0;font-size:12.5px;color:var(--text-2);"><span>Includes ' . htmlspecialchars($t['tax_label'] ?? 'tax')
+                . '</span><span>' . format_currency($t['tax'], $cur['code']) . '</span></div>';
+        }
         return $h;
     }
 
@@ -997,7 +1047,7 @@ class StoreController
         foreach ($products as $p) {
             $problem = Coupons::problem($c, 'store', (int) $p['id'], $cur['code'], $user['id'] ?? null, $email);
             $why ??= $problem;
-            $t = $this->computeTotals($p, $cur, $problem === null ? $c : null);
+            $t = $this->computeTotals($p, $cur, $problem === null ? $c : null, $this->taxFromPost());
             $out[$p['slug']] = [
                 'applies' => $problem === null,
                 'requiresShipping' => (int) $p['requires_shipping'] === 1,
@@ -1011,6 +1061,41 @@ class StoreController
             $answer(['ok' => false, 'message' => $why]);
         }
         $answer(['ok' => true, 'code' => $c['code'], 'message' => $label, 'products' => $out]);
+    }
+
+    // POST store/quote: each product's lines for the country (and tax ID) the buyer picked, with the
+    // discount code typed when it applies. Nothing is checked out.
+    public function quote()
+    {
+        $this->ensureEnabled();
+        header('Content-Type: application/json');
+        header('Cache-Control: no-store');
+        $cur = $this->storeCurrency();
+        $page = !empty($_POST['page']) ? $this->activePage((string) $_POST['page']) : null;
+        $products = $page
+            ? array_values(array_filter(array_map(fn($id) => $this->activeProductById($id), $this->pageProductIds($page))))
+            : array_values(array_filter([$this->activeProduct((string) ($_POST['slug'] ?? ''))]));
+        $code = Coupons::normalize((string) ($_POST['coupon'] ?? ''));
+        $c = $code !== '' && !rate_limited('coupon:' . client_ip(), 10) ? Coupons::find($code) : null;
+        $user = auth();
+        $email = trim((string) ($_POST['buyer_email'] ?? ''));
+        $email = filter_var($email, FILTER_VALIDATE_EMAIL) ? $email : ($user['email'] ?? null);
+        $tax = $this->taxFromPost();
+        $out = [];
+        foreach ($products as $p) {
+            $applies = $c && Coupons::problem($c, 'store', (int) $p['id'], $cur['code'], $user['id'] ?? null, $email) === null;
+            $t = $this->computeTotals($p, $cur, $applies ? $c : null, $tax);
+            $out[$p['slug']] = [
+                'applies' => $applies,
+                'requiresShipping' => (int) $p['requires_shipping'] === 1,
+                'subtotal' => format_currency($t['subtotal'], $cur['code']),
+                'total' => format_currency($t['total'], $cur['code']),
+                'totalRaw' => $t['total'],
+                'breakdown' => self::breakdownHtml($t, $cur, $applies ? $c['code'] : null),
+            ];
+        }
+        echo json_encode(['ok' => (bool) $out, 'products' => $out]);
+        exit;
     }
 
     private function fieldsOf($product): array

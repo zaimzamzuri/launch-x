@@ -32,6 +32,7 @@ final class ApiController
             ['GET', 'me/subscription', 'read', 'mySubscription'],
             ['GET', 'me/payments', 'read', 'myPayments'],
             ['GET', 'me/orders', 'read', 'myOrders'],
+            ['GET', 'me/invoices', 'read', 'myInvoices'],
             ['GET', 'me/notifications', 'read', 'myNotifications'],
             ['POST', 'me/notifications/read', 'write', 'readNotifications'],
             ['GET', 'me/tickets', 'read', 'myTickets'],
@@ -48,6 +49,8 @@ final class ApiController
             ['GET', 'admin/payments', 'admin', 'payments'],
             ['GET', 'admin/orders', 'admin', 'orders'],
             ['GET', 'admin/orders/{number}', 'admin', 'order'],
+            ['GET', 'admin/invoices', 'admin', 'invoices'],
+            ['GET', 'admin/invoices/{number}', 'admin', 'invoice'],
             ['GET', 'admin/tickets', 'admin', 'tickets'],
             ['POST', 'admin/notifications', 'admin', 'sendNotification'],
         ];
@@ -275,7 +278,7 @@ final class ApiController
         return $t ? gmdate('c', strtotime($t)) : null;
     }
 
-    private static function money($amount, ?string $code): array
+    public static function money($amount, ?string $code): array
     {
         $code = strtoupper((string) ($code ?: default_currency()['code']));
         return ['amount' => round((float) $amount, currency_decimals($code)), 'currency' => $code, 'formatted' => format_currency($amount, $code)];
@@ -435,6 +438,9 @@ final class ApiController
             'status' => $s['status'],
             'gateway' => $s['gateway'] ?? null,
             'discount' => !empty($s['coupon_code']) ? ['code' => $s['coupon_code'], 'amount' => self::money($s['discount_amount'] ?? 0, $s['currency_code'])] : null,
+            'tax' => (float) ($s['tax_amount'] ?? 0) > 0 ? ['name' => $s['tax_name'], 'rate' => (float) $s['tax_rate'], 'included' => (int) ($s['tax_included'] ?? 0) === 1,
+                'amount' => self::money($s['tax_amount'], $s['currency_code'])] : null,
+            'invoice' => self::invoiceRef('plan', (string) $s['order_number']),
             'access_until' => self::time($s['expires_at'] ?? null),
             'created_at' => self::time($s['created_at']),
         ];
@@ -457,6 +463,7 @@ final class ApiController
             'total' => self::money($o['total'], $o['currency_code']),
             'discount' => !empty($o['coupon_code']) ? ['code' => $o['coupon_code'], 'amount' => self::money($o['discount_amount'] ?? 0, $o['currency_code'])] : null,
             'gateway' => $o['gateway'],
+            'invoice' => self::invoiceRef('store', (string) $o['order_number']),
             'created_at' => self::time($o['created_at']),
         ];
         if ($full) {
@@ -475,6 +482,18 @@ final class ApiController
             ];
         }
         return $out;
+    }
+
+    // The invoice of a payment or order, in short: number, status and links (null when it has none)
+    private static function invoiceRef(string $kind, string $ref): ?array
+    {
+        $inv = $ref !== '' ? Invoices::find($kind, $ref) : null;
+        return $inv ? ['number' => $inv['number'], 'status' => $inv['status'], 'url' => Invoices::url($inv), 'pdf_url' => Invoices::url($inv, true)] : null;
+    }
+
+    private function myInvoices(): void
+    {
+        $this->paged('invoices', 'user_id = ?', [$this->user['id']], 'id DESC', [Invoices::class, 'apiData']);
     }
 
     private function myOrders(): void
@@ -838,6 +857,33 @@ final class ApiController
             $this->fail(404, 'not_found', 'There is no order with that number.');
         }
         $this->ok(self::orderData($o, true));
+    }
+
+    private function invoices(): void
+    {
+        $where = ['1'];
+        $params = [];
+        if (!empty($_GET['status'])) {
+            $where[] = 'status = ?';
+            $params[] = (string) $_GET['status'];
+        }
+        if (!empty($_GET['user_id'])) {
+            $where[] = 'user_id = ?';
+            $params[] = (int) $_GET['user_id'];
+        }
+        $this->since('issued_at', $where, $params);
+        $this->paged('invoices', implode(' AND ', $where), $params, 'id DESC', [Invoices::class, 'apiData']);
+    }
+
+    private function invoice($number): void
+    {
+        $s = db()->prepare("SELECT * FROM invoices WHERE number = ?");
+        $s->execute([$number]);
+        $inv = $s->fetch(PDO::FETCH_ASSOC);
+        if (!$inv) {
+            $this->fail(404, 'not_found', 'There is no invoice with that number.');
+        }
+        $this->ok(Invoices::apiData($inv));
     }
 
     private function tickets(): void

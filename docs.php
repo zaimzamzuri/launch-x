@@ -888,6 +888,8 @@ if (file_exists($fullFavPath)) {
                     <a href="#discount-codes" class="nav-link">Discount codes</a>
                     <a href="#free-trials" class="nav-link">Free trials</a>
                     <a href="#failed-renewals" class="nav-link">Failed renewals</a>
+                    <a href="#invoices" class="nav-link">Invoices</a>
+                    <a href="#tax" class="nav-link">Tax by country</a>
                     <a href="#emails" class="nav-link">Email templates</a>
                 </div>
 
@@ -1967,6 +1969,66 @@ curl -I https://yoursite.com/config.php    # MUST be 403/404, never 200</pre>
                     itself. Members whose plan renews by itself don't get "plan ends soon" emails.</p>
             </section>
 
+            <section id="invoices">
+                <h2>Invoices</h2>
+                <p>Every paid plan payment and store order gets a numbered invoice, whichever payment method took the
+                    money. Find them under <strong>Admin &gt; Insights &gt; Invoices</strong>, and set them up with
+                    <strong>Invoice and tax settings</strong> on that page.</p>
+                <ul style="margin-top: 10px; margin-bottom: 20px;">
+                    <li style="margin-bottom: 12px;"><strong>Numbers:</strong> a prefix, the next number and how many
+                        digits. <code>{YYYY}</code>, <code>{YY}</code> and <code>{MM}</code> in the prefix become the year
+                        and month, so <code>INV-{YYYY}-</code> gives INV-2026-00001. Numbers never repeat and leave no
+                        gaps, even when two payments land at once.</li>
+                    <li style="margin-bottom: 12px;"><strong>Your details:</strong> business name, address, country, tax
+                        ID, an email, and a note at the bottom, such as how to reach you.</li>
+                    <li style="margin-bottom: 12px;"><strong>The buyer's details:</strong> members add a name or
+                        company, address, country and tax ID under <strong>Billing details</strong> on their plan page.
+                        Store buyers add them at checkout, under "Buying for a business?".</li>
+                    <li style="margin-bottom: 12px;"><strong>Where buyers find them:</strong> an Invoice link in the
+                        member's billing history, and on the store's thank-you page. Each invoice is a private page with
+                        Print and Download PDF.</li>
+                    <li style="margin-bottom: 12px;"><strong>Refunds:</strong> when Stripe reports a refund or a
+                        dispute, the invoice is marked Refunded or Disputed.</li>
+                    <li><strong>The list:</strong> search by number, order, name or email, filter by status and dates,
+                        see the total in each currency, and download it as CSV.</li>
+                </ul>
+                <div class="info-box" style="margin-bottom: 30px;">
+                    <strong>An invoice doesn't change once it's issued.</strong>
+                    <p style="margin-top: 5px;">It keeps the details it was made with, so changing your settings or a
+                        member's billing details later doesn't touch invoices already sent. To fix a typo or add a
+                        missing company name or tax ID, use <strong>Edit buyer</strong> on the invoice: the amounts and
+                        the number stay, and the change goes in the activity log.</p>
+                </div>
+            </section>
+
+            <section id="tax">
+                <h2>Tax by country</h2>
+                <p>Turn on <strong>Charge tax</strong> in <strong>Invoice and tax settings</strong>, for plans, the
+                    store, or both. In the store, tax applies to every item on a sales page and to products with
+                    <strong>Add store tax</strong> ticked.</p>
+                <ul style="margin-top: 10px; margin-bottom: 20px;">
+                    <li style="margin-bottom: 12px;"><strong>Rates:</strong> add a country, the tax's name (VAT, GST,
+                        SST...) and its rate, for each country you charge tax in, and a rate for everywhere else. Leave
+                        the list empty to charge one rate everywhere.</li>
+                    <li style="margin-bottom: 12px;"><strong>Prices:</strong> choose whether tax is added at checkout
+                        (20.00 plus 8% costs 21.60), or your prices already include it (21.60 costs 21.60, and the
+                        invoice shows the 1.60 tax in it).</li>
+                    <li style="margin-bottom: 12px;"><strong>Whose country:</strong> the buyer's billing details, else
+                        the country they're browsing from. Store checkout asks for it, and the plan page shows the tax
+                        with a link to change the country.</li>
+                    <li style="margin-bottom: 12px;"><strong>Reverse charge:</strong> when it's on, a business that
+                        gives its tax ID, in another country than yours, pays no tax, and its invoice says the buyer
+                        accounts for it. Name the tax ID the way your buyers know it, such as "VAT number".</li>
+                    <li>Each payment keeps the tax it was charged, so changing a rate never changes past payments or
+                        invoices. Affiliates earn on the price without tax.</li>
+                </ul>
+                <div class="info-box" style="margin-bottom: 30px;">
+                    <strong>Plans sold with a Stripe payment link:</strong>
+                    <p style="margin-top: 5px;">Stripe charges the link's price, so LaunchX records each renewal as
+                        including the member's tax at their country's rate, and its invoice shows that tax.</p>
+                </div>
+            </section>
+
             <section id="emails">
                 <h2>Email templates</h2>
                 <p>LaunchX sends its emails from HTML templates. You can change their text and look without
@@ -2080,17 +2142,17 @@ curl -I https://yoursite.com/config.php    # MUST be 403/404, never 200</pre>
                     download link, a shared key or a message, not for one-time keys.</p>
 
                 <h3>Tax, shipping and fees</h3>
-                <p>Set these in <strong>Store settings</strong>:</p>
+                <p>Tax is set with the invoices (see <a href="#tax">Tax by country</a>). The others are in
+                    <strong>Store settings</strong>:</p>
                 <ul style="margin-top: 10px; margin-bottom: 20px;">
-                    <li><strong>Tax:</strong> a name and a rate in percent. On a sales page it applies to every
-                        item.</li>
                     <li><strong>Payment fee:</strong> a label, a percentage of the subtotal plus tax, and a fixed
                         amount in each currency.</li>
                     <li><strong>Shipping fee:</strong> an amount in each currency. Sales pages don't charge
                         shipping.</li>
                 </ul>
-                <p>The checkout box on a page shows the items' total. Tax and the fee are added to what the buyer
-                    pays, and the order shows each amount.</p>
+                <p>The checkout box shows the subtotal, the tax for the buyer's country, the fee and the total, and
+                    updates them as the buyer picks a country. The server works them out again before charging, and the
+                    order shows each amount.</p>
 
                 <h3>Search, sharing and pixels for each page</h3>
                 <ul style="margin-top: 10px; margin-bottom: 20px;">
@@ -2396,7 +2458,9 @@ curl -I https://yoursite.com/config.php    # MUST be 403/404, never 200</pre>
                             today.</li>
 
                         <li style="margin-bottom: 12px;"><strong>Revenue:</strong> <strong>today</strong>,
-                            <strong>this month</strong> and <strong>all time</strong>, in your currency format.
+                            <strong>this month</strong> and <strong>all time</strong>. When payments came in more than one
+                            currency, <strong>Revenue in</strong> at the top picks which one: amounts in different
+                            currencies are never added together.
                         </li>
 
                         <li style="margin-bottom: 12px;"><strong>Users:</strong> paying users and all users, and how
@@ -2507,7 +2571,11 @@ curl -I https://yoursite.com/config.php    # MUST be 403/404, never 200</pre>
                             paying.</li>
 
                         <li style="margin-bottom: 12px;"><strong>Revenue:</strong> the "Total revenue" card adds up the
-                            paid payments that match your filters, for example for a date range.</li>
+                            paid payments that match your filters, for example for a date range, with one total for each
+                            currency.</li>
+
+                        <li style="margin-bottom: 12px;"><strong>Invoices:</strong> a paid payment with an invoice has a
+                            button that opens it.</li>
                     </ul>
                 </div>
 

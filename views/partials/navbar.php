@@ -1,4 +1,4 @@
-<nav>
+<nav class="app-bar">
     <?php if (auth() && isset($view) && (!str_starts_with($view, 'home/') || $view === 'dashboard/notifications')): ?>
         <button type="button" class="menu-toggle" onclick="toggleSidebar()" aria-label="Menu" aria-expanded="false" aria-controls="app-sidebar">
             <svg width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true">

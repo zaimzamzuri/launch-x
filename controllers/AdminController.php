@@ -354,8 +354,21 @@ class AdminController
         $from = date_param($_GET['from'] ?? '', date('Y-m-01'));
         $to = date_param($_GET['to'] ?? '', date('Y-m-d'));
 
+        // Revenue is shown in one currency at a time: adding dollars to ringgit gives a number that means
+        // nothing. The picker lists every currency that has payments, the default one first.
+        $defCode = default_currency()['code'];
+        $curSql = "COALESCE(NULLIF(currency_code, ''), " . $db->quote($defCode) . ")";
+        $revCurrencies = $db->query("SELECT DISTINCT $curSql FROM subscriptions WHERE status = 'paid'")->fetchAll(PDO::FETCH_COLUMN);
+        $revCurrencies = array_values(array_unique(array_merge([$defCode], array_map('strtoupper', $revCurrencies))));
+        $cur = strtoupper(trim((string) ($_GET['cur'] ?? '')));
+        if (!in_array($cur, $revCurrencies, true)) {
+            $cur = $defCode;
+        }
+
         // Revenue (Completed Subscriptions)
-        $revenue = $db->query("SELECT SUM(amount) FROM subscriptions WHERE status = 'paid'")->fetchColumn() ?: 0;
+        $allRevStmt = $db->prepare("SELECT SUM(amount) FROM subscriptions WHERE status = 'paid' AND $curSql = ?");
+        $allRevStmt->execute([$cur]);
+        $revenue = $allRevStmt->fetchColumn() ?: 0;
 
         // Detailed daily summary for table
         $stmt = $db->prepare("
@@ -364,24 +377,25 @@ class AdminController
                 COUNT(*) as tx_count, 
                 SUM(amount) as total_amount 
             FROM subscriptions 
-            WHERE status = 'paid' 
+            WHERE status = 'paid'
             AND created_at BETWEEN ? AND ?
-            GROUP BY DATE(created_at) 
+            AND $curSql = ?
+            GROUP BY DATE(created_at)
             ORDER BY date DESC
         ");
-        $stmt->execute([$from . ' 00:00:00', $to . ' 23:59:59']);
+        $stmt->execute([$from . ' 00:00:00', $to . ' 23:59:59', $cur]);
         $dailyTransactions = $stmt->fetchAll(PDO::FETCH_ASSOC);
 
         // Individual cards revenue
         $todayStart = date('Y-m-d 00:00:00');
-        $todayRevStmt = $db->prepare("SELECT SUM(amount) FROM subscriptions WHERE status = 'paid' AND created_at >= ?");
-        $todayRevStmt->execute([$todayStart]);
+        $todayRevStmt = $db->prepare("SELECT SUM(amount) FROM subscriptions WHERE status = 'paid' AND created_at >= ? AND $curSql = ?");
+        $todayRevStmt->execute([$todayStart, $cur]);
         $revenueToday = $todayRevStmt->fetchColumn() ?: 0;
 
         // Revenue This Month
         $monthStart = date('Y-m-01 00:00:00');
-        $monthRevStmt = $db->prepare("SELECT SUM(amount) FROM subscriptions WHERE status = 'paid' AND created_at >= ?");
-        $monthRevStmt->execute([$monthStart]);
+        $monthRevStmt = $db->prepare("SELECT SUM(amount) FROM subscriptions WHERE status = 'paid' AND created_at >= ? AND $curSql = ?");
+        $monthRevStmt->execute([$monthStart, $cur]);
         $revenueMonth = $monthRevStmt->fetchColumn() ?: 0;
 
         // Payouts Processing
@@ -408,8 +422,8 @@ class AdminController
             $monthEnd = date('Y-m-t 23:59:59', strtotime("-$i months"));
             $label = date('M Y', strtotime("-$i months"));
 
-            $revStmt = $db->prepare("SELECT SUM(amount) FROM subscriptions WHERE status = 'paid' AND created_at BETWEEN ? AND ?");
-            $revStmt->execute([$monthStart, $monthEnd]);
+            $revStmt = $db->prepare("SELECT SUM(amount) FROM subscriptions WHERE status = 'paid' AND created_at BETWEEN ? AND ? AND $curSql = ?");
+            $revStmt->execute([$monthStart, $monthEnd, $cur]);
             $monthRev = $revStmt->fetchColumn() ?: 0;
 
             $chartData[] = (float) $monthRev;
@@ -431,7 +445,9 @@ class AdminController
             'chartLabels',
             'dailyTransactions',
             'from',
-            'to'
+            'to',
+            'cur',
+            'revCurrencies'
         ));
     }
 
@@ -484,8 +500,14 @@ class AdminController
         ");
         $statsStmt->execute($params);
         $stats = $statsStmt->fetch(PDO::FETCH_ASSOC);
+        // Revenue per currency: amounts in different currencies are never added together
+        $revStmt = $db->prepare("SELECT COALESCE(NULLIF(s.currency_code, ''), " . $db->quote(default_currency()['code']) . ") code, SUM(s.amount) total
+            FROM subscriptions s LEFT JOIN users u ON s.user_id = u.id $where AND s.status = 'paid' GROUP BY code ORDER BY SUM(s.amount) DESC");
+        $revStmt->execute($params);
+        $revenueByCurrency = $revStmt->fetchAll(PDO::FETCH_KEY_PAIR);
+        $invoices = Invoices::forRefs('plan', array_column($transactions, 'order_number'));
 
-        view('admin/transactions', compact('transactions', 'page', 'totalPages', 'total', 'search', 'stats', 'from', 'to', 'status'));
+        view('admin/transactions', compact('transactions', 'page', 'totalPages', 'total', 'search', 'stats', 'from', 'to', 'status', 'revenueByCurrency', 'invoices'));
     }
 
     // The payments list's filters from the address (search, from, to, status), for the page and its CSV.

@@ -821,6 +821,17 @@ post('admin/coupons/new', [CouponController::class, 'create'], ['authMiddleware'
 get('admin/coupons/{id}', [CouponController::class, 'edit'], ['authMiddleware', function() { roleMiddleware('Admin'); }]);
 post('admin/coupons/{id}', [CouponController::class, 'edit'], ['authMiddleware', function() { roleMiddleware('Admin'); }]);
 post('admin/coupons/{id}/delete', [CouponController::class, 'delete'], ['authMiddleware', function() { roleMiddleware('Admin'); }]);
+
+// Invoices (Admin > Invoices), each invoice's own page and PDF, and members' billing details
+get('admin/invoices', [InvoiceController::class, 'index'], ['authMiddleware', function() { roleMiddleware('Admin'); }]);
+get('admin/invoices/export', [InvoiceController::class, 'export'], ['authMiddleware', function() { roleMiddleware('Admin'); }]);
+get('admin/invoices/settings', [InvoiceController::class, 'settings'], ['authMiddleware', function() { roleMiddleware('Admin'); }]);
+post('admin/invoices/settings', [InvoiceController::class, 'settings'], ['authMiddleware', function() { roleMiddleware('Admin'); }]);
+get('admin/invoices/{id}', [InvoiceController::class, 'edit'], ['authMiddleware', function() { roleMiddleware('Admin'); }]);
+post('admin/invoices/{id}', [InvoiceController::class, 'edit'], ['authMiddleware', function() { roleMiddleware('Admin'); }]);
+get('invoice/{token}', [InvoiceController::class, 'show']);
+get('invoice/{token}/pdf', [InvoiceController::class, 'pdf']);
+post('subscription/billing-details', [InvoiceController::class, 'saveBilling'], ['authMiddleware']);
 get('admin/activity/export', [AdminController::class, 'exportActivity'], ['authMiddleware', function() { roleMiddleware('Admin'); }]);
 get('admin/transactions/export', [AdminController::class, 'exportPayments'], ['authMiddleware', function() { roleMiddleware('Admin'); }]);
 get('admin/payouts/export', [AdminController::class, 'exportPayouts'], ['authMiddleware', function() { roleMiddleware('Admin'); }]);
@@ -853,6 +864,7 @@ get('store', [StoreController::class, 'catalog']);
 post('store/set-currency', [StoreController::class, 'setCurrency']);
 post('store/checkout', [StoreController::class, 'checkout']);
 post('store/coupon', [StoreController::class, 'couponPreview']);
+post('store/quote', [StoreController::class, 'quote']);
 get('store/return', [StoreController::class, 'stripeReturn']);
 get('store/callback', [StoreController::class, 'bayarcashReturn']);
 post('store/callback', [StoreController::class, 'bayarcashReturn']);

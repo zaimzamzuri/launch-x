@@ -28,6 +28,14 @@ class SubscriptionController
         $stmt = db()->prepare("SELECT * FROM subscriptions WHERE user_id = ? ORDER BY created_at DESC LIMIT $perPage OFFSET $offset");
         $stmt->execute([$userId]);
         $transactions = $stmt->fetchAll(PDO::FETCH_ASSOC);
+        $invoices = Invoices::forRefs('plan', array_column($transactions, 'order_number'));
+
+        // The tax this member pays, for the note under the prices
+        $billing = db()->prepare("SELECT billing_name, billing_address, billing_country, tax_id FROM users WHERE id = ?");
+        $billing->execute([$userId]);
+        $billing = $billing->fetch(PDO::FETCH_ASSOC) ?: [];
+        $taxCountry = Tax::country($billing['billing_country'] ?? '') ?: Tax::guessCountry();
+        $tax = Tax::on('plan') ? Tax::rate('plan', $taxCountry, $billing['tax_id'] ?? '') : null;
 
         // Sync results logic: Webhooks handle regular updates, 
         // but we'll manually check the outcome on index load for recently triggered payments
@@ -124,6 +132,11 @@ class SubscriptionController
             'inTrial' => $inTrial,
             'renews' => $active && (int) ($access['auto_renew'] ?? 0) === 1 && empty($access['payment_failed_at']),
             'paymentFailed' => $active && !empty($access['payment_failed_at']),
+            'invoices' => $invoices,
+            'billing' => $billing,
+            'tax' => $tax,
+            'taxCountry' => $taxCountry,
+            'showBilling' => Invoices::enabled() || Tax::on('plan'),
         ]);
     }
 
@@ -577,6 +590,17 @@ class SubscriptionController
         }
         $free = $amount <= 0; // the code took off all of it: nothing to pay
 
+        // Tax for the member's country (their billing details, else where they're browsing from)
+        $place = Tax::memberPlace((int) $user['id']);
+        $taxInfo = Tax::rate('plan', $place['country'] ?: Tax::guessCountry(), $place['tax_id']);
+        $taxAmount = 0.0;
+        if (!$free) {
+            $split = Tax::split($amount, $taxInfo, $chargeCurrency);
+            $taxAmount = $split['tax'];
+            $amount = $split['total'];
+        }
+        $taxed = $taxAmount > 0 || $taxInfo['reverse'];
+
         $gatewayName = $free ? 'coupon' : (string) ($_POST['gateway'] ?? '');
         if (!$free) {
             $gateway = payment_gateway($gatewayName);
@@ -594,7 +618,7 @@ class SubscriptionController
 
         // Store pending subscription
         $insertPlanId = $pricingModel === 'fixed' ? ($planId ?? null) : null;
-        $stmt = db()->prepare("INSERT INTO subscriptions (user_id, plan_id, plan_name, amount, currency_code, duration_days, status, order_number, gateway, meta, coupon_id, coupon_code, discount_amount) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
+        $stmt = db()->prepare("INSERT INTO subscriptions (user_id, plan_id, plan_name, amount, currency_code, duration_days, status, order_number, gateway, meta, coupon_id, coupon_code, discount_amount, tax_amount, tax_rate, tax_name, tax_country, tax_included) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
         $stmt->execute([
             $user['id'],
             $insertPlanId,
@@ -609,6 +633,11 @@ class SubscriptionController
             $coupon['id'] ?? null,
             $coupon['code'] ?? null,
             $coupon ? $discount : null,
+            $taxed ? $taxAmount : null,
+            $taxed ? $taxInfo['rate'] : null,
+            $taxed ? $taxInfo['name'] : null,
+            $taxInfo['country'],
+            $taxed && $taxInfo['included'] ? 1 : 0,
         ]);
 
         if ($free) {
@@ -738,7 +767,7 @@ class SubscriptionController
     // must be the order's, or nothing is granted. (Stripe's amounts are checked by Stripe's session.)
     public function updateSubscription($orderNumber, $status, $paymentId, $description = null, $meta = null, $paidRecord = null)
     {
-        $stmt = db()->prepare("SELECT id, user_id, plan_id, plan_name, amount, currency_code, duration_days, status, meta, coupon_id, discount_amount FROM subscriptions WHERE order_number = ?");
+        $stmt = db()->prepare("SELECT id, user_id, plan_id, plan_name, amount, currency_code, duration_days, status, meta, coupon_id, discount_amount, tax_amount FROM subscriptions WHERE order_number = ?");
         $stmt->execute([$orderNumber]);
         $sub = $stmt->fetch(PDO::FETCH_ASSOC);
 
@@ -819,6 +848,7 @@ class SubscriptionController
             $who = User::find((int) $userId);
             Coupons::redeem($sub['coupon_id'], 'plan', $orderNumber, $userId, $who['email'] ?? null, (float) $sub['discount_amount'], $currency);
         }
+        Invoices::forPayment($orderNumber);
 
         $paid = db()->prepare("SELECT * FROM subscriptions WHERE order_number = ?");
         $paid->execute([$orderNumber]);
@@ -873,8 +903,9 @@ class SubscriptionController
             $defaultRate = $isAffiliatePro ? '30' : '10';
             $commissionRate = (float) setting($rateSetting, $defaultRate);
 
-            if ($commissionRate > 0 && (float) $sub['amount'] > 0) {
-                $commissionAmount = ($sub['amount'] * $commissionRate) / 100;
+            $commissionBase = (float) $sub['amount'] - (float) ($sub['tax_amount'] ?? 0); // tax isn't the seller's to share
+            if ($commissionRate > 0 && $commissionBase > 0) {
+                $commissionAmount = ($commissionBase * $commissionRate) / 100;
 
                 $stmt = db()->prepare("INSERT INTO affiliate_earnings (affiliate_id, referred_user_id, transaction_amount, commission_rate, commission_amount, source_invoice_id) VALUES (?, ?, ?, ?, ?, ?)");
                 $stmt->execute([
@@ -1436,6 +1467,23 @@ class SubscriptionController
             throw $e;
         }
 
+        if (Tax::on('plan')) {
+            $place = Tax::memberPlace((int) $userId);
+            if ($place['country'] === '') {
+                $was = db()->prepare("SELECT tax_country FROM subscriptions WHERE user_id = ? AND tax_country IS NOT NULL AND id <> ? ORDER BY id DESC LIMIT 1");
+                $was->execute([$userId, $subscriptionId]);
+                $place['country'] = (string) $was->fetchColumn();
+            }
+            $t = Tax::rate('plan', $place['country'] ?: null, $place['tax_id']);
+            $t['included'] = true;
+            $part = Tax::split((float) $amount, $t, (string) $currency)['tax'];
+            if ($part > 0 || $t['reverse']) {
+                db()->prepare("UPDATE subscriptions SET tax_amount = ?, tax_rate = ?, tax_name = ?, tax_country = ?, tax_included = 1 WHERE id = ?")
+                    ->execute([$part, $t['rate'], $t['name'], $t['country'], $subscriptionId]);
+            }
+        }
+        Invoices::forPayment($orderNumber);
+
         $paid = db()->prepare("SELECT * FROM subscriptions WHERE id = ?");
         $paid->execute([$subscriptionId]);
         if ($paidRow = $paid->fetch(PDO::FETCH_ASSOC)) {
@@ -1503,6 +1551,7 @@ class SubscriptionController
         db()->prepare("DELETE FROM affiliate_earnings WHERE source_invoice_id = ? AND payout_id IS NULL")
             ->execute([$invoiceId]);
         Coupons::release('plan', $row['order_number']);
+        Invoices::refunded('plan', (string) $row['order_number'], $type === 'charge.dispute.created' ? 'disputed' : 'refunded');
         $gone = db()->prepare("SELECT * FROM subscriptions WHERE id = ?");
         $gone->execute([$row['id']]);
         $who = User::find($userId);
@@ -1526,6 +1575,7 @@ class SubscriptionController
         $status = $type === 'charge.dispute.created' ? 'disputed' : 'refunded';
         db()->prepare("UPDATE orders SET status = ?, status_description = ? WHERE id = ? AND status = 'paid'")->execute([$status, 'Reversed via ' . $type, $order['id']]);
         Coupons::release('store', $order['order_number']);
+        Invoices::refunded('store', (string) $order['order_number'], $status);
         admin_log($status === 'disputed' ? 'payment.disputed' : 'payment.refunded', ['order', $order['id'], $order['order_number']],
             ['amount' => (float) $order['total'], 'currency' => $order['currency_code'], 'by' => 'Stripe'], 'system');
         $order['status'] = $status;

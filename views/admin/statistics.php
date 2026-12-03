@@ -1,8 +1,19 @@
 <?php ob_start(); ?>
 <div class="page">
-    <div class="page-header" style="margin-bottom: 32px;">
-        <h1 class="page-title">Statistics</h1>
-        <div class="page-desc">Sign-ups, sign-ins and revenue at a glance.</div>
+    <div class="page-header" style="margin-bottom: 32px; display: flex; flex-wrap: wrap; gap: 16px; align-items: flex-end; justify-content: space-between;">
+        <div>
+            <h1 class="page-title">Statistics</h1>
+            <div class="page-desc">Sign-ups, sign-ins and revenue at a glance.</div>
+        </div>
+        <?php if (count($revCurrencies) > 1): ?>
+            <nav class="st-cur" aria-label="Revenue currency">
+                <span class="st-filter-label">Revenue in</span>
+                <?php foreach ($revCurrencies as $code): ?>
+                    <a href="<?= htmlspecialchars(url('admin/statistics?' . http_build_query(array_filter(['cur' => $code, 'from' => $_GET['from'] ?? null, 'to' => $_GET['to'] ?? null])))) ?>"
+                        class="btn <?= $code === $cur ? 'btn-primary' : 'btn-ghost' ?> btn-sm"<?= $code === $cur ? ' aria-current="page"' : '' ?>><?= htmlspecialchars($code) ?></a>
+                <?php endforeach; ?>
+            </nav>
+        <?php endif; ?>
     </div>
 
     <style>
@@ -46,6 +57,13 @@
             font-size: 12px;
             color: var(--text-2);
             white-space: nowrap;
+        }
+
+        .st-cur {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 6px;
+            align-items: center;
         }
 
         .st-filter-label {
@@ -187,7 +205,7 @@
             </div>
             <div>
                 <div class="stat-card-label">Revenue today</div>
-                <div class="stat-card-value"><?= format_currency($revenueToday) ?></div>
+                <div class="stat-card-value"><?= format_currency($revenueToday, $cur) ?></div>
             </div>
         </div>
 
@@ -198,7 +216,7 @@
             </div>
             <div>
                 <div class="stat-card-label">Revenue this month</div>
-                <div class="stat-card-value"><?= format_currency($revenueMonth) ?></div>
+                <div class="stat-card-value"><?= format_currency($revenueMonth, $cur) ?></div>
             </div>
         </div>
 
@@ -209,7 +227,7 @@
             </div>
             <div>
                 <div class="stat-card-label">Revenue, all time</div>
-                <div class="stat-card-value"><?= format_currency($revenue) ?></div>
+                <div class="stat-card-value"><?= format_currency($revenue, $cur) ?></div>
             </div>
         </div>
         <?php endif; ?>
@@ -343,10 +361,11 @@
                     <input type="date" name="to" id="st-to" value="<?= htmlspecialchars($to) ?>" class="form-input"
                         style="padding: 5px 10px; font-size: 13px; width: auto;">
                 </div>
+                <?php if (count($revCurrencies) > 1): ?><input type="hidden" name="cur" value="<?= htmlspecialchars($cur) ?>"><?php endif; ?>
                 <button type="submit" class="btn btn-primary"
                     style="padding: 6px 12px; font-size: 13px; white-space: nowrap;">Apply</button>
                 <?php if (isset($_GET['from']) || isset($_GET['to'])): ?>
-                    <a href="<?= url('admin/statistics') ?>" class="btn btn-ghost"
+                    <a href="<?= htmlspecialchars(url('admin/statistics' . (count($revCurrencies) > 1 ? '?cur=' . urlencode($cur) : ''))) ?>" class="btn btn-ghost"
                         style="padding: 6px 12px; font-size: 13px; white-space: nowrap;">Clear</a>
                 <?php endif; ?>
             </form>
@@ -383,7 +402,7 @@
                                         <div style="font-weight: 700; color: var(--text-2);"><?= $row['tx_count'] ?></div>
                                     </td>
                                     <td style="padding: 16px; text-align: right; color: var(--accent-ink); font-weight: 700;">
-                                        <?= format_currency($row['total_amount']) ?>
+                                        <?= format_currency($row['total_amount'], $cur) ?>
                                     </td>
                                 </tr>
                             <?php endforeach; ?>
@@ -397,7 +416,7 @@
                             <tr>
                                 <td style="padding: 16px;">Total for these dates</td>
                                 <td style="padding: 16px; text-align: center;"><?= $totalTxs ?></td>
-                                <td style="padding: 16px; text-align: right; color: var(--accent-ink);"><?= format_currency($grandTotal) ?>
+                                <td style="padding: 16px; text-align: right; color: var(--accent-ink);"><?= format_currency($grandTotal, $cur) ?>
                                 </td>
                             </tr>
                         </tfoot>
@@ -416,9 +435,9 @@
         const host = document.getElementById('revenueChart');
         if (!host || !window.LxChart) return;
         const cur = <?= json_encode([
-            'symbol' => global_currency()['symbol'],
-            'position' => global_currency()['position'],
-            'decimals' => currency_decimals(global_currency()['code']),
+            'symbol' => currency_meta($cur)['symbol'],
+            'position' => currency_meta($cur)['position'],
+            'decimals' => currency_decimals($cur),
         ], JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP | JSON_UNESCAPED_UNICODE) ?>;
         const money = function (v) {
             const n = v.toLocaleString(undefined, { minimumFractionDigits: cur.decimals, maximumFractionDigits: cur.decimals });

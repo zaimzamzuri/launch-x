@@ -5,7 +5,7 @@
 //
 //   php tests/run.php [app-url] [group ...]      e.g.  php tests/run.php http://127.0.0.1:8091 sso
 //
-// Groups: auth, sso, payments, mail, admin, api, billing (default: all). Only run this against a TEST database: it deletes users
+// Groups: auth, sso, payments, mail, admin, api, billing, invoices (default: all). Only run this against a TEST database: it deletes users
 // whose email ends in @example.test and rewrites the sign-in settings.
 
 if (PHP_SAPI !== 'cli') {
@@ -13,7 +13,7 @@ if (PHP_SAPI !== 'cli') {
 }
 
 $APP = rtrim($argv[1] ?? 'http://127.0.0.1:8091', '/');
-$GROUPS = array_slice($argv, 2) ?: ['auth', 'sso', 'payments', 'mail', 'admin', 'api', 'billing'];
+$GROUPS = array_slice($argv, 2) ?: ['auth', 'sso', 'payments', 'mail', 'admin', 'api', 'billing', 'invoices'];
 
 require __DIR__ . '/../config.php';
 require __DIR__ . '/../database.php';
@@ -1115,13 +1115,13 @@ if (in_array('payments', $GROUPS, true)) {
     $portalWas = setting_fresh('stripe_portal_url');
     set_setting('stripe_portal_url', '');
     $page = $b->get("$APP/subscription");
-    check('with no Stripe customer and no link set, there is no button', !str_contains($page['body'], 'subscription/billing'));
+    check('with no Stripe customer and no link set, there is no button', !str_contains($page['body'], 'subscription/billing"'));
     $r = $b->post("$APP/subscription/billing", ['_csrf' => Browser::csrf($page['body'])]);
     check('and the address says so', path_of($r) === '/subscription' && body_has($r, "no billing page to open"));
     set_setting('stripe_portal_url', 'https://billing.example.test/p/login/abc');
     $page = $b->get("$APP/subscription");
-    check('with a link set in Settings, the plan page and dashboard have the button', str_contains($page['body'], 'subscription/billing') && body_has($page, 'Manage billing')
-        && str_contains($b->get("$APP/dashboard")['body'], 'subscription/billing'));
+    check('with a link set in Settings, the plan page and dashboard have the button', str_contains($page['body'], 'subscription/billing"') && body_has($page, 'Manage billing')
+        && str_contains($b->get("$APP/dashboard")['body'], 'subscription/billing"'));
     $r = $b->request('POST', "$APP/subscription/billing", ['_csrf' => Browser::csrf($page['body'])]);
     check('it opens that link', $r['status'] === 303 && ($r['headers']['location'][0] ?? '') === 'https://billing.example.test/p/login/abc', (string) $r['status']);
     set_setting('stripe_portal_url', 'javascript:alert(1)');
@@ -1159,13 +1159,14 @@ if (in_array('payments', $GROUPS, true)) {
 
     section('payments: store prices per currency, stock and products');
     $keepStore = [];
-    foreach (['currency_map', 'store_currency_switcher', 'store_tax_enabled', 'store_tax_rate', 'store_fee_enabled', 'store_fee_percent', 'store_fee_fixed', 'pricing_model', 'store_page_prefix'] as $k) {
+    foreach (['currency_map', 'store_currency_switcher', 'tax_enabled', 'tax_store', 'tax_plans', 'tax_included', 'tax_rules', 'tax_default_rate', 'tax_default_name', 'tax_reverse_charge', 'store_fee_enabled', 'store_fee_percent', 'store_fee_fixed', 'pricing_model', 'store_page_prefix'] as $k) {
         $keepStore[$k] = setting_fresh($k);
     }
     set_setting('currency_map', json_encode([['code' => 'MYR', 'symbol' => 'RM', 'enabled' => true, 'is_default' => true], ['code' => 'USD', 'symbol' => '$', 'enabled' => true]]));
     set_setting('store_currency_switcher', '1');
     set_setting('store_page_prefix', 'p');
-    foreach (['store_tax_enabled' => '1', 'store_tax_rate' => '10', 'store_fee_enabled' => '1', 'store_fee_percent' => '0', 'store_fee_fixed' => json_encode(['MYR' => '1'])] as $k => $v) {
+    foreach (['tax_enabled' => '1', 'tax_store' => '1', 'tax_plans' => '0', 'tax_included' => '0', 'tax_rules' => '[]', 'tax_default_rate' => '10', 'tax_default_name' => 'Tax', 'tax_reverse_charge' => '0',
+        'store_fee_enabled' => '1', 'store_fee_percent' => '0', 'store_fee_fixed' => json_encode(['MYR' => '1'])] as $k => $v) {
         set_setting($k, $v);
     }
     q("DELETE FROM orders WHERE buyer_email = 'shop@example.test' OR order_number IN ('ORD-STOCK-1', 'ORD-KEY-1')");
@@ -1179,7 +1180,7 @@ if (in_array('payments', $GROUPS, true)) {
     $pg = $shop->get("$APP/p/lx-test-shop");
     check("an item with no price in the shopper's currency says it isn't sold in it, never \"free\"",
         $pg['status'] === 200 && body_has($pg, 'Not sold in MYR') && !body_has($pg, '>Free<'));
-    check('the box shows the tax and the payment fee that checkout adds', body_has($pg, 'Tax (10%)') && body_has($pg, 'Payment fee') && body_has($pg, 'taxRate = 10'));
+    check('the box shows the tax and the payment fee that checkout adds', body_has($pg, '"default":[10,"Tax"]') && body_has($pg, 'id="ckTaxRow"') && body_has($pg, 'Payment fee'));
     $co1 = $shop->request('POST', "$APP/store/checkout", ['_csrf' => Browser::csrf($pg['body']), 'page' => 'lx-test-shop', 'gateway' => 'bayarcash',
         'buyer_email' => 'shop@example.test', 'buyer_name' => 'Shop Per', 'item_qty' => [0 => 0, 1 => 1]]);
     check('and checkout will not sell it in that currency', in_array($co1['status'], [302, 303], true) && !row("SELECT id FROM orders WHERE buyer_email = 'shop@example.test'"), $co1['status']);
@@ -1853,7 +1854,7 @@ if (in_array('billing', $GROUPS, true)) {
         'gateway_example_enabled' => '1', 'pay_example_secret_key' => 'sk_test_example', 'pay_example_webhook_secret' => 'whsec_example',
         'pay_example_api_url' => "$IDP/pay/v1", 'gateway_bayarcash_enabled' => '0', 'gateway_stripe_enabled' => '0',
         'stripe_sandbox' => '1', 'stripe_webhook_secret_test' => 'whsec_test', 'stripe_sk_test' => '',
-        'store_enabled' => '1', 'store_tax_enabled' => '0', 'store_fee_enabled' => '0', 'store_page_prefix' => 'p',
+        'store_enabled' => '1', 'tax_enabled' => '0', 'store_fee_enabled' => '0', 'store_page_prefix' => 'p',
         'trial_days' => '0', 'billing_grace_days' => '7', 'stripe_portal_url' => 'https://billing.example.test/p/login/abc', 'affiliate_enabled' => '0', 'disable_email_verify' => '0', 'api_enabled' => '1',
         'webhooks_enabled' => '1', 'webhook_url' => "$IDP/hooks", 'webhook_secret' => 'whsec_lxbilling',
         'webhook_events' => 'trial.started,payment.failed,order.refunded,payment.succeeded,payment.refunded',
@@ -2276,6 +2277,355 @@ if (in_array('billing', $GROUPS, true)) {
     q("DELETE FROM custom_pages WHERE slug = 'lx-bill-shop'");
     q("DELETE FROM subscription_plans WHERE name LIKE 'LX Bill %'");
     foreach ($keepBill as $k => $v) {
+        if ($v === null) {
+            q("DELETE FROM settings WHERE `key` = ?", [$k]);
+        } else {
+            set_setting($k, $v);
+        }
+    }
+    fresh_limits();
+}
+
+// ---- Invoices and tax by country --------------------------------------------------------------
+
+if (in_array('invoices', $GROUPS, true)) {
+    section('invoices: settings');
+    fresh_limits();
+    $ROOT = dirname(__DIR__);
+    $keepInv = [];
+    $invSettings = [
+        'billing_enabled' => '1', 'pricing_model' => 'fixed', 'discount_enabled' => '0', 'campaign_enabled' => '0',
+        'currency_code' => 'USD', 'currency_symbol' => '$', 'currency_map' => '', 'store_currency_switcher' => '0',
+        'gateway_example_enabled' => '1', 'pay_example_secret_key' => 'sk_test_example', 'pay_example_webhook_secret' => 'whsec_example',
+        'pay_example_api_url' => "$IDP/pay/v1", 'gateway_bayarcash_enabled' => '0', 'gateway_stripe_enabled' => '0',
+        'stripe_sandbox' => '1', 'stripe_webhook_secret_test' => 'whsec_test', 'stripe_sk_test' => '',
+        'store_enabled' => '1', 'store_fee_enabled' => '0', 'store_page_prefix' => 'p', 'trial_days' => '0', 'affiliate_enabled' => '0',
+        'api_enabled' => '1', 'webhooks_enabled' => '1', 'webhook_url' => "$IDP/hooks", 'webhook_secret' => 'whsec_lxinv',
+        'webhook_events' => 'invoice.issued,payment.succeeded', 'default_country' => 'US',
+    ];
+    $invKeys = ['invoices_enabled', 'invoice_prefix', 'invoice_next_number', 'invoice_digits', 'invoice_seller_name', 'invoice_seller_address',
+        'invoice_seller_country', 'invoice_seller_tax_id', 'invoice_seller_email', 'invoice_notes', 'tax_enabled', 'tax_plans', 'tax_store',
+        'tax_included', 'tax_reverse_charge', 'tax_default_rate', 'tax_default_name', 'tax_id_label', 'tax_rules'];
+    foreach (array_merge(array_keys($invSettings), $invKeys) as $k) {
+        $keepInv[$k] = setting_fresh($k);
+    }
+    foreach ($invSettings as $k => $v) {
+        set_setting($k, $v);
+    }
+    @mkdir("$ROOT/payments", 0755, true);
+    copy("$ROOT/payments/examples/ExampleGateway.php", "$ROOT/payments/ExampleGateway.php");
+    idp('/_control/pay', ['secret_key' => 'sk_test_example']);
+    hooks(['status' => 200]);
+    $exHook = function ($order, $status, $amountMinor, $currency = 'USD') use ($APP) {
+        $body = json_encode(['type' => 'checkout.updated', 'data' => ['id' => 'chk_' . substr(md5($order), 0, 12), 'reference' => $order,
+            'status' => $status, 'amount' => $amountMinor, 'currency' => $currency]]);
+        $t = (string) time();
+        return (new Browser())->request('POST', "$APP/pay/example/notify", $body,
+            ['Content-Type: application/json', 'Example-Signature: t=' . $t . ',v1=' . hash_hmac('sha256', $t . '.' . $body, 'whsec_example')]);
+    };
+    $stripe = function (string $type, array $obj) use ($APP) {
+        $body = json_encode(['id' => 'evt_' . bin2hex(random_bytes(6)), 'type' => $type, 'data' => ['object' => $obj]]);
+        $t = (string) time();
+        return (new Browser())->request('POST', "$APP/subscription/stripe-webhook", $body,
+            ['Content-Type: application/json', 'Stripe-Signature: t=' . $t . ',v1=' . hash_hmac('sha256', $t . '.' . $body, 'whsec_test')]);
+    };
+    $chkFor = function ($order) {
+        foreach (idp('/_control/pay/checkouts') ?: [] as $c) {
+            if (($c['reference'] ?? '') === $order) {
+                return $c;
+            }
+        }
+        return null;
+    };
+    $logged = fn($action) => (int) row("SELECT COUNT(*) c FROM admin_log WHERE action = ?", [$action])['c'];
+    $hookRows = fn($event) => (int) row("SELECT COUNT(*) c FROM webhook_deliveries WHERE event = ?", [$event])['c'];
+    $invOf = fn($kind, $ref) => row("SELECT * FROM invoices WHERE kind = ? AND ref = ?", [$kind, $ref]);
+    $invData = fn($inv) => json_decode((string) ($inv['data'] ?? ''), true) ?: [];
+    $year = date('Y');
+
+    q("DELETE FROM invoices WHERE number LIKE 'LXT-%' OR buyer_email LIKE '%@lxinv.test'");
+    q("DELETE FROM subscription_plans WHERE name LIKE 'LX Inv %'");
+    q("INSERT INTO subscription_plans (name, amount, prices, duration_days, is_active, features) VALUES ('LX Inv Plan', 20, ?, 30, 1, '')", [json_encode(['USD' => '20'])]);
+    $planI = (int) db()->lastInsertId();
+
+    $ia = new Browser();
+    make_user('invadmin@lxinv.test', ['name' => 'Inv Admin', 'role' => 'Admin']);
+    login($ia, 'invadmin@lxinv.test', 'correct horse battery');
+    $form = $ia->get("$APP/admin/invoices/settings");
+    check('Admin > Invoices has a settings page for numbering, the seller and tax', $form['status'] === 200 && body_has($form, 'name="invoice_prefix"')
+        && body_has($form, 'name="invoice_seller_address"') && body_has($form, 'name="rule_country[]"') && body_has($form, 'name="tax_reverse_charge"'));
+    $good = [
+        'invoices_enabled' => '1', 'invoice_prefix' => 'LXT-{YYYY}-', 'invoice_next_number' => '7', 'invoice_digits' => '4',
+        'invoice_seller_name' => 'LX Test Sdn Bhd', 'invoice_seller_address' => "1 Jalan Ujian\n50000 Kuala Lumpur", 'invoice_seller_country' => 'MY',
+        'invoice_seller_tax_id' => 'W10-1234-56789', 'invoice_seller_email' => 'billing@lxinv.test', 'invoice_notes' => 'Thank you for your business.',
+        'tax_enabled' => '1', 'tax_plans' => '1', 'tax_store' => '1', 'tax_included' => '0', 'tax_reverse_charge' => '1',
+        'rule_country' => ['MY', 'GB', ''], 'rule_name' => ['SST', 'VAT', ''], 'rule_rate' => ['8', '20', ''],
+        'tax_default_rate' => '0', 'tax_default_name' => 'Tax', 'tax_id_label' => 'Tax ID',
+    ];
+    $save = function (array $f) use ($ia, $APP) {
+        $form = $ia->get("$APP/admin/invoices/settings");
+        return $ia->post("$APP/admin/invoices/settings", ['_csrf' => Browser::csrf($form['body'])] + $f);
+    };
+    check('a prefix with odd characters is refused', body_has($save(['invoice_prefix' => 'INV<x>'] + $good), 'The number prefix can have'));
+    check('...and a next number below 1', body_has($save(['invoice_next_number' => '0'] + $good), 'The next invoice number must be a whole number from 1.'));
+    check('...and a rate with no country, or over 100', body_has($save(['rule_country' => ['ZZ'], 'rule_name' => ['X'], 'rule_rate' => ['5']] + $good), 'Each tax rate needs a country from the list.')
+        && body_has($save(['rule_rate' => ['8', '120', '']] + $good), 'The rate for United Kingdom must be a number from 0 to 100.'));
+    check('...and nothing was saved', setting_fresh('invoice_prefix') !== 'INV<x>' && !str_contains((string) setting_fresh('tax_rules'), 'ZZ'));
+    $before = $logged('invoices.settings_saved');
+    $r = $save($good);
+    $rules = json_decode((string) setting_fresh('tax_rules'), true);
+    check('good settings are saved, with the rates sorted by country, and logged', body_has($r, 'Invoice and tax settings saved.') && setting_fresh('invoice_prefix') === 'LXT-{YYYY}-'
+        && setting_fresh('invoice_next_number') === '7' && count($rules) === 2 && $rules[0]['country'] === 'MY' && (float) $rules[1]['rate'] == 20
+        && $logged('invoices.settings_saved') === $before + 1, json_encode($rules));
+    check('the page shows the next number', body_has($ia->get("$APP/admin/invoices/settings"), "LXT-$year-0007</strong>"));
+    check('the store settings send the admin here for tax', body_has($ia->get("$APP/admin/store/settings"), 'Invoice and tax settings'));
+
+    section('invoices: tax by country on plans');
+    $mid = make_user('member@lxinv.test', ['name' => 'Mia Member']);
+    $mb = new Browser();
+    login($mb, 'member@lxinv.test', 'correct horse battery');
+    $billing = function (Browser $b, array $f) use ($APP) {
+        $p = $b->get("$APP/subscription");
+        return $b->post("$APP/subscription/billing-details", ['_csrf' => Browser::csrf($p['body'])] + $f);
+    };
+    $sub = $mb->get("$APP/subscription");
+    check('the plan page has billing details', body_has($sub, 'id="billing-details"') && body_has($sub, 'name="billing_country"') && body_has($sub, 'name="tax_id"'));
+    check('a country not on the list is refused', body_has($billing($mb, ['billing_name' => 'Mia Sdn Bhd', 'billing_country' => 'XX']), 'Please choose a country from the list.'));
+    check('...and an odd tax ID', body_has($billing($mb, ['billing_name' => 'Mia Sdn Bhd', 'billing_country' => 'MY', 'tax_id' => '<script>']), 'The Tax ID can have'));
+    $r = $billing($mb, ['billing_name' => 'Mia Sdn Bhd', 'billing_address' => "2 Jalan Contoh\nPetaling Jaya", 'billing_country' => 'MY', 'tax_id' => '']);
+    $u = row("SELECT billing_name, billing_address, billing_country, tax_id FROM users WHERE id = ?", [$mid]);
+    check('billing details are saved', body_has($r, 'Your billing details were saved.') && $u['billing_name'] === 'Mia Sdn Bhd' && $u['billing_country'] === 'MY'
+        && str_contains((string) $u['billing_address'], 'Petaling Jaya') && $u['tax_id'] === null, json_encode($u));
+    $sub = $mb->get("$APP/subscription");
+    check("the plans say the tax for the member's country is added, and show each price with it",
+        body_has($sub, 'SST 8% for Malaysia is added at checkout.') && body_has($sub, '$21.60 with SST 8%'));
+    $checkout = function (Browser $b, array $f) use ($APP) {
+        $p = $b->get("$APP/subscription");
+        return $b->request('POST', "$APP/subscription/checkout", ['_csrf' => Browser::csrf($p['body'])] + $f);
+    };
+    $latest = fn($uid) => row("SELECT * FROM subscriptions WHERE user_id = ? ORDER BY id DESC LIMIT 1", [$uid]);
+    $checkout($mb, ['plan_id' => $planI, 'gateway' => 'example']);
+    $s1 = $latest($mid);
+    $chk = $s1 ? $chkFor($s1['order_number']) : null;
+    check('checkout adds the tax to what the member pays, and keeps it on the payment', $s1 && (float) $s1['amount'] == 21.60 && (float) $s1['tax_amount'] == 1.60
+        && (float) $s1['tax_rate'] == 8 && $s1['tax_name'] === 'SST' && $s1['tax_country'] === 'MY' && (int) $s1['tax_included'] === 0 && ($chk['amount'] ?? 0) === 2160,
+        json_encode([$s1, $chk]));
+    check('no invoice before it is paid', !$invOf('plan', $s1['order_number']));
+    $hooksBefore = $hookRows('invoice.issued');
+    $exHook($s1['order_number'], 'paid', 2160);
+    $i1 = $invOf('plan', $s1['order_number']);
+    $d1 = $invData($i1);
+    check('paid: an invoice is issued with the next number, and the counter moves on', $i1 && $i1['number'] === "LXT-$year-0007" && setting_fresh('invoice_next_number') === '8'
+        && (int) $i1['user_id'] === $mid && (float) $i1['total'] == 21.60 && (float) $i1['tax_amount'] == 1.60 && (float) $i1['subtotal'] == 20 && $i1['status'] === 'paid',
+        json_encode($i1));
+    check('...with the seller and the buyer as they were', ($d1['seller']['name'] ?? '') === 'LX Test Sdn Bhd' && ($d1['seller']['tax_id'] ?? '') === 'W10-1234-56789'
+        && ($d1['buyer']['name'] ?? '') === 'Mia Sdn Bhd' && ($d1['buyer']['contact'] ?? '') === 'Mia Member' && ($d1['buyer']['country'] ?? '') === 'MY'
+        && ($d1['paid_with'] ?? '') !== '', json_encode($d1));
+    check('...and the invoice.issued webhook goes out', $hookRows('invoice.issued') === $hooksBefore + 1);
+    $exHook($s1['order_number'], 'paid', 2160);
+    check('a second "paid" from the payment service issues no second invoice and uses no number',
+        (int) row("SELECT COUNT(*) c FROM invoices WHERE kind = 'plan' AND ref = ?", [$s1['order_number']])['c'] === 1 && setting_fresh('invoice_next_number') === '8');
+    $page = (new Browser())->get("$APP/invoice/" . $i1['token']);
+    check("the invoice's page shows it to anyone with its link, kept out of search engines", $page['status'] === 200 && body_has($page, "LXT-$year-0007")
+        && body_has($page, 'LX Test Sdn Bhd') && body_has($page, 'Mia Sdn Bhd') && body_has($page, 'SST 8%') && body_has($page, '$21.60') && body_has($page, 'Malaysia')
+        && body_has($page, 'Thank you for your business.') && body_has($page, 'noindex') && str_contains(implode(',', $page['headers']['x-robots-tag'] ?? []), 'noindex'));
+    check('a made-up link finds nothing', (new Browser())->get("$APP/invoice/" . str_repeat('ab', 16))['status'] === 404
+        && (new Browser())->get("$APP/invoice/not-a-token")['status'] === 404);
+    $pdf = (new Browser())->get("$APP/invoice/" . $i1['token'] . '/pdf');
+    $stream = preg_match('/stream\n(.*?)\nendstream/s', $pdf['body'], $m) ? (function_exists('gzuncompress') ? @gzuncompress($m[1]) : $m[1]) : '';
+    check('...and its PDF downloads: a real PDF with the number, the seller and the total', $pdf['status'] === 200
+        && str_starts_with($pdf['body'], '%PDF-1.4') && str_contains($pdf['body'], '%%EOF') && str_contains($pdf['body'], '/Helvetica-Bold')
+        && str_contains(implode(',', $pdf['headers']['content-type'] ?? []), 'application/pdf')
+        && str_contains(implode(',', $pdf['headers']['content-disposition'] ?? []), "Invoice-LXT-$year-0007.pdf")
+        && is_string($stream) && str_contains($stream, "LXT-$year-0007") && str_contains($stream, 'LX Test Sdn Bhd') && str_contains($stream, '$21.60'),
+        substr((string) $stream, 0, 200));
+    $xref = preg_match('/startxref\n(\d+)\n/', $pdf['body'], $mx) ? (int) $mx[1] : -1;
+    check("...whose cross-reference table is where the file says", $xref > 0 && substr($pdf['body'], $xref, 4) === 'xref');
+    check('the billing history links to the invoice', body_has($mb->get("$APP/subscription"), 'invoice/' . $i1['token']));
+
+    // Prices that include tax
+    set_setting('tax_included', '1');
+    $sub = $mb->get("$APP/subscription");
+    check('with prices that include tax, the plans say so', body_has($sub, 'Prices include SST 8% for Malaysia.') && !body_has($sub, 'with SST 8%'));
+    $checkout($mb, ['plan_id' => $planI, 'gateway' => 'example']);
+    $s2 = $latest($mid);
+    check('...and checkout charges the price, with the tax part of it kept', (float) $s2['amount'] == 20 && (float) $s2['tax_amount'] == 1.48 && (int) $s2['tax_included'] === 1, json_encode($s2));
+    $exHook($s2['order_number'], 'paid', 2000);
+    $i2 = $invOf('plan', $s2['order_number']);
+    $p2 = (new Browser())->get("$APP/invoice/" . ($i2['token'] ?? 'x'));
+    check('...and the invoice shows the tax included and the amount before tax', $i2 && $i2['number'] === "LXT-$year-0008" && body_has($p2, 'Includes SST 8%')
+        && body_has($p2, '$1.48') && body_has($p2, 'Total before tax') && body_has($p2, '$18.52'));
+    set_setting('tax_included', '0');
+
+    // A business abroad: reverse charge
+    $gid = make_user('gbbiz@lxinv.test', ['name' => 'Gus Brit']);
+    $gb = new Browser();
+    login($gb, 'gbbiz@lxinv.test', 'correct horse battery');
+    $billing($gb, ['billing_name' => 'Brit Ltd', 'billing_country' => 'GB', 'tax_id' => 'gb123456789']);
+    check('a tax ID is kept in capitals', row("SELECT tax_id FROM users WHERE id = ?", [$gid])['tax_id'] === 'GB123456789');
+    check('a business in another country with a tax ID is told about the reverse charge', body_has($gb->get("$APP/subscription"), 'you account for it (reverse charge)'));
+    $checkout($gb, ['plan_id' => $planI, 'gateway' => 'example']);
+    $s3 = $latest($gid);
+    check('...and pays no tax', (float) $s3['amount'] == 20 && (float) ($s3['tax_amount'] ?? 0) == 0 && $s3['tax_name'] === 'VAT' && $s3['tax_country'] === 'GB', json_encode($s3));
+    $exHook($s3['order_number'], 'paid', 2000);
+    $i3 = $invOf('plan', $s3['order_number']);
+    $p3 = (new Browser())->get("$APP/invoice/" . ($i3['token'] ?? 'x'));
+    check('...and the invoice says the buyer accounts for the tax', body_has($p3, 'Reverse charge: the buyer accounts for the tax.') && body_has($p3, 'VAT 0%')
+        && body_has($p3, 'GB123456789'));
+    $billing($gb, ['billing_name' => 'Brit Ltd', 'billing_country' => 'US', 'tax_id' => '']);
+    check('a country with no rate pays none, and the page says nothing about tax', !body_has($gb->get("$APP/subscription"), 'class="tax-note"'));
+
+    // A Stripe renewal: Stripe charged the price set in Stripe, so the tax is the part of it
+    q("DELETE FROM subscriptions WHERE stripe_subscription_id = 'sub_lxinv' OR order_number = 'in_lxinv1'");
+    q("UPDATE users SET stripe_customer_id = 'cus_lxinv', plan_id = ?, expires_at = DATE_ADD(NOW(), INTERVAL 2 DAY) WHERE id = ?", [$planI, $mid]);
+    q("INSERT INTO subscriptions (user_id, plan_id, plan_name, amount, currency_code, duration_days, status, order_number, gateway, stripe_subscription_id, stripe_invoice_id)
+        VALUES (?, ?, 'LX Inv Plan', 21.6, 'USD', 30, 'paid', 'in_lxinv0', 'stripe', 'sub_lxinv', 'in_lxinv0')", [$mid, $planI]);
+    $stripe('invoice.paid', ['id' => 'in_lxinv1', 'object' => 'invoice', 'billing_reason' => 'subscription_cycle', 'subscription' => 'sub_lxinv',
+        'customer' => 'cus_lxinv', 'amount_paid' => 2160, 'currency' => 'usd']);
+    $s4 = row("SELECT * FROM subscriptions WHERE order_number = 'in_lxinv1'");
+    $i4 = $invOf('plan', 'in_lxinv1');
+    check('a Stripe renewal gets an invoice too, with the tax for the member\'s country in its price', $s4 && (float) $s4['tax_amount'] == 1.60
+        && (int) $s4['tax_included'] === 1 && $i4 && (float) $i4['tax_amount'] == 1.60 && str_contains($invData($i4)['lines'][0]['description'] ?? '', 'renews automatically'),
+        json_encode([$s4, $i4]));
+    check('the invoices so far have numbers one after another, with no gaps', $i1['number'] === "LXT-$year-0007" && ($i2['number'] ?? '') === "LXT-$year-0008"
+        && ($i3['number'] ?? '') === "LXT-$year-0009" && ($i4['number'] ?? '') === "LXT-$year-0010");
+
+    section('invoices: tax and business details in the store');
+    q("DELETE FROM orders WHERE buyer_email LIKE '%@lxinv.test'");
+    q("DELETE FROM products WHERE slug = 'lx-inv-item'");
+    q("INSERT INTO products (name, slug, amount, prices, is_active, taxable, delivery_type, delivery_content) VALUES ('LX inv item', 'lx-inv-item', 40, ?, 1, 1, 'text', 'lx-inv-secret')",
+        [json_encode(['USD' => '40'])]);
+    $prodI = (int) db()->lastInsertId();
+    $shop = new Browser();
+    $pp = $shop->get("$APP/store/lx-inv-item");
+    check('the checkout asks for the country (tax differs by country) and offers business details', $pp['status'] === 200
+        && body_has($pp, 'name="bill[country]"') && body_has($pp, 'name="bill[company]"') && body_has($pp, 'name="bill[tax_id]"'));
+    $quote = function (array $f) use ($shop, $APP, $pp) {
+        $r = $shop->request('POST', "$APP/store/quote", ['_csrf' => Browser::csrf($pp['body']), 'slug' => 'lx-inv-item'] + $f);
+        return json_decode($r['body'], true) ?: ['raw' => substr($r['body'], 0, 200)];
+    };
+    $q1 = $quote(['bill' => ['country' => 'GB']]);
+    $q2 = $quote(['bill' => ['country' => 'US']]);
+    $q3 = $quote(['bill' => ['country' => 'GB', 'tax_id' => 'GB999']]);
+    check('the lines follow the country picked: VAT for the UK, none where there is no rate, none for a business abroad',
+        ($q1['products']['lx-inv-item']['totalRaw'] ?? null) == 48 && str_contains($q1['products']['lx-inv-item']['breakdown'] ?? '', 'VAT 20%')
+        && ($q2['products']['lx-inv-item']['totalRaw'] ?? null) == 40
+        && ($q3['products']['lx-inv-item']['totalRaw'] ?? null) == 40 && str_contains($q3['products']['lx-inv-item']['breakdown'] ?? '', 'reverse charge'),
+        json_encode([$q1, $q2, $q3]));
+    $shop->request('POST', "$APP/store/checkout", ['_csrf' => Browser::csrf($pp['body']), 'slug' => 'lx-inv-item', 'gateway' => 'example',
+        'buyer_email' => 'buyer@lxinv.test', 'buyer_name' => 'Bea Buyer',
+        'bill' => ['country' => 'GB', 'company' => 'Acme Widgets Ltd', 'address' => "10 Test Street\nLondon", 'tax_id' => '']]);
+    $o1 = row("SELECT * FROM orders WHERE buyer_email = 'buyer@lxinv.test' ORDER BY id DESC LIMIT 1");
+    $chk = $o1 ? $chkFor($o1['order_number']) : null;
+    check('checkout adds the VAT for the UK, and keeps the business details', $o1 && (float) $o1['tax_amount'] == 8 && (float) $o1['total'] == 48
+        && $o1['tax_name'] === 'VAT' && $o1['tax_country'] === 'GB' && str_contains((string) $o1['billing'], 'Acme Widgets Ltd') && ($chk['amount'] ?? 0) === 4800,
+        json_encode([$o1, $chk]));
+    $exHook($o1['order_number'], 'paid', 4800);
+    $i5 = $invOf('store', $o1['order_number']);
+    $d5 = $invData($i5);
+    check('paid: the order gets the next invoice, made out to the business', $i5 && $i5['number'] === "LXT-$year-0011" && ($d5['buyer']['name'] ?? '') === 'Acme Widgets Ltd'
+        && ($d5['buyer']['contact'] ?? '') === 'Bea Buyer' && str_contains($d5['buyer']['address'] ?? '', 'London') && (float) $i5['tax_amount'] == 8 && $i5['user_id'] === null,
+        json_encode($i5));
+    $ty = $shop->get("$APP/store/thank-you?o=" . $o1['token']);
+    check('the order page links to the invoice and its PDF', body_has($ty, 'invoice/' . $i5['token']) && body_has($ty, 'invoice/' . $i5['token'] . '/pdf'));
+
+    // A page's own items, with prices that include tax
+    set_setting('tax_included', '1');
+    q("DELETE FROM custom_pages WHERE slug = 'lx-inv-shop'");
+    q("INSERT INTO custom_pages (slug, title, content, is_active, checkout_items) VALUES ('lx-inv-shop', 'Inv shop', '<p>Shop</p>', 1, ?)",
+        [json_encode([['name' => 'Sticker', 'prices' => ['USD' => '10'], 'qty_enabled' => true]])]);
+    $pg = $shop->get("$APP/p/lx-inv-shop");
+    check("a page's own items work the tax out as the buyer picks a country", $pg['status'] === 200 && body_has($pg, 'name="bill[country]"')
+        && body_has($pg, '"MY":[8,"SST"]') && body_has($pg, '"included":true') && body_has($pg, 'id="ckTaxInRow"'));
+    $shop->request('POST', "$APP/store/checkout", ['_csrf' => Browser::csrf($pg['body']), 'page' => 'lx-inv-shop', 'gateway' => 'example',
+        'buyer_email' => 'items@lxinv.test', 'buyer_name' => 'Ida Items', 'item_qty' => [0 => 2], 'bill' => ['country' => 'MY']]);
+    $o2 = row("SELECT * FROM orders WHERE buyer_email = 'items@lxinv.test' ORDER BY id DESC LIMIT 1");
+    check('...and checkout keeps the tax inside the price', $o2 && (float) $o2['subtotal'] == 20 && (float) $o2['tax_amount'] == 1.48 && (float) $o2['total'] == 20
+        && (int) $o2['tax_included'] === 1 && $o2['tax_country'] === 'MY', json_encode($o2));
+    set_setting('tax_included', '0');
+
+    // A refund marks the invoice; it keeps its number
+    q("UPDATE orders SET gateway = 'stripe', stripe_payment_intent = 'pi_lxinv_store' WHERE id = ?", [$o1['id']]);
+    $stripe('charge.refunded', ['id' => 'ch_lxinv', 'object' => 'charge', 'refunded' => true, 'payment_intent' => 'pi_lxinv_store', 'invoice' => null]);
+    $i5b = $invOf('store', $o1['order_number']);
+    $p5 = (new Browser())->get("$APP/invoice/" . $i5['token']);
+    check('a refund marks the invoice refunded, with the same number', ($i5b['status'] ?? '') === 'refunded' && $i5b['number'] === $i5['number']
+        && $i5b['refunded_at'] !== null && body_has($p5, 'Refunded on'));
+
+    section('invoices: the admin list, its CSV, and corrections');
+    $list = $ia->get("$APP/admin/invoices");
+    check('Admin > Invoices lists them, with totals and tax per currency', $list['status'] === 200 && body_has($list, "LXT-$year-0007") && body_has($list, "LXT-$year-0011")
+        && body_has($list, 'Acme Widgets Ltd') && body_has($list, 'tax') && body_has($list, 'Refunded'));
+    $f = $ia->get("$APP/admin/invoices?status=refunded&q=LXT");
+    check('...filtered by status and searched', body_has($f, "LXT-$year-0011") && !body_has($f, "LXT-$year-0007"));
+    $exported = $logged('invoices.exported');
+    $csv = $ia->request('GET', "$APP/admin/invoices/export?q=LXT-$year");
+    check('...and downloaded as CSV, logged', $csv['status'] === 200 && str_contains($csv['body'], 'Number,Issued,For,Order,Buyer') && str_contains($csv['body'], "LXT-$year-0011")
+        && str_contains($csv['body'], 'GB') && $logged('invoices.exported') === $exported + 1);
+    $ed = $ia->get("$APP/admin/invoices/" . $i3['id']);
+    check("the buyer on an invoice can be corrected", $ed['status'] === 200 && body_has($ed, 'Brit Ltd'));
+    $r = $ia->post("$APP/admin/invoices/" . $i3['id'], ['_csrf' => Browser::csrf($ed['body']), 'billing_name' => 'Brit Ltd', 'buyer_email' => 'not an email',
+        'billing_country' => 'GB', 'tax_id' => 'GB123456789']);
+    check('...but not with a bad email', body_has($r, "That email address doesn't look right."));
+    $upd = $logged('invoice.updated');
+    $ia->post("$APP/admin/invoices/" . $i3['id'], ['_csrf' => Browser::csrf($ed['body']), 'billing_name' => 'Brit Holdings Ltd', 'buyer_contact' => 'Gus Brit',
+        'buyer_email' => 'gbbiz@lxinv.test', 'billing_address' => '5 Fleet St', 'billing_country' => 'GB', 'tax_id' => 'GB123456789']);
+    $i3b = row("SELECT * FROM invoices WHERE id = ?", [$i3['id']]);
+    check('...and the change is kept, with the same number and amounts, and logged', $i3b['buyer_name'] === 'Brit Holdings Ltd' && $i3b['number'] === $i3['number']
+        && (float) $i3b['total'] == (float) $i3['total'] && ($invData($i3b)['buyer']['address'] ?? '') === '5 Fleet St' && $logged('invoice.updated') === $upd + 1);
+    check('a payment on Admin > Transactions links to its invoice', body_has($ia->get("$APP/admin/transactions?search=" . urlencode($s1['order_number'])), 'invoice/' . $i1['token']));
+
+    // The counter set back below numbers already used: the next invoice skips them
+    set_setting('invoice_next_number', '8');
+    $checkout($mb, ['plan_id' => $planI, 'gateway' => 'example']);
+    $s6 = $latest($mid);
+    $exHook($s6['order_number'], 'paid', 2160);
+    $i6 = $invOf('plan', $s6['order_number']);
+    check('a counter set back never gives a number twice', ($i6['number'] ?? '') === "LXT-$year-0012" && setting_fresh('invoice_next_number') === '13', json_encode($i6));
+
+    // Turned off: no invoice
+    set_setting('invoices_enabled', '0');
+    $checkout($mb, ['plan_id' => $planI, 'gateway' => 'example']);
+    $s7 = $latest($mid);
+    $exHook($s7['order_number'], 'paid', 2160);
+    check('with invoices off, a payment gets none', ($latest($mid)['status'] ?? '') === 'paid' && !$invOf('plan', $s7['order_number']));
+    set_setting('invoices_enabled', '1');
+
+    section('invoices: the API');
+    $key = make_key($mb, $mid, 'read', 'Invoices');
+    $r = api('GET', 'me/invoices', $key);
+    $mine = array_column($r['json']['data'] ?? [], 'number');
+    check('a member reads their own invoices', $r['status'] === 200 && in_array("LXT-$year-0007", $mine, true) && !in_array("LXT-$year-0011", $mine, true), substr($r['body'], 0, 300));
+    $first = array_values(array_filter($r['json']['data'] ?? [], fn($x) => $x['number'] === "LXT-$year-0007"))[0] ?? [];
+    check('...with the tax, the buyer and the links', ($first['tax']['amount'] ?? null) == 1.6 && ($first['tax_name'] ?? '') === 'SST' && ($first['buyer']['country'] ?? '') === 'MY'
+        && str_contains($first['pdf_url'] ?? '', '/pdf'), json_encode($first));
+    $r = api('GET', 'me/payments', $key);
+    $pay = array_values(array_filter($r['json']['data'] ?? [], fn($x) => $x['order_number'] === $s1['order_number']))[0] ?? [];
+    check('a payment says its invoice and its tax', ($pay['invoice']['number'] ?? '') === "LXT-$year-0007" && ($pay['tax']['name'] ?? '') === 'SST', json_encode($pay));
+    $akey = make_key($ia, (int) row("SELECT id FROM users WHERE email = 'invadmin@lxinv.test'")['id'], 'admin', 'Invoices admin');
+    $r = api('GET', "admin/invoices/LXT-$year-0011", $akey);
+    check('the admin reads any invoice by its number', $r['status'] === 200 && ($r['json']['data']['status'] ?? '') === 'refunded' && ($r['json']['data']['kind'] ?? '') === 'order');
+    check('...and an unknown number is a 404', api('GET', 'admin/invoices/NOPE-1', $akey)['status'] === 404);
+    check('...and members can\'t use the admin list', api('GET', 'admin/invoices', $key)['status'] === 403);
+
+    section('invoices: revenue per currency');
+    q("INSERT INTO subscriptions (user_id, plan_id, plan_name, amount, currency_code, duration_days, status, order_number, gateway) VALUES (?, ?, 'LX Inv Plan', 30, 'EUR', 30, 'paid', 'TX-LXINV-EUR', 'example')", [$mid, $planI]);
+    $st = $ia->get("$APP/admin/statistics");
+    check('Statistics shows revenue in one currency at a time, with a picker', body_has($st, 'Revenue in') && body_has($st, 'cur=EUR'));
+    $st = $ia->get("$APP/admin/statistics?cur=EUR");
+    check('...and in euros when picked', preg_match('/aria-current="page"[^>]*>EUR</', $st['body']) === 1 && body_has($st, '€30.00'));
+
+    unlink("$ROOT/payments/ExampleGateway.php");
+    $ids = array_map('intval', array_filter([$mid, $gid]));
+    q("DELETE FROM subscriptions WHERE user_id IN (" . implode(',', $ids) . ")");
+    q("DELETE FROM api_keys WHERE user_id IN (SELECT id FROM users WHERE email LIKE '%@lxinv.test')");
+    q("DELETE FROM invoices WHERE number LIKE 'LXT-%' OR buyer_email LIKE '%@lxinv.test'");
+    q("DELETE FROM orders WHERE buyer_email LIKE '%@lxinv.test'");
+    q("DELETE FROM users WHERE email LIKE '%@lxinv.test'");
+    q("DELETE FROM products WHERE id = ?", [$prodI]);
+    q("DELETE FROM custom_pages WHERE slug = 'lx-inv-shop'");
+    q("DELETE FROM subscription_plans WHERE name LIKE 'LX Inv %'");
+    foreach ($keepInv as $k => $v) {
         if ($v === null) {
             q("DELETE FROM settings WHERE `key` = ?", [$k]);
         } else {

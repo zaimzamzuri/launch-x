@@ -6,8 +6,8 @@
 
 ### Build the core. We handle the rest.
 
-A free, open-source SaaS starter in plain PHP.<br>
-Sign-in, payments, a store, an admin panel and an API are done, so your time goes into your product.
+A complete SaaS starter in plain PHP. No framework, nothing to install, free.<br>
+Sign-in, payments, invoices, a store, an admin panel and an API are done, so your time goes into your product.
 
 [![Release](https://img.shields.io/github/v/release/zaimzamzuri/launch-x?label=release&color=f97316)](https://github.com/zaimzamzuri/launch-x/releases)
 [![License: MIT](https://img.shields.io/badge/license-MIT-2563eb)](LICENSE)
@@ -36,7 +36,7 @@ Every SaaS needs the same list before it can take its first payment. LaunchX tic
 | ✅ Sign-up, sign-in, password reset | ✅ Admin panel and statistics |
 | ✅ Google, GitHub, Microsoft, Apple, Facebook and your own SSO | ✅ Affiliate program |
 | ✅ Two-step sign-in | ✅ Support tickets and notices |
-| ✅ Plans and payments | ✅ REST API and signed webhooks |
+| ✅ Plans, payments and invoices | ✅ REST API and signed webhooks |
 | ✅ A store with guest checkout | ⬜ **Your product.** That part's yours. |
 
 ## Light by design
@@ -50,7 +50,7 @@ No framework, no Composer or npm packages, no build step. A request runs the cod
 | **0** | third-party packages to update, audit or lose |
 | **0** | scripts, fonts or trackers from other servers, out of the box |
 | **~1 MB** | to download, all of it code you can read |
-| **486** | end-to-end tests, run before every release |
+| **545** | end-to-end tests, run before every release |
 
 <details>
 <summary>Every page we measured</summary>
@@ -103,6 +103,8 @@ PHP 8.4 with OPcache on a desktop processor, database on the same machine, media
 - Fixed plans, or pay by the day, with discounts and timed sales
 - Discount codes that work with every payment method
 - Free trials with no card, once per member
+- Numbered invoices, as a page and a PDF, with the buyer's company and tax ID
+- Tax by country, added or included, with reverse charge for businesses abroad
 - A failed renewal keeps access for a grace period; members update their card in Stripe's billing portal
 - Stripe (one-time or recurring) and Bayarcash (FPX, Malaysia) built in
 - Any other provider is one file in [`payments/`](payments/README.md)
@@ -114,7 +116,7 @@ PHP 8.4 with OPcache on a desktop processor, database on the same machine, media
 **Store**
 - Sales pages with a checkout built in; buyers need no account
 - Licence keys, downloads or a message, delivered after payment
-- Offers, badges, quantities, discount codes, tax, shipping and payment fees
+- Offers, badges, quantities, discount codes, tax by country, shipping and payment fees
 - SEO settings and ad pixels for each page
 
 </td>
@@ -228,7 +230,7 @@ views/                  plain PHP templates
 payments/               add a payment provider: one file
 database/migrations/    numbered, applied by php migrate.php
 helpers.php             auth(), setting(), url(), format_currency()…
-tests/run.php           486 end-to-end tests
+tests/run.php           545 end-to-end tests
 AGENTS.md               the house rules, for people and coding agents
 ```
 
@@ -293,7 +295,7 @@ No. Out of the box no page loads anything from another server and nothing is rep
 <details>
 <summary><b>Is it ready for real customers?</b></summary>
 
-It runs end to end, and 486 automated tests drive it like a browser before every release. It hasn't had an outside security review yet: read the code that handles money, try your payment setup in sandbox mode first, and report anything you find privately (see [SECURITY.md](SECURITY.md)).
+It runs end to end, and 545 automated tests drive it like a browser before every release. It hasn't had an outside security review yet: read the code that handles money, try your payment setup in sandbox mode first, and report anything you find privately (see [SECURITY.md](SECURITY.md)).
 </details>
 
 ## Docs

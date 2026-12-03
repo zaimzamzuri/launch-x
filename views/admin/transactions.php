@@ -280,7 +280,11 @@ $txStatusLabel = [
             </div>
             <div>
                 <div class="stat-card-label">Total revenue</div>
-                <div class="stat-card-value"><?= htmlspecialchars(global_currency()['symbol']) ?> <?= number_format($stats['total_revenue'] ?? 0, 2) ?></div>
+                <?php if (!$revenueByCurrency): ?>
+                    <div class="stat-card-value"><?= htmlspecialchars(format_currency(0, default_currency()['code'])) ?></div>
+                <?php else: foreach ($revenueByCurrency as $rc => $rt): ?>
+                    <div class="stat-card-value" style="<?= count($revenueByCurrency) > 1 ? 'font-size: 17px; line-height: 1.35;' : '' ?>"><?= htmlspecialchars(format_currency((float) $rt, $rc)) ?></div>
+                <?php endforeach; endif; ?>
             </div>
         </div>
         <div class="stat-card card">
@@ -421,7 +425,10 @@ $txStatusLabel = [
                                         <?= htmlspecialchars($txStatusLabel[$txStatus] ?? ucfirst($txStatus)) ?>
                                     </span>
                                 </td>
-                                <td style="text-align: right;">
+                                <td style="text-align: right; white-space: nowrap;">
+                                    <?php if (isset($invoices[$tx['order_number']])): $txInv = $invoices[$tx['order_number']]; ?>
+                                        <a href="<?= htmlspecialchars(Invoices::url($txInv)) ?>" target="_blank" rel="noopener" class="btn btn-ghost tx-more" aria-label="Invoice <?= htmlspecialchars($txInv['number']) ?> (opens in a new tab)" title="Invoice <?= htmlspecialchars($txInv['number']) ?>"><i class="fas fa-file-invoice" aria-hidden="true"></i></a>
+                                    <?php endif; ?>
                                     <button type="button" class="btn btn-ghost tx-more" aria-label="Details for order <?= htmlspecialchars((string) $tx['order_number']) ?>" onclick="showMeta(<?= htmlspecialchars(json_encode($tx)) ?>, this)">
                                         <i class="fas fa-ellipsis-h" aria-hidden="true"></i>
                                     </button>

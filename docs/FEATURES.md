@@ -2,7 +2,7 @@
 
 ## Summary
 
-**LaunchX** is a self-hosted, white-label SaaS starter written in **vanilla PHP** (no framework, no Composer, no third-party packages), on **MySQL 8 or MariaDB 10.4** or newer. It has what a paid software product needs: sign-up and sign-in, subscriptions and payments (Stripe, Bayarcash, and any payment method added as one file), prices in several currencies, an affiliate program, a store with sales pages and guest checkout, sign-in with Google, GitHub, Microsoft, Apple, Facebook or your own single sign-on, two-step sign-in, an API with signed webhooks, a starter browser extension that signs in with the site's accounts, web push and an installable app (PWA), support tickets, and admin tools: backups, error and cron logs, and an optional file manager and SQLite explorer.
+**LaunchX** is a self-hosted, white-label SaaS starter written in **vanilla PHP** (no framework, no Composer, no third-party packages), on **MySQL 8 or MariaDB 10.4** or newer. It has what a paid software product needs: sign-up and sign-in, subscriptions and payments (Stripe, Bayarcash, and any payment method added as one file), numbered invoices with PDFs, tax by country, prices in several currencies, an affiliate program, a store with sales pages and guest checkout, sign-in with Google, GitHub, Microsoft, Apple, Facebook or your own single sign-on, two-step sign-in, an API with signed webhooks, a starter browser extension that signs in with the site's accounts, web push and an installable app (PWA), support tickets, and admin tools: backups, error and cron logs, and an optional file manager and SQLite explorer.
 
 **Who it's for:** founders and agencies who want to sell a SaaS or digital product on low-cost or shared hosting, with their own branding, prices and currencies, without wiring together many outside services.
 
@@ -13,9 +13,10 @@
 - **Sign-in and accounts**: registration with email verification (code or link), remember me, password reset, two-step sign-in with an authenticator app, sign-in with Google/GitHub/Microsoft/Apple/Facebook or any OpenID Connect single sign-on (only the ones the admin turns on), bot protection (honeypot and time trap on sign-up, Cloudflare Turnstile), rate limits, roles, impersonation, profile and payout details, and "Your data" (download it all, or delete the account).
 - **API and webhooks**: a versioned JSON API (`/api/v1`) with read and write keys for members and admins, rate limits, and HMAC-signed webhooks with retries. See [API.md](API.md).
 - **Subscriptions and payments**: a daily price or fixed plans, discounts for longer periods and sales campaigns, discount codes, free trials, a grace period when a renewal fails, Stripe (one-time payments and recurring payment links), Bayarcash (FPX), payment methods added as one file in `payments/`, redeeming payment-link purchases, and refunds and chargebacks handled for Stripe payments, recurring or once.
+- **Invoices and tax**: a numbered invoice for every paid payment and order, as a private page and a PDF made without a library, with the buyer's company and tax ID; tax by country, added or included, with reverse charge for businesses abroad.
 - **Currencies**: each member's currency set by the address they sign up from, prices per currency for plans and store items, a currency switcher in the store, and Stripe amounts right for zero- and three-decimal currencies.
 - **Affiliate program**: referral links, commission for as long as a referred customer pays, a higher rate for affiliates on a paid plan, monthly payouts, rankings, and commissions taken back on refunds of recurring Stripe plans. One level only: one referrer per customer.
-- **Store**: sales pages with their own checkout, guest checkout, discount codes, delivery of a link or text after payment, tax and payment fees, and search, sharing and pixel settings for each page.
+- **Store**: sales pages with their own checkout, guest checkout, discount codes, delivery of a link or text after payment, tax by country, business details for the invoice, payment fees, and search, sharing and pixel settings for each page.
 - **Browser extension**: a starter Chrome side-panel extension (Manifest V3) that signs in with the site's accounts (bearer tokens), checks for an active plan and a minimum version, then shows an empty screen to build on; each download carries the site's branding.
 - **Email, notifications and PWA**: an SMTP sender with no dependencies, email templates in the database, Firebase web push, an in-app inbox, and an installable PWA with an offline page.
 - **Support tickets**: threaded tickets for members and one queue for admins.
@@ -29,18 +30,19 @@
 1. [Core, routing and public pages](#1-core-routing-and-public-pages)
 2. [Sign-in, accounts and security](#2-sign-in-accounts-and-security)
 3. [Subscriptions, plans and payment methods](#3-subscriptions-plans-and-payment-methods)
-4. [Currencies and regional prices](#4-currencies-and-regional-prices)
-5. [Affiliate program](#5-affiliate-program)
-6. [Store (sales pages and guest checkout)](#6-store-sales-pages-and-guest-checkout)
-7. [Store admin: pages, items and orders](#7-store-admin-pages-items-and-orders)
-8. [Browser extension](#8-browser-extension)
-9. [Email, notifications and PWA](#9-email-notifications-and-pwa)
-10. [Support tickets](#10-support-tickets)
-11. [Admin: users, payouts and statistics](#11-admin-users-payouts-and-statistics)
-12. [Admin settings, branding, SEO and marketing](#12-admin-settings-branding-seo-and-marketing)
-13. [Admin tools: backups, files, databases and logs](#13-admin-tools-backups-files-databases-and-logs)
-14. [API and webhooks](#14-api-and-webhooks)
-15. [Explore page](#15-explore-page)
+4. [Invoices and tax by country](#4-invoices-and-tax-by-country)
+5. [Currencies and regional prices](#5-currencies-and-regional-prices)
+6. [Affiliate program](#6-affiliate-program)
+7. [Store (sales pages and guest checkout)](#7-store-sales-pages-and-guest-checkout)
+8. [Store admin: pages, items and orders](#8-store-admin-pages-items-and-orders)
+9. [Browser extension](#9-browser-extension)
+10. [Email, notifications and PWA](#10-email-notifications-and-pwa)
+11. [Support tickets](#11-support-tickets)
+12. [Admin: users, payouts and statistics](#12-admin-users-payouts-and-statistics)
+13. [Admin settings, branding, SEO and marketing](#13-admin-settings-branding-seo-and-marketing)
+14. [Admin tools: backups, files, databases and logs](#14-admin-tools-backups-files-databases-and-logs)
+15. [API and webhooks](#15-api-and-webhooks)
+16. [Explore page](#16-explore-page)
 
 ---
 
@@ -324,7 +326,34 @@
 
 ---
 
-## 4. Currencies and regional prices
+## 4. Invoices and tax by country
+
+### Invoices
+- **One for every paid payment** — While `invoices_enabled` is on (it is by default), every paid plan payment and store order gets an invoice the moment it's paid, whichever payment method took the money (`Invoices::forPayment()`, `Invoices::forOrder()`). Issuing one sends the `invoice.issued` webhook.
+- **Numbers in order, with no gaps** — A prefix (`invoice_prefix`, `INV-{YYYY}-` by default; `{YYYY}`, `{YY}` and `{MM}` become the year and month), the next number and how many digits. The counter is locked in the same database transaction that writes the invoice (`SELECT ... FOR UPDATE`), so two payments at once never share a number and none is skipped. A payment gets one invoice however often its payment service reports it (a unique key on the payment).
+- **A copy, made once** — The seller, the buyer, the lines, the discount and the tax are copied in when it's issued, so later changes to the settings, the plans or the member's details never change an invoice already sent.
+- **Seller details** — Admin › Insights › Invoices › **Invoice and tax settings** (`GET/POST /admin/invoices/settings`): business name, address, country, your tax ID, an email, and a note at the bottom.
+- **Buyer details** — Members fill in a name or company, an address, a country and a tax ID under **Billing details** on their plan page (`POST /subscription/billing-details`). Store buyers open "Buying for a business?" at checkout; a signed-in buyer's saved details are filled in.
+- **Its own page and PDF** — Each invoice has a private link, `/invoice/{token}` (a random 32-character token; the page isn't indexed, sends no referrer and isn't cached), with **Print** and **Download PDF**. The PDF (`/invoice/{token}/pdf`, `?view=1` to open it in the browser) is A4 and made by LaunchX itself with the standard PDF fonts, no library (`services/InvoicePdf.php`).
+- **Where buyers find it** — An **Invoice** link in the member's billing history, and one on the store's thank-you page.
+- **Refunds and disputes** — When Stripe reports one, the invoice is marked Refunded or Disputed. Its number and amounts stay.
+- **Admin list** — `GET /admin/invoices`: search by number, order, name or email; filter by status and dates; a total for each currency; **View**, **PDF** and **Edit buyer** on each. `GET /admin/invoices/export` downloads the list as CSV. Admin › Transactions and the store's orders link to each payment's invoice.
+- **Correcting the buyer** — `POST /admin/invoices/{id}` fixes a typo, or adds a missing company name or tax ID. The amounts, the lines and the number stay as issued, and the change goes in the activity log.
+
+### Tax by country
+- **For plans, the store, or both** — `tax_enabled`, with `tax_plans` and `tax_store`. In the store, tax applies to every item on a sales page and to products marked "Add store tax".
+- **A rate for each country** — A list of countries, each with a tax name (VAT, GST, SST…) and a rate (`tax_rules`), plus a rate for everywhere else (`tax_default_rate`, named `tax_default_name`). With an empty list, one rate applies everywhere.
+- **Added, or included** — Tax is added at checkout (20.00 plus 8% costs 21.60), or prices already include it (`tax_included`: a price of 21.60 has 1.60 of tax in it, and the invoice says so).
+- **Whose country** — The member's billing details, else the country they're browsing from (Cloudflare's `CF-IPCountry`, or the IPinfo lookup when a token is set), else the site's default country. Store checkout asks for the country while there are rates for countries or reverse charge is on.
+- **Reverse charge** — With `tax_reverse_charge` on, a buyer who gives a tax ID, in another country than the seller's, pays no tax, and the invoice says "Reverse charge: the buyer accounts for the tax." What a tax ID is called is yours to set (`tax_id_label`: VAT number, GST number, ABN…).
+- **On the plan page** — A note says which tax applies ("SST 8% for Malaysia is added at checkout", with **Change your country**), and each plan shows its price with tax.
+- **At store checkout** — The tax line follows the country picked and the tax ID as the buyer types: `POST /store/quote` works the lines out on the server, and checkout charges what the server works out, never figures from the browser.
+- **Stripe renewals** — Stripe charges the payment link's price, so a renewal is recorded as including the member's tax at their country's rate, and its invoice shows it.
+- **Kept with each payment** — Payments and orders keep the tax amount, rate, name and country, and whether it was included, so reports and invoices don't change when rates do. Affiliates earn on the price without tax.
+- **From 1.2** — The store's single tax rate (`store_tax_*`) becomes the rate for everywhere else, for the store only (migration `013_invoices.php`).
+- **For developers** — `Tax::rate($what, $country, $taxId)` gives the rate, name and whether it's included or reverse-charged; `Tax::split($amount, $rate, $currency)` gives the tax and the total.
+
+## 5. Currencies and regional prices
 
 ### Region and currency map
 - **Admin-managed region/currency map** — A single JSON setting (`currency_map`) drives the whole engine: each row maps a registration URL segment to a currency with `region`, `code`, `symbol`, `position`, `enabled`, and `is_default`. Decoded and cached per-request by `get_currency_map()`, filtering out malformed rows.
@@ -368,7 +397,7 @@
 
 ---
 
-## 5. Affiliate program
+## 6. Affiliate program
 
 Members earn commission on the customers they refer, for as long as those customers pay. The program is switched by `affiliate_enabled` (off after a fresh seed) and needs `billing_enabled` on.
 
@@ -415,11 +444,11 @@ Members earn commission on the customers they refer, for as long as those custom
 ### Settings
 - `affiliate_enabled` (seeded off), `affiliate_rate_pro` (30) / `affiliate_rate_free` (10), `affiliate_minimum_payout` (seeded 100; 50 if unset), `affiliate_payout_day` (15), `affiliate_cookies_enabled` (seeded off) / `affiliate_cookie_duration` (seeded 7 days; 30 if unset).
 
-*(Admin-side payout management is covered in §11.)*
+*(Admin-side payout management is covered in §12.)*
 
 ---
 
-## 6. Store (sales pages and guest checkout)
+## 7. Store (sales pages and guest checkout)
 
 ### Sales pages
 - **Pages at a prefix you choose** — Published `custom_pages` answer at `/{prefix}/{slug}`; the prefix is `store_page_prefix` (default `p`), and a blank prefix serves them at `/{slug}`. Unpublished pages give a 404.
@@ -440,26 +469,28 @@ Members earn commission on the customers they refer, for as long as those custom
 - **Buyer details** — Name, mobile number (any country, saved in international form) and email. The server requires a valid email; the browser also asks for the name and number.
 - **Extra fields** — The page's own fields (text, long text, email, number, or a list), checked on the server when required and saved with the order.
 - **Prices from the server** — Totals are always worked out on the server; amounts from the browser are never used.
+- **Country and business details** — While tax differs by country, the buyer picks theirs (their likely country is chosen for them). "Buying for a business?" opens fields for a company name, tax ID and address, which go on the invoice. See [Invoices and tax by country](#4-invoices-and-tax-by-country).
 - **Discount codes** — An optional code field shows while a store code could be used. **Apply** asks `POST /store/coupon` for the new lines and total, and checkout checks the code again. See [Discount codes](#discount-codes).
 - **Payment methods** — The buyer picks from the methods the page takes (all, or the ones ticked) that are turned on and can charge their currency: Stripe, Bayarcash, or any added in `payments/`.
 - **Order numbers and links** — Each order gets an `ORD-######-YYMMDD` number and a random 32-character `token` for its thank-you page.
 - **Pending until confirmed** — Orders are saved as `pending` and become `paid` only when the payment is confirmed.
 
 ### Tax, shipping and fees
-- **Tax** — When `store_tax_enabled` is on, a percentage (`store_tax_rate`) named `store_tax_name` is added: to every item on a sales page, and to products marked taxable.
+- **Tax** — Tax by country (see §4), while `tax_enabled` and `tax_store` are on: on every item on a sales page, and on products marked "Add store tax".
 - **Payment fee** — When `store_fee_enabled` is on, `store_fee_percent`% of the subtotal plus tax, plus a fixed `store_fee_fixed` amount per currency, named `store_fee_label`.
 - **Shipping** — A fee per currency (`store_shipping_fee`) for products that need shipping. Sales pages don't charge shipping.
-- **What the buyer sees** — On a sales page the checkout box shows only the items' total; tax and the fee are added to the amount charged and appear on the order.
+- **What the buyer sees** — The checkout box shows the subtotal, the tax for the country picked (or "reverse charge"), the payment fee and the total, and updates them as the buyer changes the country or tax ID (`POST /store/quote`). The order keeps each amount.
 
 ### Delivery
 - **Per item on a page** — Each item can deliver a link or a text (`download` or `text`). When the order is paid, it keeps "Item name: content" for each item, shown on the thank-you page and in the confirmation email. Every buyer of an item gets the same text.
-- **Licence keys (products only)** — A product of type `keys` takes one unused key from `product_keys` per sale (a single-row `UPDATE ... LIMIT 1`, so a key is never sold twice). When none are left, the order still completes and tells the buyer the key will follow by email. Products have no admin screen in this version (see §7).
+- **Licence keys (products only)** — A product of type `keys` takes one unused key from `product_keys` per sale (a single-row `UPDATE ... LIMIT 1`, so a key is never sold twice). When none are left, the order still completes and tells the buyer the key will follow by email. Products have no admin screen in this version (see §8).
 
 ### Thank-you page
 - **Private link** — `GET /store/thank-you?o={token}` finds the order by its token (404 otherwise).
 - **Paid or pending** — "Thank you!" when paid, or "We are confirming your payment…" while pending.
 - **Receipt** — Each item with its quantity and amount (or "FREE"), the total and the status.
 - **Delivery** — Once paid, what was delivered is shown; a single link shows as a "Download / Access" button.
+- **Invoice** — Once paid, a link to the order's invoice and its PDF.
 
 ### Search, sharing and pixels for each page
 - **Search and sharing** — Each page has its own `seo_title`, `seo_description` and `og_image`, which `layout.php` uses instead of the site-wide ones.
@@ -470,10 +501,10 @@ Members earn commission on the customers they refer, for as long as those custom
 ### Product catalogue
 - **Catalogue** — `GET /store` lists active products as cards (name and price in the visitor's currency), by `sort` then newest first.
 - **Product pages** — `GET /store/{slug}` shows the image, description, price and a checkout box (email, with the name optional); unknown or inactive products give a 404.
-- **No admin screen yet** — Products can't be made from the admin in this version (see §7), so the catalogue stays empty unless products are added to the database another way.
+- **No admin screen yet** — Products can't be made from the admin in this version (see §8), so the catalogue stays empty unless products are added to the database another way.
 
 ### Currencies
-*(See §4.)* When `store_currency_switcher` is on and more than one currency is turned on, buyers can switch currency on sales pages, the catalogue and product pages.
+*(See §5.)* When `store_currency_switcher` is on and more than one currency is turned on, buyers can switch currency on sales pages, the catalogue and product pages.
 
 ### Payment and order completion
 - **Stripe** — Sends the buyer to a Stripe Checkout page and back to `GET /store/return?session_id=...`, which checks `payment_status=paid` before completing the order.
@@ -491,7 +522,7 @@ Members earn commission on the customers they refer, for as long as those custom
 
 ---
 
-## 7. Store admin: pages, items and orders
+## 8. Store admin: pages, items and orders
 
 Store admin pages are for admins only. They live in `StoreAdminController` with views under `views/admin/store/`.
 
@@ -539,16 +570,16 @@ Store admin pages are for admins only. They live in `StoreAdminController` with 
 - **Independent Meta & TikTok pixels** — Own Meta Pixel ID + CAPI token and TikTok Pixel ID + CAPI token for page-level tracking.
 
 ### Orders
-- **Orders list with revenue** — `GET /admin/store/orders` paginates (20/page) with order number, buyer, product, formatted total, status badge, and date; the header shows the order count and the total of paid orders (amounts in different currencies are added together as they are).
+- **Orders list with revenue** — `GET /admin/store/orders` paginates (20/page) with order number, buyer, product, formatted total, status badge, and date; the header shows the order count and the total of paid orders, one total for each currency.
 - **Search & status filter** — Free-text across order number/email/name/product, plus Paid/Pending/Failed/Cancelled filter; the total follows the filters; filters persist across pages.
 - **Download orders** — `GET /admin/store/orders/export` with the same filters: date, order number, status, product, buyer, currency, subtotal, tax, shipping, fee, total, payment method and id, shipping address and the extra checkout fields.
-- **Order detail view** — `GET /admin/store/orders/{id}` shows a Summary card (status, product, subtotal, conditional tax/shipping/fee, total, gateway, payment ID, date), a Buyer card (name, email, optional phone, each custom field), a conditional Shipping card, and a conditional "Delivered" card showing the exact license/text/link.
+- **Order detail view** — `GET /admin/store/orders/{id}` shows a Summary card (status, product, subtotal, conditional tax/shipping/fee, total, gateway, payment ID, date), a Buyer card (name, email, optional phone, each custom field), a conditional Shipping card, and a conditional "Delivered" card showing the exact license/text/link. The order's invoice and the buyer's business details are shown when there are any.
 
 ### Store settings
 - **Settings save** — `GET/POST /admin/store/settings` upserts to the `settings` table.
 - **Store enable + currency switcher** — `store_enabled` and `store_currency_switcher`.
 - **Custom page URL prefix** — `store_page_prefix` (default `p`); blank serves clean root URLs.
-- **Tax configuration** — `store_tax_enabled`, `store_tax_name`, and `store_tax_rate`.
+- **Tax** — Set with the invoice settings (see §4); the store page links there.
 - **Gateway/processing fee** — `store_fee_enabled`, `store_fee_label`, `store_fee_percent`, and per-currency `store_fee_fixed`.
 - **Per-currency shipping fee** — `store_shipping_fee` per enabled currency.
 - **Settings whitelist** — Only allow-listed keys are written; per-currency grids are JSON-encoded, preventing injection.
@@ -566,7 +597,7 @@ Store admin pages are for admins only. They live in `StoreAdminController` with 
 
 ---
 
-## 8. Browser extension
+## 9. Browser extension
 
 LaunchX includes a starter Chrome extension (Manifest V3, side panel) that signs in with the site's accounts, checks the member's access and the minimum version each time it opens, then shows an empty screen to build your tool on. Each download carries the site's name, address and icon.
 
@@ -599,7 +630,7 @@ LaunchX includes a starter Chrome extension (Manifest V3, side panel) that signs
 
 ---
 
-## 9. Email, notifications and PWA
+## 10. Email, notifications and PWA
 
 ### Sending email
 - **Two ways to send** — `send_mail()` sends through its own SMTP client or PHP's `mail()`, chosen by `mail_mailer` (seeded `smtp`; PHP `mail()` only when the setting is missing); all emails are `text/html`.
@@ -666,7 +697,7 @@ LaunchX includes a starter Chrome extension (Manifest V3, side panel) that signs
 
 ---
 
-## 10. Support tickets
+## 11. Support tickets
 
 Threaded tickets (`support_tickets`) for signed-in members, and one queue for admins. All routes require `authMiddleware`; admin routes add `roleMiddleware('Admin')`.
 
@@ -705,7 +736,7 @@ Threaded tickets (`support_tickets`) for signed-in members, and one queue for ad
 
 ---
 
-## 11. Admin: users, payouts and statistics
+## 12. Admin: users, payouts and statistics
 
 All routes are guarded by `authMiddleware` + `roleMiddleware('Admin')` (except `stop-impersonating`, login-only). Logic in `AdminController`; UI in `views/admin/`.
 
@@ -732,7 +763,8 @@ All routes are guarded by `authMiddleware` + `roleMiddleware('Admin')` (except `
 
 ### Transactions
 - **Transaction ledger with filters** — `GET /admin/transactions` lists all subscription payments (20/page) joined to user name/email, filterable by free-text, status, and date range. Gated behind `billing_enabled`.
-- **KPI cards** — Total paid revenue, paid count, pending count, and failed/cancelled count — all respecting active filters.
+- **KPI cards** — Total paid revenue (one total for each currency), paid count, pending count, and failed/cancelled count — all respecting active filters.
+- **Invoices** — A paid payment with an invoice has a button that opens it.
 - **Per-transaction detail modal** — Order number, payment ID, status, created date, and pretty-printed raw JSON metadata.
 - **Color-coded status badges** — Paid/pending/failed/cancelled (green/yellow/red/gray).
 - **Download payments** — `GET /admin/transactions/export` with the page's filters: date, order number, status, plan, days, amount and currency, payment method and id, the member, and their access date.
@@ -748,6 +780,7 @@ All routes are guarded by `authMiddleware` + `roleMiddleware('Admin')` (except `
 - **System overview** — `GET /admin/statistics` headline cards: logins today, active paid users, total users, today's revenue, this-month revenue, lifetime gross (revenue cards hidden when `billing_enabled` is off).
 - **User growth panel** — Accounts joined today and this month.
 - **Affiliate payouts overview** — Total "processing" and total "completed" payouts (billing + affiliate only).
+- **One currency at a time** — When payments came in more than one currency, a "Revenue in" switch picks the currency for every revenue figure and the chart (`?cur=EUR`); amounts in different currencies are never added together.
 - **12-month revenue chart** — A line chart of monthly paid revenue, drawn by `public/assets/lx-chart.js` (no library), with a table of the numbers.
 - **Daily transaction summary with date filter** — A range-filterable table of successful payments grouped by day (count + revenue), with a "Range Totals" footer (defaults to current month).
 
@@ -771,7 +804,7 @@ All routes are guarded by `authMiddleware` + `roleMiddleware('Admin')` (except `
 - **Clear cron logs** — `POST /admin/cron-logs/clear` truncates the table; links to email logs.
 
 ### Push notifications
-*(See §9 for the full notification system.)* `GET /admin/notifications` console (gated behind `fcm_enabled`), `POST /admin/notifications/send` with all/free/pro targeting, automatic stale-token cleanup, and delete one/all.
+*(See §10 for the full notification system.)* `GET /admin/notifications` console (gated behind `fcm_enabled`), `POST /admin/notifications/send` with all/free/pro targeting, automatic stale-token cleanup, and delete one/all.
 
 ### Other admin tools
 - **Test SMTP / email delivery** — `POST /admin/settings/test-email` sends a live test using the posted (unsaved) SMTP config and returns JSON.
@@ -779,7 +812,7 @@ All routes are guarded by `authMiddleware` + `roleMiddleware('Admin')` (except `
 
 ---
 
-## 12. Admin settings, branding, SEO and marketing
+## 13. Admin settings, branding, SEO and marketing
 
 The Settings hub (`GET/POST /admin/settings`, rendered by `views/admin/settings.php`) is one page of collapsible cards. Each card is its own form posting `form_section`, so the owner saves one group at a time and comes back to that card (`?section=...` opens it). Only keys in the server's `$allowedKeys` list are saved (plus `bayarcash_channel_*` and each added payment method's fields), with `INSERT ... ON DUPLICATE KEY UPDATE`.
 
@@ -791,7 +824,7 @@ The Settings hub (`GET/POST /admin/settings`, rendered by `views/admin/settings.
 - **Application timezone** — `app_timezone` from the full PHP timezone list (with GMT offsets).
 
 ### Localisation and currency
-*(See §4 for the full multi-currency engine.)* Base currency (`currency_code`/`currency_symbol`/`currency_position`) and the visual Region → Currency map editor (`currency_map`) live here.
+*(See §5 for the full multi-currency engine.)* Base currency (`currency_code`/`currency_symbol`/`currency_position`) and the visual Region → Currency map editor (`currency_map`) live here.
 
 ### SEO and sharing
 - **SEO meta** — `seo_title` and `seo_description` (150–160 char recommendation).
@@ -826,10 +859,10 @@ The Settings hub (`GET/POST /admin/settings`, rendered by `views/admin/settings.
 - **Redeemable portals** — `bayarcash_redeem_portals` restricts manual redemptions to named portals.
 
 ### Affiliate program (with billing on)
-- Commission/payout config: `affiliate_enabled`, `affiliate_rate_pro`/`_free`, `affiliate_payout_day`, `affiliate_minimum_payout`, `affiliate_cookies_enabled`, `affiliate_cookie_duration`. *(Full program in §5.)*
+- Commission/payout config: `affiliate_enabled`, `affiliate_rate_pro`/`_free`, `affiliate_payout_day`, `affiliate_minimum_payout`, `affiliate_cookies_enabled`, `affiliate_cookie_duration`. *(Full program in §6.)*
 
 ### Install as app (PWA)
-- `pwa_enabled` plus `pwa_name`, `pwa_short_name`, `pwa_description`, `pwa_theme_color`, `pwa_bg_color`; 192/512 icons and desktop/mobile screenshots. *(Runtime behavior in §9.)*
+- `pwa_enabled` plus `pwa_name`, `pwa_short_name`, `pwa_description`, `pwa_theme_color`, `pwa_bg_color`; 192/512 icons and desktop/mobile screenshots. *(Runtime behavior in §10.)*
 
 ### Push notifications (Firebase FCM)
 - `fcm_enabled` plus a Service Account JSON upload (`config/fcm-auth.json`, with a delete action that disables FCM), VAPID public key, and full Firebase web config (`fcm_api_key`, `fcm_project_id`, `fcm_sender_id`, `fcm_auth_domain`, `fcm_storage_bucket`, `fcm_app_id`), with an in-app setup tutorial modal.
@@ -851,7 +884,7 @@ The Settings hub (`GET/POST /admin/settings`, rendered by `views/admin/settings.
 
 ---
 
-## 13. Admin tools: backups, files, databases and logs
+## 14. Admin tools: backups, files, databases and logs
 
 ### Database and file backups
 - **Backups dashboard** — `GET /admin/backups` shows last-run timestamps, "next run in ~" countdowns, stored-file counts, and paginated tables of all DB (`.sql`) and file (`.zip`) backups.
@@ -921,17 +954,17 @@ All routes above are for admins only (the file manager and SQLite explorer throu
 
 ---
 
-## 14. API and webhooks
+## 15. API and webhooks
 
 The full reference, with examples, is [API.md](API.md).
 
 - **Turned on by the admin** — Admin > Developer switches the API on; each member then makes their own keys on their profile: `read`, `write`, or `admin` (admins only), expiring in 30, 90 or 365 days, or never.
-- **Members' endpoints** — `/api/v1/me`: the account, subscription, payments, orders, notifications and support tickets (open a ticket, reply).
-- **Admin endpoints** — Statistics, users (list, create, change, delete), payments, orders, tickets and broadcast notifications, with an `admin` key, which stops working the moment its owner is no longer an admin, and acts as a write key while the site requires two-step sign-in for admins and its owner hasn't turned it on.
+- **Members' endpoints** — `/api/v1/me`: the account, subscription, payments, orders, invoices, notifications and support tickets (open a ticket, reply).
+- **Admin endpoints** — Statistics, users (list, create, change, delete), payments, orders, invoices, tickets and broadcast notifications, with an `admin` key, which stops working the moment its owner is no longer an admin, and acts as a write key while the site requires two-step sign-in for admins and its owner hasn't turned it on.
 - **Safe by default** — A key is shown once and only its SHA-256 hash is kept; requests are rate-limited per key (120 a minute by default); lists are paged; errors come back as JSON with a stable `code`. Admin > Developer lists the 200 most recently used keys with when and from where it was last used, and can revoke any.
-- **Webhooks** — Signed with HMAC-SHA256 (`X-LaunchX-Signature`), sent for sign-ups, deleted accounts, payments, failed renewals, free trials, refunds, expired subscriptions, store orders and their refunds, and new support tickets, and tried again 1 minute, 5 minutes, 30 minutes, 2 hours and 12 hours later when your address doesn't answer `2xx`. The last 25 deliveries are shown in the admin, and ones that weren't delivered can be sent again.
+- **Webhooks** — Signed with HMAC-SHA256 (`X-LaunchX-Signature`), sent for sign-ups, deleted accounts, payments, failed renewals, free trials, refunds, expired subscriptions, store orders and their refunds, invoices, and new support tickets, and tried again 1 minute, 5 minutes, 30 minutes, 2 hours and 12 hours later when your address doesn't answer `2xx`. The last 25 deliveries are shown in the admin, and ones that weren't delivered can be sent again.
 
-## 15. Explore page
+## 16. Explore page
 
 - **Cards for your other products** — `GET /explore` ("Explore more" in the member menu, for every signed-in member; no on/off setting) shows cards with a name, description, link, icon and sharing image, by `sort` then newest first.
 - **Managed on the page** — Admins add and edit cards with **Add SaaS** (`POST /explore/save`; name and link required, `https://` added when missing) and delete them with their images (`POST /explore/delete/{id}`). Images (PNG, JPG, WebP or GIF, checked by contents) are saved in `public/uploads/explore/`.

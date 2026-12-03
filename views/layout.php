@@ -228,8 +228,8 @@
             scroll-margin-top: 72px;
         }
 
-        /* NAV */
-        nav {
+        /* NAV: the top bar only (pagers and pickers are <nav> too) */
+        nav.app-bar {
             background: var(--nav-bg);
             border-bottom: 1px solid var(--nav-border);
             height: 56px;

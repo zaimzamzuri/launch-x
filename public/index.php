@@ -84,6 +84,7 @@ require '../controllers/DeveloperController.php';
 require '../controllers/TwoStepController.php';
 require '../controllers/AccountController.php';
 require '../controllers/CouponController.php';
+require '../controllers/InvoiceController.php';
 
 require '../services/BayarcashService.php';
 require '../services/StripeService.php';
@@ -92,6 +93,9 @@ require '../services/Webhooks.php';
 require '../services/QrCode.php';
 require '../services/PaymentGateway.php';
 require '../services/Coupons.php';
+require '../services/Tax.php';
+require '../services/Invoices.php';
+require '../services/InvoicePdf.php';
 
 // Safe defaults for every page: other sites can't show it in a frame (clickjacking), the browser
 // doesn't guess file types, other sites see only this site's name as the referrer, no page asks for

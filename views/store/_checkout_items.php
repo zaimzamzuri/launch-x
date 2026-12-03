@@ -15,7 +15,7 @@ $dp = currency_decimals($cur['code']);
 $money = fn($v) => number_format((float) $v, $dp);
 $preview = !empty($co['preview']);
 // Tax and the payment fee, worked out the way checkout charges them (StoreController::checkoutItems)
-$taxRate = setting('store_tax_enabled', '0') === '1' ? (float) setting('store_tax_rate', '0') : 0.0;
+$taxTable = Tax::table('store') + ['guess' => Tax::guessCountry(auth())];
 $feePct = 0.0;
 $feeFixed = 0.0;
 if (setting('store_fee_enabled', '0') === '1') {
@@ -56,7 +56,7 @@ $hasFee = $feePct > 0 || $feeFixed > 0;
             <input type="hidden" name="<?= htmlspecialchars($hk) ?>" value="<?= htmlspecialchars($hv) ?>">
         <?php endforeach; ?>
 
-        <div class="form-group"><label for="f-buyer-name" class="form-label">Name <span style="color:var(--error)">*</span></label><input id="f-buyer-name" type="text" name="buyer_name" class="form-input" required <?= $preview ? 'disabled' : '' ?>></div>
+        <div class="form-group"><label for="f-buyer-name" class="form-label">Name <span style="color:var(--error)">*</span></label><input id="f-buyer-name" type="text" name="buyer_name" class="form-input" required autocomplete="name" value="<?= $preview ? '' : htmlspecialchars((string) (auth()['name'] ?? '')) ?>" <?= $preview ? 'disabled' : '' ?>></div>
         <div class="form-group"><label class="form-label">Phone number <span style="color:var(--error)">*</span></label>
             <?php
             $phoneName = 'buyer_phone';
@@ -68,7 +68,7 @@ $hasFee = $feePct > 0 || $feeFixed > 0;
             require __DIR__ . '/../partials/phone.php';
             ?>
         </div>
-        <div class="form-group"><label for="f-buyer-email" class="form-label">Email <span style="color:var(--error)">*</span></label><input id="f-buyer-email" type="email" name="buyer_email" class="form-input" required placeholder="you@example.com" <?= $preview ? 'disabled' : '' ?>></div>
+        <div class="form-group"><label for="f-buyer-email" class="form-label">Email <span style="color:var(--error)">*</span></label><input id="f-buyer-email" type="email" name="buyer_email" class="form-input" required autocomplete="email" placeholder="you@example.com" value="<?= $preview ? '' : htmlspecialchars((string) (auth()['email'] ?? '')) ?>" <?= $preview ? 'disabled' : '' ?>></div>
 
         <?php foreach ($fields as $f): ?>
             <div class="form-group">
@@ -133,6 +133,8 @@ $hasFee = $feePct > 0 || $feeFixed > 0;
             </tbody>
         </table>
 
+        <div style="margin-top:16px;"><?php require __DIR__ . '/_billing.php'; ?></div>
+
         <?php if (count($gateways) > 0): ?>
             <div style="font-weight:700;font-size:14px;margin:18px 0 8px;">Payment method</div>
             <?php foreach ($gateways as $idx => $g): ?>
@@ -155,9 +157,10 @@ $hasFee = $feePct > 0 || $feeFixed > 0;
         <div style="border-top:1px solid var(--border);margin-top:8px;padding-top:14px;">
             <div style="display:flex;justify-content:space-between;font-size:14px;color:var(--text-2);padding:3px 0;"><span>Subtotal</span><span id="ckSubtotal"><?= htmlspecialchars(currency_join($sym, $money(0))) ?></span></div>
             <div id="ckDiscountRow" style="display:none;justify-content:space-between;font-size:14px;color:var(--text-2);padding:3px 0;"><span id="ckDiscountName">Code</span><span id="ckDiscount"></span></div>
-            <?php if ($taxRate > 0): ?><div style="display:flex;justify-content:space-between;font-size:14px;color:var(--text-2);padding:3px 0;"><span>Tax (<?= rtrim(rtrim(number_format($taxRate, 2), '0'), '.') ?>%)</span><span id="ckTax"><?= htmlspecialchars(currency_join($sym, $money(0))) ?></span></div><?php endif; ?>
+            <div id="ckTaxRow" style="display:none;justify-content:space-between;font-size:14px;color:var(--text-2);padding:3px 0;"><span id="ckTaxName">Tax</span><span id="ckTax"><?= htmlspecialchars(currency_join($sym, $money(0))) ?></span></div>
             <?php if ($hasFee): ?><div style="display:flex;justify-content:space-between;font-size:14px;color:var(--text-2);padding:3px 0;"><span>Payment fee</span><span id="ckFee"><?= htmlspecialchars(currency_join($sym, $money(0))) ?></span></div><?php endif; ?>
             <div style="display:flex;justify-content:space-between;font-weight:800;font-size:20px;margin-top:6px;"><span>Total</span><span id="ckTotal"><?= htmlspecialchars(currency_join($sym, $money(0))) ?></span></div>
+            <div id="ckTaxInRow" style="display:none;justify-content:space-between;font-size:12.5px;color:var(--text-2);padding:4px 0 0;"><span id="ckTaxInName">Includes tax</span><span id="ckTaxIn"></span></div>
         </div>
 
         <?php if (count($gateways) > 0): ?>
@@ -178,7 +181,18 @@ $hasFee = $feePct > 0 || $feeFixed > 0;
         var code = <?= json_encode($cur['code']) ?>, sym = <?= json_encode($sym) ?>;
         var form = document.getElementById('ckForm'); if (!form) return;
         var dp = <?= (int) $dp ?>, unit = Math.pow(10, dp);
-        var taxRate = <?= json_encode($taxRate) ?>, feePct = <?= json_encode($feePct) ?>, feeFixed = <?= json_encode($feeFixed) ?>;
+        var TAX = <?= json_encode($taxTable, JSON_HEX_TAG | JSON_HEX_AMP) ?>, feePct = <?= json_encode($feePct) ?>, feeFixed = <?= json_encode($feeFixed) ?>;
+        // The tax for the country picked (as Tax::rate() works it out): null for none
+        function taxNow() {
+            if (!TAX.on) return null;
+            var cs = form.querySelector('[name="bill[country]"]');
+            var cc = cs && cs.value ? cs.value : TAX.guess;
+            var rule = TAX.rules[cc] || TAX['default'];
+            if (!rule || !(rule[0] > 0)) return null;
+            var tid = form.querySelector('[name="bill[tax_id]"]');
+            if (TAX.reverse && tid && tid.value.trim() !== '' && cc && cc !== TAX.seller) return { rate: 0, name: rule[1], reverse: true };
+            return { rate: rule[0], name: rule[1] };
+        }
         function r(v) { return Math.round(v * unit) / unit; }
         function fmt(v) { return sym + (/\p{L}$/u.test(sym) ? ' ' : '') + (Math.round(v * unit) / unit).toLocaleString('en-US', { minimumFractionDigits: dp, maximumFractionDigits: dp }); }
         function qtyOf(d) {
@@ -201,9 +215,18 @@ $hasFee = $feePct > 0 || $feeFixed > 0;
             // A discount code comes off before tax, as checkout takes it
             var off = coupon ? (coupon.percent > 0 ? r(subtotal * coupon.percent / 100) : Math.min(coupon.amount, subtotal)) : 0;
             var net = r(subtotal - off);
-            var tax = r(net * taxRate / 100);
-            var fee = net + tax > 0 && (feePct > 0 || feeFixed > 0) ? r((net + tax) * feePct / 100 + feeFixed) : 0;
-            var total = r(net + tax + fee);
+            var t = taxNow(), tax = 0;
+            if (t && t.rate > 0) tax = TAX.included ? r(net - net / (1 + t.rate / 100)) : r(net * t.rate / 100);
+            var added = TAX.included ? 0 : tax;
+            var fee = net + added > 0 && (feePct > 0 || feeFixed > 0) ? r((net + added) * feePct / 100 + feeFixed) : 0;
+            var total = r(net + added + fee);
+            var label = t ? t.name + ' ' + (+t.rate) + '%' + (t.reverse ? ', reverse charge' : '') : '';
+            var tr = document.getElementById('ckTaxRow'), ti = document.getElementById('ckTaxInRow');
+            tr.style.display = t && (t.reverse || (tax > 0 && !TAX.included)) ? 'flex' : 'none';
+            document.getElementById('ckTaxName').textContent = label;
+            ti.style.display = t && tax > 0 && TAX.included ? 'flex' : 'none';
+            document.getElementById('ckTaxInName').textContent = 'Includes ' + label;
+            document.getElementById('ckTaxIn').textContent = fmt(tax);
             document.getElementById('ckSubtotal').textContent = fmt(subtotal);
             var dr = document.getElementById('ckDiscountRow');
             if (dr) {
@@ -233,6 +256,7 @@ $hasFee = $feePct > 0 || $feeFixed > 0;
             el.value = v; recalc();
         });
         form.addEventListener('input', function (e) { if (e.target.classList.contains('ck-qty')) recalc(); });
+        form.addEventListener('change', function (e) { if (e.target.name === 'bill[country]' || e.target.name === 'bill[tax_id]') recalc(); });
         recalc();
     })();
 </script>

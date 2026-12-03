@@ -17,13 +17,14 @@ $row = function ($l, $v) { echo '<div style="display:flex;justify-content:space-
         <?php $row('Product', htmlspecialchars($o['product_name'])); ?>
         <?php $row('Subtotal', format_currency((float) $o['subtotal'], $cur)); ?>
         <?php if (!empty($o['coupon_code'])) $row('Code ' . htmlspecialchars((string) $o['coupon_code']), '−' . format_currency((float) $o['discount_amount'], $cur)); ?>
-        <?php if ((float) $o['tax_amount'] > 0) $row('Tax', format_currency((float) $o['tax_amount'], $cur)); ?>
+        <?php if ((float) $o['tax_amount'] > 0) $row(htmlspecialchars(Tax::label(['name' => $o['tax_name'] ?? 'Tax', 'rate' => $o['tax_rate'] ?? 0])) . (!empty($o['tax_included']) ? ' (included)' : ''), format_currency((float) $o['tax_amount'], $cur)); ?>
         <?php if ((float) $o['shipping_amount'] > 0) $row('Shipping', format_currency((float) $o['shipping_amount'], $cur)); ?>
         <?php if ((float) $o['fee_amount'] > 0) $row('Fee', format_currency((float) $o['fee_amount'], $cur)); ?>
         <?php $row('Total', format_currency((float) $o['total'], $cur)); ?>
         <?php $row('Paid with', htmlspecialchars(ucfirst((string) $o['gateway']))); ?>
         <?php $row('Payment ID', htmlspecialchars((string) ($o['payment_id'] ?: '—'))); ?>
         <?php $row('Date', local_date($o['created_at'], 'M j, Y, g:i A')); ?>
+        <?php if (!empty($invoice)) $row('Invoice', '<a href="' . htmlspecialchars(Invoices::url($invoice)) . '" target="_blank" rel="noopener" style="color:var(--accent-ink);">' . htmlspecialchars($invoice['number']) . '</a> · <a href="' . htmlspecialchars(Invoices::url($invoice, true)) . '" style="color:var(--accent-ink);">PDF</a>'); ?>
     </div></div>
 
     <div class="card" style="margin-bottom:18px;"><div class="card-header"><h2 class="card-title">Buyer</h2></div><div class="card-body">

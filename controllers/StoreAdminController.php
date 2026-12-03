@@ -272,15 +272,17 @@ class StoreAdminController
         $stmt->execute($params);
         $orders = $stmt->fetchAll(PDO::FETCH_ASSOC);
 
-        $rev = db()->prepare("SELECT COALESCE(SUM(total),0) FROM orders WHERE $where AND status='paid'");
+        // Paid totals per currency: amounts in different currencies are never added together
+        $rev = db()->prepare("SELECT currency_code, SUM(total) FROM orders WHERE $where AND status='paid' GROUP BY currency_code ORDER BY SUM(total) DESC");
         $rev->execute($params);
+        $revenue = $rev->fetchAll(PDO::FETCH_KEY_PAIR);
 
         view('admin/store/orders', [
             'orders' => $orders,
             'page' => $page,
             'totalPages' => max(1, (int) ceil($total / $per)),
             'total' => $total,
-            'revenue' => (float) $rev->fetchColumn(),
+            'revenue' => $revenue,
             'search' => $search,
             'status' => $status,
         ]);
@@ -339,7 +341,7 @@ class StoreAdminController
         if (!$order) {
             abort(404);
         }
-        view('admin/store/order-view', ['order' => $order]);
+        view('admin/store/order-view', ['order' => $order, 'invoice' => Invoices::find('store', (string) $order['order_number'])]);
     }
 
     // ─── Store settings ───────────────────────────────────────────────────────
@@ -349,7 +351,7 @@ class StoreAdminController
         if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $keys = [
                 'store_enabled', 'store_page_prefix', 'store_base_path', 'store_currency_switcher',
-                'store_tax_enabled', 'store_tax_rate', 'store_tax_name', 'store_tax_inclusive',
+
                 'store_fee_enabled', 'store_fee_percent', 'store_fee_fixed', 'store_fee_label',
                 'store_shipping_fee',
             ];

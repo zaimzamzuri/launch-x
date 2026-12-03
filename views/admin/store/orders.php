@@ -1,7 +1,7 @@
 <?php ob_start(); ?>
 <div class="page">
     <div class="page-header" style="display:flex;justify-content:space-between;align-items:flex-start;flex-wrap:wrap;gap:12px;">
-        <div><h1 class="page-title">Store orders</h1><div class="page-desc"><?= number_format($total) ?> <?= (int) $total === 1 ? 'order' : 'orders' ?>, <?= format_currency($revenue, default_currency()['code']) ?> paid</div></div>
+        <div><h1 class="page-title">Store orders</h1><div class="page-desc"><?= number_format($total) ?> <?= (int) $total === 1 ? 'order' : 'orders' ?>, <?php if (!$revenue): ?><?= format_currency(0, default_currency()['code']) ?><?php else: ?><?= implode(' + ', array_map(fn($c, $t) => format_currency($t, $c ?: default_currency()['code']), array_keys($revenue), $revenue)) ?><?php endif; ?> paid</div></div>
         <a class="btn btn-ghost" href="<?= url('admin/store/orders/export') . (($q = http_build_query(array_filter(['q' => $search, 'status' => $status]))) ? '?' . $q : '') ?>"><i class="fas fa-download" aria-hidden="true"></i> Download CSV</a>
     </div>
 

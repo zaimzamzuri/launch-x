@@ -26,11 +26,10 @@ $toggle = function ($key, $default = '1') {
         </div></div>
 
         <div class="card" style="margin-bottom:18px;"><div class="card-header"><h2 class="card-title">Tax</h2></div><div class="card-body">
-            <label class="ss-toggle"><?php $toggle('store_tax_enabled', '0'); ?> Add tax to products marked for tax</label>
-            <div class="ss-pair" style="display:grid;grid-template-columns:2fr 1fr;gap:14px;">
-                <div class="form-group"><label for="ss_store_tax_name" class="form-label">Tax name</label><input id="ss_store_tax_name" type="text" name="store_tax_name" class="form-input" value="<?= htmlspecialchars(setting('store_tax_name', 'Tax')) ?>"></div>
-                <div class="form-group"><label for="ss_store_tax_rate" class="form-label">Tax rate (%)</label><input id="ss_store_tax_rate" type="number" step="0.01" name="store_tax_rate" class="form-input" value="<?= htmlspecialchars(setting('store_tax_rate', '0')) ?>"></div>
-            </div>
+            <p style="margin:0;color:var(--text-2);font-size:14px;">
+                <?php if (Tax::on('store')): ?>Tax is on for products marked for tax, at the rate for the buyer's country.<?php else: ?>No tax is charged in the store.<?php endif; ?>
+                Rates by country, and whether prices include tax, are in <a href="<?= url('admin/invoices/settings') ?>" style="color:var(--accent-ink);font-weight:600;">Invoice and tax settings</a>.
+            </p>
         </div></div>
 
         <div class="card" style="margin-bottom:18px;"><div class="card-header"><h2 class="card-title">Payment fee paid by the buyer</h2></div><div class="card-body">

@@ -51,6 +51,13 @@ if ($paid) {
         <?php endif; ?>
     </div>
 
+    <?php if (!empty($invoice)): ?>
+        <div style="display:flex;gap:10px;flex-wrap:wrap;justify-content:center;margin-top:18px;">
+            <a href="<?= htmlspecialchars(Invoices::url($invoice)) ?>" target="_blank" rel="noopener" class="btn btn-ghost" style="border:1px solid var(--input-border);"><i class="fa-solid fa-file-invoice" aria-hidden="true" style="margin-right:6px;"></i>Invoice <?= htmlspecialchars($invoice['number']) ?></a>
+            <a href="<?= htmlspecialchars(Invoices::url($invoice, true)) ?>" class="btn btn-ghost" style="border:1px solid var(--input-border);"><i class="fa-solid fa-download" aria-hidden="true" style="margin-right:6px;"></i>Download PDF</a>
+        </div>
+    <?php endif; ?>
+
     <div style="text-align:center;margin-top:22px;"><a href="<?= url('store') ?>" style="color:var(--text-2);text-decoration:none;font-weight:600;">← Back to store</a></div>
 </div>
 <?php $content = ob_get_clean(); ?>
