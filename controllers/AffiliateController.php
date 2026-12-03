@@ -52,21 +52,11 @@ class AffiliateController
         $stmt->execute([$user['id']]);
         $earnings = $stmt->fetchAll(PDO::FETCH_ASSOC);
 
-        // Calculate total earnings
-        $stmt = db()->prepare("SELECT SUM(commission_amount) FROM affiliate_earnings WHERE affiliate_id = ?");
-        $stmt->execute([$user['id']]);
-        $totalEarnings = (float) $stmt->fetchColumn();
-
-        // Calculate monthly earnings (Calendar Month)
+        // Earnings per currency (code => amount): commissions in different currencies are never added up
+        $totalEarnings = affiliate_totals((int) $user['id']);
         $currentMonthStart = date('Y-m-01 00:00:00');
-        $stmt = db()->prepare("SELECT SUM(commission_amount) FROM affiliate_earnings WHERE affiliate_id = ? AND created_at >= ?");
-        $stmt->execute([$user['id'], $currentMonthStart]);
-        $monthlyEarnings = (float) $stmt->fetchColumn();
-
-        // Calculate current cycle earnings (Unpaid earnings only)
-        $stmt = db()->prepare("SELECT SUM(commission_amount) FROM affiliate_earnings WHERE affiliate_id = ? AND payout_id IS NULL");
-        $stmt->execute([$user['id']]);
-        $cycleEarnings = (float) $stmt->fetchColumn();
+        $monthlyEarnings = affiliate_totals((int) $user['id'], 'AND created_at >= ?', [$currentMonthStart]);
+        $cycleEarnings = affiliate_totals((int) $user['id'], 'AND payout_id IS NULL');
 
         // Get total counts for display
         $stmt = db()->prepare("SELECT COUNT(*) FROM users WHERE affiliate_id = ?");
@@ -190,76 +180,43 @@ class AffiliateController
             redirect(url('dashboard'));
         }
         $user = auth();
-        $type = $_GET['type'] ?? 'monthly';
+        $type = ($_GET['type'] ?? 'monthly') === 'lifetime' ? 'lifetime' : 'monthly';
         $currentMonth = date('Y-m-01 00:00:00');
 
-        if ($type === 'lifetime') {
-            $query = "SELECT u.id, u.name, SUM(ae.commission_amount) as total_earnings 
-                      FROM users u 
-                      JOIN affiliate_earnings ae ON u.id = ae.affiliate_id 
-                      GROUP BY u.id 
-                      ORDER BY total_earnings DESC";
-        } else {
-            $query = "SELECT u.id, u.name, SUM(ae.commission_amount) as total_earnings 
-                      FROM users u 
-                      JOIN affiliate_earnings ae ON u.id = ae.affiliate_id 
-                      WHERE ae.created_at >= ?
-                      GROUP BY u.id 
-                      ORDER BY total_earnings DESC";
+        // Ranked within one currency at a time: adding dollars to ringgit gives a number that means
+        // nothing. The picker lists every currency with commissions; the member's own comes first.
+        $own = strtoupper(current_currency_code());
+        $currencies = db()->query("SELECT DISTINCT UPPER(currency_code) FROM affiliate_earnings WHERE currency_code IS NOT NULL AND currency_code <> ''")->fetchAll(PDO::FETCH_COLUMN);
+        $currencies = array_values(array_unique(array_merge([$own], $currencies)));
+        $cur = strtoupper(trim((string) ($_GET['cur'] ?? '')));
+        if (!in_array($cur, $currencies, true)) {
+            $cur = $own;
         }
 
-        $stmt = db()->prepare($query . " LIMIT 10");
-        if ($type === 'lifetime') {
-            $stmt->execute();
-        } else {
-            $stmt->execute([$currentMonth]);
-        }
+        $since = $type === 'lifetime' ? '' : ' AND created_at >= ?';
+        $params = $type === 'lifetime' ? [$cur] : [$cur, $currentMonth];
+
+        $stmt = db()->prepare("SELECT u.id, u.name, t.total AS total_earnings
+            FROM (SELECT affiliate_id, SUM(commission_amount) AS total FROM affiliate_earnings
+                  WHERE UPPER(currency_code) = ?$since GROUP BY affiliate_id) t
+            JOIN users u ON u.id = t.affiliate_id
+            ORDER BY t.total DESC, u.id ASC LIMIT 10");
+        $stmt->execute($params);
         $topRankings = $stmt->fetchAll(PDO::FETCH_ASSOC);
 
-        // Find user's specific earnings
-        if ($type === 'lifetime') {
-            $userTotalQuery = "SELECT SUM(commission_amount) FROM affiliate_earnings WHERE affiliate_id = ?";
-            $userTotalParams = [$user['id']];
-
-            $aboveQuery = "SELECT COUNT(*) FROM (
-                SELECT affiliate_id, SUM(commission_amount) as total 
-                FROM affiliate_earnings 
-                GROUP BY affiliate_id 
-                HAVING total > ?
-            ) as rankings";
-        } else {
-            $userTotalQuery = "SELECT SUM(commission_amount) FROM affiliate_earnings WHERE affiliate_id = ? AND created_at >= ?";
-            $userTotalParams = [$user['id'], $currentMonth];
-
-            $aboveQuery = "SELECT COUNT(*) FROM (
-                SELECT affiliate_id, SUM(commission_amount) as total 
-                FROM affiliate_earnings 
-                WHERE created_at >= ?
-                GROUP BY affiliate_id 
-                HAVING total > ?
-            ) as rankings";
-        }
-
-        $stmt = db()->prepare($userTotalQuery);
-        $stmt->execute($userTotalParams);
-        $userTotal = (float) $stmt->fetchColumn();
-
-        // Calculate rank
+        $userTotal = (float) (affiliate_totals((int) $user['id'], 'AND UPPER(currency_code) = ?' . $since, $params)[$cur] ?? 0);
+        $userRank = null;
         if ($userTotal > 0) {
-            if ($type === 'lifetime') {
-                $stmt = db()->prepare($aboveQuery);
-                $stmt->execute([$userTotal]);
-            } else {
-                $stmt = db()->prepare($aboveQuery);
-                $stmt->execute([$currentMonth, $userTotal]);
-            }
+            $stmt = db()->prepare("SELECT COUNT(*) FROM (SELECT affiliate_id, SUM(commission_amount) AS total FROM affiliate_earnings
+                WHERE UPPER(currency_code) = ?$since GROUP BY affiliate_id HAVING total > ?) AS above");
+            $stmt->execute(array_merge($params, [$userTotal]));
             $userRank = (int) $stmt->fetchColumn() + 1;
-        } else {
-            $userRank = null;
         }
 
         view('affiliate/rankings', [
             'type' => $type,
+            'cur' => $cur,
+            'currencies' => $currencies,
             'topRankings' => $topRankings,
             'userRank' => $userRank,
             'userTotal' => $userTotal,

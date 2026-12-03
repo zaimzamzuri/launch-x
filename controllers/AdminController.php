@@ -112,6 +112,19 @@ class AdminController
                 }
             }
 
+            // Minimum payouts for currencies other than the default one: code => amount, blank = none
+            if (isset($_POST['affiliate_min_payout']) && is_array($_POST['affiliate_min_payout'])) {
+                $mins = [];
+                foreach ($_POST['affiliate_min_payout'] as $mc => $mv) {
+                    $mc = strtoupper(trim((string) $mc));
+                    $mv = trim((string) $mv);
+                    if (preg_match('/^[A-Z]{3}$/', $mc) && $mv !== '' && is_numeric($mv) && (float) $mv >= 0) {
+                        $mins[$mc] = round((float) $mv, currency_decimals($mc));
+                    }
+                }
+                $settings['affiliate_minimum_payouts'] = json_encode($mins);
+            }
+
             if (isset($settings['default_country'])) {
                 $settings['default_country'] = strtoupper(trim((string) $settings['default_country']));
                 if (!isset(countries()[$settings['default_country']])) {
@@ -398,11 +411,12 @@ class AdminController
         $monthRevStmt->execute([$monthStart, $cur]);
         $revenueMonth = $monthRevStmt->fetchColumn() ?: 0;
 
-        // Payouts Processing
-        $payoutsProcessing = $db->query("SELECT SUM(amount) FROM payouts WHERE status = 'processing'")->fetchColumn() ?: 0;
-
-        // Payouts Completed
-        $payoutsCompleted = $db->query("SELECT SUM(amount) FROM payouts WHERE status = 'completed'")->fetchColumn() ?: 0;
+        // Affiliate payouts, processing and paid, in the currency picked for the page
+        $payStmt = $db->prepare("SELECT status, SUM(amount) FROM payouts WHERE status IN ('processing', 'completed') AND UPPER(currency_code) = ? GROUP BY status");
+        $payStmt->execute([$cur]);
+        $paySums = $payStmt->fetchAll(PDO::FETCH_KEY_PAIR);
+        $payoutsProcessing = (float) ($paySums['processing'] ?? 0);
+        $payoutsCompleted = (float) ($paySums['completed'] ?? 0);
 
         // Joined Today
         $joinedStmt = $db->prepare("SELECT COUNT(*) FROM users WHERE created_at >= ?");
@@ -570,11 +584,11 @@ class AdminController
         }
         $stmt = db()->query("SELECT p.*, u.name AS user_name, u.email AS user_email FROM payouts p LEFT JOIN users u ON u.id = p.user_id ORDER BY p.created_at DESC, p.id DESC");
         admin_log('payouts.exported');
-        $code = global_currency()['code'] ?? default_currency()['code'];
-        $rows = (function () use ($stmt, $code) {
+        $rows = (function () use ($stmt) {
             while ($p = $stmt->fetch(PDO::FETCH_ASSOC)) {
+                $code = row_currency($p);
                 yield [
-                    iso_date($p['created_at']), $p['id'], $p['status'], number_format((float) $p['amount'], currency_decimals($code), '.', ''), strtoupper($code),
+                    iso_date($p['created_at']), $p['id'], $p['status'], number_format((float) $p['amount'], currency_decimals($code), '.', ''), $code,
                     $p['user_name'], $p['user_email'], $p['payout_method'], $p['bank_name'], $p['bank_account_number'], $p['bank_account_holder'],
                     $p['bank_country'], $p['bank_swift_code'], $p['paypal_email'], $p['wise_email'], $p['crypto_wallet_address'], $p['crypto_network'],
                     $p['notes'], iso_date($p['updated_at'] ?? ''),
@@ -861,9 +875,7 @@ class AdminController
 
         $stmt = db()->prepare("
             SELECT u.*, r.name as inviter_name, r.email as inviter_email,
-            sp.name as plan_name,
-            (SELECT SUM(commission_amount) FROM affiliate_earnings WHERE affiliate_id = u.id) as lifetime_comm,
-            (SELECT SUM(commission_amount) FROM affiliate_earnings WHERE affiliate_id = u.id AND created_at >= ?) as monthly_comm
+            sp.name as plan_name
             FROM users u 
             LEFT JOIN users r ON u.affiliate_id = r.id 
             LEFT JOIN subscription_plans sp ON u.plan_id = sp.id
@@ -873,7 +885,6 @@ class AdminController
         ");
 
         $paramIndex = 1;
-        $stmt->bindValue($paramIndex++, $currentMonth);
         foreach ($searchParams as $sParam) {
             $stmt->bindValue($paramIndex++, $sParam);
         }
@@ -881,6 +892,27 @@ class AdminController
         $stmt->bindValue($paramIndex++, (int) $offset, PDO::PARAM_INT);
         $stmt->execute();
         $users = $stmt->fetchAll(PDO::FETCH_ASSOC);
+
+        // Each user's commissions this month and in all, per currency (code => amount)
+        $comm = [];
+        if ($ids = array_column($users, 'id')) {
+            $in = implode(',', array_fill(0, count($ids), '?'));
+            $q = db()->prepare("SELECT affiliate_id, UPPER(currency_code) c, SUM(commission_amount) t,
+                SUM(CASE WHEN created_at >= ? THEN commission_amount ELSE 0 END) m
+                FROM affiliate_earnings WHERE affiliate_id IN ($in) GROUP BY affiliate_id, UPPER(currency_code) ORDER BY t DESC");
+            $q->execute(array_merge([$currentMonth], $ids));
+            foreach ($q->fetchAll(PDO::FETCH_ASSOC) as $r) {
+                $comm[$r['affiliate_id']]['life'][row_currency(['currency_code' => $r['c']])] = (float) $r['t'];
+                if ((float) $r['m'] > 0) {
+                    $comm[$r['affiliate_id']]['month'][row_currency(['currency_code' => $r['c']])] = (float) $r['m'];
+                }
+            }
+        }
+        foreach ($users as &$listed) {
+            $listed['lifetime_comm'] = $comm[$listed['id']]['life'] ?? [];
+            $listed['monthly_comm'] = $comm[$listed['id']]['month'] ?? [];
+        }
+        unset($listed);
 
         $plans = db()->query("SELECT * FROM subscription_plans ORDER BY amount ASC")->fetchAll(PDO::FETCH_ASSOC);
 
@@ -1446,17 +1478,19 @@ class AdminController
         $stmt->execute();
         $payouts = $stmt->fetchAll(PDO::FETCH_ASSOC);
 
-        // 2. Get all users with unpaid commissions (even if < RM50)
+        // 2. Every unpaid balance, even below the minimum: one row per affiliate and currency, since each
+        // currency is paid on its own
         $stmt = $db->prepare("
-            SELECT u.id, u.name, u.email, u.payout_method, u.paypal_email, u.wise_email, u.crypto_wallet_address, u.crypto_network, u.bank_country, u.bank_swift_code, u.bank_name, u.bank_account_number, u.bank_account_holder, 
+            SELECT u.id, u.name, u.email, u.payout_method, u.paypal_email, u.wise_email, u.crypto_wallet_address, u.crypto_network, u.bank_country, u.bank_swift_code, u.bank_name, u.bank_account_number, u.bank_account_holder,
+                   UPPER(ae.currency_code) AS currency_code,
                    SUM(ae.commission_amount) as unpaid_balance,
                    COUNT(ae.id) as earnings_count
             FROM users u
             JOIN affiliate_earnings ae ON u.id = ae.affiliate_id
             WHERE ae.payout_id IS NULL
-            GROUP BY u.id
+            GROUP BY u.id, UPPER(ae.currency_code)
             HAVING unpaid_balance > 0
-            ORDER BY unpaid_balance DESC
+            ORDER BY u.name, unpaid_balance DESC
         ");
         $stmt->execute();
         $affiliates = $stmt->fetchAll(PDO::FETCH_ASSOC);
@@ -1527,11 +1561,17 @@ class AdminController
 
         $result = ['error', 'Could not process the payout.'];
         try {
-            $stmt = $db->prepare("SELECT SUM(commission_amount) FROM affiliate_earnings WHERE affiliate_id = ? AND payout_id IS NULL");
-            $stmt->execute([$userId]);
-            $amount = (float) $stmt->fetchColumn();
+            // Pays one currency: the one on the row the admin clicked (or the only one with a balance)
+            $unpaid = affiliate_totals((int) $userId, 'AND payout_id IS NULL');
+            $code = strtoupper(trim((string) ($_POST['currency'] ?? '')));
+            if ($code === '' && count($unpaid) === 1) {
+                $code = (string) array_key_first($unpaid);
+            }
+            $amount = (float) ($unpaid[$code] ?? 0);
 
-            if ($amount <= 0) {
+            if ($code === '' && count($unpaid) > 1) {
+                $result = ['error', 'This affiliate has balances in more than one currency. Pay each one from its own row.'];
+            } elseif ($amount <= 0) {
                 $result = ['error', 'No unpaid balance to process.'];
             } else {
                 $stmtUser = $db->prepare("SELECT payout_method, paypal_email, wise_email, crypto_wallet_address, crypto_network, bank_country, bank_swift_code, bank_name, bank_account_number, bank_account_holder FROM users WHERE id = ?");
@@ -1541,15 +1581,15 @@ class AdminController
                 // Create the payout AND link its earnings in one transaction (no partial-failure double-pay).
                 $db->beginTransaction();
                 try {
-                    $stmtP = $db->prepare("INSERT INTO payouts (user_id, amount, status, payout_method, paypal_email, wise_email, crypto_wallet_address, crypto_network, bank_country, bank_swift_code, bank_name, bank_account_number, bank_account_holder, created_at, updated_at) VALUES (?, ?, 'processing', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)");
-                    $stmtP->execute([$userId, $amount, $ui['payout_method'] ?? 'local_bank', $ui['paypal_email'] ?? '', $ui['wise_email'] ?? '', $ui['crypto_wallet_address'] ?? '', $ui['crypto_network'] ?? '', $ui['bank_country'] ?? '', $ui['bank_swift_code'] ?? '', $ui['bank_name'] ?? 'N/A', $ui['bank_account_number'] ?? 'N/A', $ui['bank_account_holder'] ?? 'N/A']);
+                    $stmtP = $db->prepare("INSERT INTO payouts (user_id, amount, currency_code, status, payout_method, paypal_email, wise_email, crypto_wallet_address, crypto_network, bank_country, bank_swift_code, bank_name, bank_account_number, bank_account_holder, created_at, updated_at) VALUES (?, ?, ?, 'processing', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)");
+                    $stmtP->execute([$userId, $amount, $code, $ui['payout_method'] ?? 'local_bank', $ui['paypal_email'] ?? '', $ui['wise_email'] ?? '', $ui['crypto_wallet_address'] ?? '', $ui['crypto_network'] ?? '', $ui['bank_country'] ?? '', $ui['bank_swift_code'] ?? '', $ui['bank_name'] ?? 'N/A', $ui['bank_account_number'] ?? 'N/A', $ui['bank_account_holder'] ?? 'N/A']);
                     $pId = $db->lastInsertId();
-                    $stmtL = $db->prepare("UPDATE affiliate_earnings SET payout_id = ? WHERE affiliate_id = ? AND payout_id IS NULL");
-                    $stmtL->execute([$pId, $userId]);
+                    $stmtL = $db->prepare("UPDATE affiliate_earnings SET payout_id = ? WHERE affiliate_id = ? AND payout_id IS NULL AND UPPER(currency_code) = ?");
+                    $stmtL->execute([$pId, $userId, $code]);
                     $db->commit();
                     $result = ['success', 'Payout record created.'];
                     $payee = User::find($userId);
-                    admin_log('payout.created', ['payout', $pId, $payee['email'] ?? '#' . $userId], ['amount' => round($amount, 2)]);
+                    admin_log('payout.created', ['payout', $pId, $payee['email'] ?? '#' . $userId], ['amount' => round($amount, currency_decimals($code)), 'currency' => $code]);
                 } catch (Throwable $e) {
                     $db->rollBack();
                     logSystemError('error', 'manualPayout failed for ' . $userId . ': ' . $e->getMessage(), __FILE__, __LINE__, $e->getTraceAsString());

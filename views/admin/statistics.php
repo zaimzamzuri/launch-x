@@ -303,7 +303,7 @@
                         </div>
                         <div
                             style="font-size: 18px; font-weight: 700; color: <?= $payoutsProcessing > 0 ? 'var(--warning)' : 'var(--text-2)' ?>;">
-                            <?= format_currency($payoutsProcessing) ?>
+                            <?= format_currency($payoutsProcessing, $cur) ?>
                         </div>
                     </div>
 
@@ -319,7 +319,7 @@
                             </div>
                         </div>
                         <div style="font-size: 18px; font-weight: 700; color: var(--success);">
-                            <?= format_currency($payoutsCompleted) ?>
+                            <?= format_currency($payoutsCompleted, $cur) ?>
                         </div>
                     </div>
                 </div>

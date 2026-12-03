@@ -2,11 +2,11 @@
 /** @var array $user */
 /** @var string|null $error */
 /** @var string|null $success */
-/** @var float $monthlyEarnings */
-/** @var float $totalEarnings */
+/** @var array $monthlyEarnings currency code => amount */
+/** @var array $totalEarnings currency code => amount */
 /** @var int $activeReferralsCount */
 /** @var int $totalReferralsCount */
-/** @var float $cycleEarnings */
+/** @var array $cycleEarnings currency code => unpaid amount */
 /** @var array $referredUsers */
 /** @var bool $isPro */
 /** @var array $earnings */
@@ -15,11 +15,13 @@
 $error = $error ?? null;
 $success = $success ?? null;
 $user = $user ?? auth();
-$monthlyEarnings = $monthlyEarnings ?? 0.0;
-$totalEarnings = $totalEarnings ?? 0.0;
+$monthlyEarnings = $monthlyEarnings ?? [];
+$totalEarnings = $totalEarnings ?? [];
 $activeReferralsCount = $activeReferralsCount ?? 0;
 $totalReferralsCount = $totalReferralsCount ?? 0;
-$cycleEarnings = $cycleEarnings ?? 0.0;
+$cycleEarnings = $cycleEarnings ?? [];
+// Amounts in more than one currency sit on their own lines, a little smaller
+$amountsStyle = fn(array $a) => count($a) > 1 ? 'font-size: 17px; line-height: 1.35;' : '';
 $referredUsers = $referredUsers ?? [];
 $isPro = $isPro ?? false;
 $earnings = $earnings ?? [];
@@ -140,7 +142,7 @@ ob_start(); ?>
             </div>
             <div>
                 <div class="stat-card-label">This month's earnings</div>
-                <div class="stat-card-value"><?= format_currency($monthlyEarnings) ?></div>
+                <div class="stat-card-value" style="<?= $amountsStyle($monthlyEarnings) ?>"><?= format_amounts_html($monthlyEarnings) ?></div>
             </div>
         </div>
 
@@ -151,7 +153,7 @@ ob_start(); ?>
             </div>
             <div>
                 <div class="stat-card-label">Lifetime earnings</div>
-                <div class="stat-card-value"><?= format_currency($totalEarnings) ?></div>
+                <div class="stat-card-value" style="<?= $amountsStyle($totalEarnings) ?>"><?= format_amounts_html($totalEarnings) ?></div>
             </div>
         </div>
 
@@ -194,17 +196,19 @@ ob_start(); ?>
                 <div style="flex: 1; min-width: 200px;">
                     <h3 style="margin: 0 0 4px 0; font-size: 16px; font-weight: 700; color: var(--text);">Withdrawal
                         progress</h3>
+                    <?php $balances = $cycleEarnings ?: [strtoupper(current_currency_code()) => 0.0]; ?>
                     <div style="font-size: 13px; color: var(--text-2); line-height: 1.4;">
-                        You need to reach <strong
-                            style="color: var(--text);"><?= format_currency(setting('affiliate_minimum_payout', '50')) ?></strong>
-                        to qualify for the next payout cycle.
+                        <?php if (count($balances) > 1): ?>
+                            You earn in more than one currency. Each one is paid on its own, once it reaches its minimum.
+                        <?php elseif (($onlyMin = affiliate_min_payout(array_key_first($balances))) > 0): ?>
+                            You need to reach <strong style="color: var(--text);"><?= htmlspecialchars(format_currency($onlyMin, array_key_first($balances))) ?></strong>
+                            to qualify for the next payout cycle.
+                        <?php else: ?>
+                            Any unpaid balance is paid on the next payout day.
+                        <?php endif; ?>
                     </div>
                 </div>
                 <div class="withdrawal-info" style="text-align: right; min-width: 150px; flex-shrink: 0;">
-                    <div style="font-size: 16px; font-weight: 800; color: var(--accent-ink);">
-                        <?= format_currency($cycleEarnings) ?> /
-                        <?= format_currency(setting('affiliate_minimum_payout', '50')) ?>
-                    </div>
                     <a href="<?= url('user/' . hash_id(auth()['id'])) ?>"
                         style="font-size: 11px; color: var(--accent-ink); text-decoration: none; font-weight: 600; display: inline-block; margin-top: 4px;">
                         <i class="fas fa-university"></i> Update bank details
@@ -212,16 +216,22 @@ ob_start(); ?>
                 </div>
             </div>
 
-            <?php
-            $minPayout = (float) setting('affiliate_minimum_payout', '50');
-            $progress = min(100, ($cycleEarnings / $minPayout) * 100);
-            ?>
-            <div
-                style="height: 8px; background: var(--surface-2); border: 1px solid var(--border); border-radius: 8px; overflow: hidden; margin-bottom: 16px;">
-                <div
-                    style="width: <?= $progress ?>%; height: 100%; background: linear-gradient(90deg, var(--accent), #10b981); transition: width 0.5s ease;">
+            <?php foreach ($balances as $balCode => $balance):
+                $minPayout = affiliate_min_payout($balCode);
+                $progress = $minPayout > 0 ? min(100, ($balance / $minPayout) * 100) : ($balance > 0 ? 100 : 0); ?>
+                <div style="display: flex; justify-content: space-between; align-items: baseline; gap: 12px; margin-bottom: 6px;">
+                    <span style="font-size: 12px; font-weight: 700; color: var(--text-2);"><?= count($balances) > 1 ? htmlspecialchars($balCode) : 'Unpaid balance' ?></span>
+                    <span style="font-size: 16px; font-weight: 800; color: var(--accent-ink);">
+                        <?= htmlspecialchars(format_currency($balance, $balCode)) ?><?php if ($minPayout > 0): ?> / <?= htmlspecialchars(format_currency($minPayout, $balCode)) ?><?php endif; ?>
+                    </span>
                 </div>
-            </div>
+                <div role="progressbar" aria-label="<?= htmlspecialchars($balCode) ?> balance toward the minimum payout" aria-valuemin="0" aria-valuemax="100" aria-valuenow="<?= (int) round($progress) ?>"
+                    style="height: 8px; background: var(--surface-2); border: 1px solid var(--border); border-radius: 8px; overflow: hidden; margin-bottom: 16px;">
+                    <div
+                        style="width: <?= $progress ?>%; height: 100%; background: linear-gradient(90deg, var(--accent), #10b981); transition: width 0.5s ease;">
+                    </div>
+                </div>
+            <?php endforeach; ?>
 
             <div
                 style="display: flex; align-items: flex-start; gap: 12px; padding: 12px; background: var(--accent-soft); border-radius: 8px;">
@@ -231,8 +241,7 @@ ob_start(); ?>
                     <strong style="color: var(--text);">Automatic payouts:</strong> Your commission will be
                     automatically processed on the
                     <strong><?= $pDay ?><?= in_array($pDay, [1, 21, 31]) ? 'st' : (in_array($pDay, [2, 22]) ? 'nd' : (in_array($pDay, [3, 23]) ? 'rd' : 'th')) ?>
-                        day of every month</strong> once you reach the
-                    <?= format_currency(setting('affiliate_minimum_payout', '50')) ?> threshold.
+                        day of every month</strong> once your balance reaches the minimum.
 
                     <span id="payout-note-toggle"
                         style="color: var(--accent-ink); cursor: pointer; font-weight: 700; margin-left: 4px;"
@@ -434,7 +443,7 @@ ob_start(); ?>
                                     </td>
                                     <td style="padding: 16px;">
                                         <div style="font-weight: 600; color: var(--text);">
-                                            <?= format_currency($earning['transaction_amount']) ?>
+                                            <?= htmlspecialchars(format_currency($earning['transaction_amount'], row_currency($earning))) ?>
                                         </div>
                                     </td>
                                     <td style="padding: 16px; text-align: center;">
@@ -443,7 +452,7 @@ ob_start(); ?>
                                         </span>
                                     </td>
                                     <td style="padding: 16px; text-align: right; font-weight: 700; color: var(--success);">
-                                        +<?= format_currency($earning['commission_amount']) ?>
+                                        +<?= htmlspecialchars(format_currency($earning['commission_amount'], row_currency($earning))) ?>
                                     </td>
                                 </tr>
                             <?php endforeach; ?>
@@ -499,7 +508,7 @@ ob_start(); ?>
                                         <?= local_date($pr['created_at'], 'M j, Y') ?>
                                     </td>
                                     <td style="padding: 12px 16px; font-size: 13px; font-weight: 700;">
-                                        <?= format_currency($pr['amount']) ?>
+                                        <?= htmlspecialchars(format_currency($pr['amount'], row_currency($pr))) ?>
                                     </td>
                                     <td style="padding: 12px 16px;">
                                         <?php

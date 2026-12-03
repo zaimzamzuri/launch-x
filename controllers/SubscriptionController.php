@@ -907,13 +907,15 @@ class SubscriptionController
             if ($commissionRate > 0 && $commissionBase > 0) {
                 $commissionAmount = ($commissionBase * $commissionRate) / 100;
 
-                $stmt = db()->prepare("INSERT INTO affiliate_earnings (affiliate_id, referred_user_id, transaction_amount, commission_rate, commission_amount, source_invoice_id) VALUES (?, ?, ?, ?, ?, ?)");
+                // In the payment's own currency, so it is paid out in that currency
+                $stmt = db()->prepare("INSERT INTO affiliate_earnings (affiliate_id, referred_user_id, transaction_amount, commission_rate, commission_amount, currency_code, source_invoice_id) VALUES (?, ?, ?, ?, ?, ?, ?)");
                 $stmt->execute([
                     $affiliateId,
                     $userId,
                     $sub['amount'],
                     $commissionRate,
                     $commissionAmount,
+                    row_currency($sub),
                     $orderNumber
                 ]);
                 }
@@ -1593,10 +1595,14 @@ class SubscriptionController
             return;
         }
         $trackingOk = (string) $u['tracking_ok'] !== '0';
+        $paidRow = db()->prepare("SELECT currency_code, tax_amount FROM subscriptions WHERE id = ?");
+        $paidRow->execute([$subscriptionId]);
+        $paidRow = $paidRow->fetch(PDO::FETCH_ASSOC) ?: [];
+        $currency = row_currency($paidRow);
 
         $purchaseData = [
             'value' => (float) $amount,
-            'currency' => global_currency()['code'],
+            'currency' => $currency,
             'order_id' => $orderNumber,
         ];
         $nameParts = explode(' ', trim($u['name']));
@@ -1622,10 +1628,11 @@ class SubscriptionController
             $isAffiliatePro = ($affiliateExpiry && strtotime($affiliateExpiry) > time());
 
             $commissionRate = (float) setting($isAffiliatePro ? 'affiliate_rate_pro' : 'affiliate_rate_free', $isAffiliatePro ? '30' : '10');
-            if ($commissionRate > 0) {
-                $commissionAmount = ($amount * $commissionRate) / 100;
-                db()->prepare("INSERT INTO affiliate_earnings (affiliate_id, referred_user_id, transaction_amount, commission_rate, commission_amount, source_invoice_id) VALUES (?, ?, ?, ?, ?, ?)")
-                    ->execute([$affiliateId, $userId, $amount, $commissionRate, $commissionAmount, $orderNumber]);
+            $commissionBase = (float) $amount - (float) ($paidRow['tax_amount'] ?? 0); // tax isn't the seller's to share
+            if ($commissionRate > 0 && $commissionBase > 0) {
+                $commissionAmount = ($commissionBase * $commissionRate) / 100;
+                db()->prepare("INSERT INTO affiliate_earnings (affiliate_id, referred_user_id, transaction_amount, commission_rate, commission_amount, currency_code, source_invoice_id) VALUES (?, ?, ?, ?, ?, ?, ?)")
+                    ->execute([$affiliateId, $userId, $amount, $commissionRate, $commissionAmount, $currency, $orderNumber]);
             }
         }
     }

@@ -5,7 +5,7 @@
 //
 //   php tests/run.php [app-url] [group ...]      e.g.  php tests/run.php http://127.0.0.1:8091 sso
 //
-// Groups: auth, sso, payments, mail, admin, api, billing, invoices (default: all). Only run this against a TEST database: it deletes users
+// Groups: auth, sso, payments, mail, admin, api, billing, invoices, affiliates (default: all). Only run this against a TEST database: it deletes users
 // whose email ends in @example.test and rewrites the sign-in settings.
 
 if (PHP_SAPI !== 'cli') {
@@ -13,7 +13,7 @@ if (PHP_SAPI !== 'cli') {
 }
 
 $APP = rtrim($argv[1] ?? 'http://127.0.0.1:8091', '/');
-$GROUPS = array_slice($argv, 2) ?: ['auth', 'sso', 'payments', 'mail', 'admin', 'api', 'billing', 'invoices'];
+$GROUPS = array_slice($argv, 2) ?: ['auth', 'sso', 'payments', 'mail', 'admin', 'api', 'billing', 'invoices', 'affiliates'];
 
 require __DIR__ . '/../config.php';
 require __DIR__ . '/../database.php';
@@ -2626,6 +2626,182 @@ if (in_array('invoices', $GROUPS, true)) {
     q("DELETE FROM custom_pages WHERE slug = 'lx-inv-shop'");
     q("DELETE FROM subscription_plans WHERE name LIKE 'LX Inv %'");
     foreach ($keepInv as $k => $v) {
+        if ($v === null) {
+            q("DELETE FROM settings WHERE `key` = ?", [$k]);
+        } else {
+            set_setting($k, $v);
+        }
+    }
+    fresh_limits();
+}
+
+if (in_array('affiliates', $GROUPS, true)) {
+    section('affiliates: commissions in the currency paid');
+    fresh_limits();
+    $ROOT = dirname(__DIR__);
+    $affSettings = [
+        'billing_enabled' => '1', 'pricing_model' => 'fixed', 'discount_enabled' => '0', 'campaign_enabled' => '0',
+        'currency_code' => 'USD', 'currency_symbol' => '$', 'store_currency_switcher' => '0',
+        'currency_map' => json_encode([
+            ['region' => 'en', 'code' => 'USD', 'symbol' => '$', 'position' => 'prefix', 'enabled' => 1, 'is_default' => 1],
+            ['region' => 'de', 'code' => 'EUR', 'symbol' => '€', 'position' => 'prefix', 'enabled' => 1, 'is_default' => 0],
+        ]),
+        'gateway_example_enabled' => '1', 'pay_example_secret_key' => 'sk_test_example', 'pay_example_webhook_secret' => 'whsec_example',
+        'pay_example_api_url' => "$IDP/pay/v1", 'gateway_bayarcash_enabled' => '0', 'gateway_stripe_enabled' => '0',
+        'stripe_sandbox' => '1', 'stripe_webhook_secret_test' => 'whsec_test', 'stripe_sk_test' => '',
+        'trial_days' => '0', 'affiliate_enabled' => '1', 'affiliate_rate_free' => '10', 'affiliate_rate_pro' => '30',
+        'affiliate_minimum_payout' => '50', 'affiliate_minimum_payouts' => '', 'affiliate_payout_day' => '15',
+        'last_payout_run' => date('Y-m'), 'invoices_enabled' => '0', 'tax_enabled' => '0', 'tax_plans' => '0', 'tax_included' => '0',
+        'tax_reverse_charge' => '0', 'tax_rules' => '', 'default_country' => 'US',
+    ];
+    $keepAff = [];
+    foreach (array_keys($affSettings) as $k) {
+        $keepAff[$k] = setting_fresh($k);
+    }
+    foreach ($affSettings as $k => $v) {
+        set_setting($k, $v);
+    }
+    @mkdir("$ROOT/payments", 0755, true);
+    copy("$ROOT/payments/examples/ExampleGateway.php", "$ROOT/payments/ExampleGateway.php");
+    idp('/_control/pay', ['secret_key' => 'sk_test_example']);
+    $exHook = function ($order, $status, $amountMinor, $currency = 'USD') use ($APP) {
+        $body = json_encode(['type' => 'checkout.updated', 'data' => ['id' => 'chk_' . substr(md5($order), 0, 12), 'reference' => $order,
+            'status' => $status, 'amount' => $amountMinor, 'currency' => $currency]]);
+        $t = (string) time();
+        return (new Browser())->request('POST', "$APP/pay/example/notify", $body,
+            ['Content-Type: application/json', 'Example-Signature: t=' . $t . ',v1=' . hash_hmac('sha256', $t . '.' . $body, 'whsec_example')]);
+    };
+    q("DELETE FROM affiliate_earnings WHERE affiliate_id IN (SELECT id FROM users WHERE email LIKE '%@lxaff.test')");
+    q("DELETE FROM payouts WHERE user_id IN (SELECT id FROM users WHERE email LIKE '%@lxaff.test')");
+    q("DELETE FROM subscriptions WHERE user_id IN (SELECT id FROM users WHERE email LIKE '%@lxaff.test')");
+    q("DELETE FROM subscription_plans WHERE name LIKE 'LX Aff %'");
+    q("INSERT INTO subscription_plans (name, amount, prices, duration_days, is_active, features, recurring_tracking) VALUES ('LX Aff Plan', 100, ?, 30, 1, '', 1)",
+        [json_encode(['USD' => '100', 'EUR' => '90'])]);
+    $planA = (int) db()->lastInsertId();
+
+    $aid = make_user('affiliate@lxaff.test', ['name' => 'Ada Affiliate']);
+    q("UPDATE users SET payout_method = 'local_bank', bank_name = 'Test Bank', bank_account_number = '12345678', bank_account_holder = 'Ada Affiliate',
+        currency_code = 'USD', currency_symbol = '$', currency_position = 'prefix' WHERE id = ?", [$aid]);
+    $u1 = make_user('dollar@lxaff.test', ['name' => 'Dan Dollar']);
+    $u2 = make_user('euro@lxaff.test', ['name' => 'Eva Euro']);
+    q("UPDATE users SET affiliate_id = ?, currency_code = 'USD', currency_symbol = '$', currency_position = 'prefix' WHERE id = ?", [$aid, $u1]);
+    q("UPDATE users SET affiliate_id = ?, currency_code = 'EUR', currency_symbol = '€', currency_position = 'prefix' WHERE id = ?", [$aid, $u2]);
+    $buy = function ($email, $currency, $minor) use ($APP, $planA, $exHook) {
+        $b = new Browser();
+        login($b, $email, 'correct horse battery');
+        $p = $b->get("$APP/subscription");
+        $b->request('POST', "$APP/subscription/checkout", ['_csrf' => Browser::csrf($p['body']), 'plan_id' => $planA, 'gateway' => 'example']);
+        $s = row("SELECT s.* FROM subscriptions s JOIN users u ON u.id = s.user_id WHERE u.email = ? ORDER BY s.id DESC LIMIT 1", [$email]);
+        if ($s) {
+            $exHook($s['order_number'], 'paid', $minor, $currency);
+        }
+        return $s;
+    };
+    $earned = fn($code) => (float) row("SELECT SUM(commission_amount) t FROM affiliate_earnings WHERE affiliate_id = ? AND currency_code = ?", [$aid, $code])['t'];
+    $s1 = $buy('dollar@lxaff.test', 'USD', 10000);
+    $s2 = $buy('euro@lxaff.test', 'EUR', 9000);
+    check('a payment in dollars earns the affiliate a commission in dollars', $s1 && $s1['currency_code'] === 'USD' && $earned('USD') == 10, json_encode([$s1, $earned('USD')]));
+    check('...and a payment in euros, one in euros', $s2 && $s2['currency_code'] === 'EUR' && $earned('EUR') == 9, json_encode([$s2, $earned('EUR')]));
+
+    $ab = new Browser();
+    login($ab, 'affiliate@lxaff.test', 'correct horse battery');
+    $d = $ab->get("$APP/affiliate");
+    check('the affiliate page shows each currency on its own, never added up', body_has($d, '$10.00') && body_has($d, '€9.00') && !body_has($d, '19.00'));
+    check('...with progress toward each currency\'s own minimum', body_has($d, 'aria-label="USD balance toward the minimum payout"')
+        && body_has($d, 'aria-label="EUR balance toward the minimum payout"') && body_has($d, '$10.00 / $50.00') && body_has($d, 'Each one is paid on its own'));
+    $e = $ab->get("$APP/affiliate/earnings");
+    check('each commission shows in its own currency', body_has($e, '+$10.00') && body_has($e, '+€9.00'));
+    $rk = $ab->get("$APP/affiliate/rankings?type=lifetime");
+    check('rankings are in one currency at a time, the member\'s own first', body_has($rk, 'name="cur"') && body_has($rk, '<option value="EUR"') && body_has($rk, '$10.00') && !body_has($rk, '€9.00'));
+    $rk = $ab->get("$APP/affiliate/rankings?type=lifetime&cur=EUR");
+    check('...and in euros when picked', body_has($rk, '€9.00') && !body_has($rk, '$10.00'));
+
+    section('affiliates: payouts per currency');
+    make_user('affadmin@lxaff.test', ['name' => 'Aff Admin', 'role' => 'Admin']);
+    $adm = new Browser();
+    login($adm, 'affadmin@lxaff.test', 'correct horse battery');
+    $page = $adm->get("$APP/admin/settings");
+    check('the affiliate settings have a minimum payout for each other currency', body_has($page, 'name="affiliate_min_payout[EUR]"') && body_has($page, 'Minimum payout (USD)'));
+    $adm->post("$APP/admin/settings", ['_csrf' => Browser::csrf($page['body']), 'form_section' => 'affiliate', 'affiliate_enabled' => '1', 'affiliate_minimum_payout' => '50',
+        'affiliate_min_payout' => ['EUR' => '20', 'XX1' => '5', 'GBP' => 'abc']]);
+    check('...saved for real currency codes and amounts only', json_decode((string) setting_fresh('affiliate_minimum_payouts'), true) == ['EUR' => 20], (string) setting_fresh('affiliate_minimum_payouts'));
+    $pp = $adm->get("$APP/admin/payouts");
+    check('Admin > Payouts lists each currency\'s unpaid balance on its own row, with its minimum', body_has($pp, '$10.00') && body_has($pp, '€9.00')
+        && body_has($pp, 'name="currency" value="EUR"') && body_has($pp, 'name="currency" value="USD"') && body_has($pp, 'Minimum €20.00') && body_has($pp, 'Minimum $50.00'));
+    $manual = function ($cur) use ($adm, $APP, $aid) {
+        $pp = $adm->get("$APP/admin/payouts");
+        return $adm->post("$APP/admin/payouts/manual/$aid", ['_csrf' => Browser::csrf($pp['body'])] + ($cur === null ? [] : ['currency' => $cur]));
+    };
+    $r = $manual(null);
+    check('paying without saying which currency is refused when there are two', body_has($r, 'more than one currency') && !row("SELECT id FROM payouts WHERE user_id = ?", [$aid]));
+    $manual('EUR');
+    $pe = row("SELECT * FROM payouts WHERE user_id = ? ORDER BY id DESC LIMIT 1", [$aid]);
+    check('paying the euro row pays the euros, and only them', $pe && $pe['currency_code'] === 'EUR' && (float) $pe['amount'] == 9
+        && (int) row("SELECT COUNT(*) c FROM affiliate_earnings WHERE payout_id = ?", [$pe['id'] ?? 0])['c'] === 1
+        && (int) row("SELECT COUNT(*) c FROM affiliate_earnings WHERE affiliate_id = ? AND payout_id IS NULL AND currency_code = 'USD'", [$aid])['c'] === 1, json_encode($pe));
+    check('...and the activity log says the currency', str_contains((string) (row("SELECT detail FROM admin_log WHERE action = 'payout.created' ORDER BY id DESC LIMIT 1")['detail'] ?? ''), '"currency":"EUR"'));
+    check('the affiliate sees the payout in euros', body_has($ab->get("$APP/affiliate/payouts"), '€9.00'));
+
+    section('affiliates: the monthly payout pays each currency on its own');
+    set_setting('affiliate_minimum_payout', '5');
+    q("UPDATE affiliate_earnings SET created_at = DATE_SUB(NOW(), INTERVAL 40 DAY) WHERE affiliate_id = ? AND payout_id IS NULL", [$aid]);
+    q("INSERT INTO affiliate_earnings (affiliate_id, referred_user_id, transaction_amount, commission_rate, commission_amount, currency_code, source_invoice_id, created_at)
+        VALUES (?, ?, 30, 10, 3, 'EUR', 'TX-LXAFF-OLD', DATE_SUB(NOW(), INTERVAL 40 DAY))", [$aid, $u2]);
+    set_setting('affiliate_payout_day', '1');
+    set_setting('last_payout_run', '');
+    $ab->get("$APP/affiliate"); // the page runs the month's payouts when they're due
+    $pu = row("SELECT * FROM payouts WHERE user_id = ? AND currency_code = 'USD'", [$aid]);
+    check('the dollars clear the dollar minimum and are paid in dollars', $pu && (float) $pu['amount'] == 10 && $pu['status'] === 'processing', json_encode($pu));
+    check('...while €3 under the €20 minimum waits for a later month', (int) row("SELECT COUNT(*) c FROM payouts WHERE user_id = ? AND currency_code = 'EUR'", [$aid])['c'] === 1
+        && (int) row("SELECT COUNT(*) c FROM affiliate_earnings WHERE affiliate_id = ? AND currency_code = 'EUR' AND payout_id IS NULL", [$aid])['c'] === 1);
+    check('...and the month is marked done', setting_fresh('last_payout_run') === date('Y-m'));
+
+    section('affiliates: a renewal earns on the price without its tax, in its currency');
+    set_setting('tax_enabled', '1');
+    set_setting('tax_plans', '1');
+    set_setting('tax_rules', json_encode([['country' => 'DE', 'name' => 'VAT', 'rate' => 19]]));
+    $stripe = function (string $type, array $obj) use ($APP) {
+        $body = json_encode(['id' => 'evt_' . bin2hex(random_bytes(6)), 'type' => $type, 'data' => ['object' => $obj]]);
+        $t = (string) time();
+        return (new Browser())->request('POST', "$APP/subscription/stripe-webhook", $body,
+            ['Content-Type: application/json', 'Stripe-Signature: t=' . $t . ',v1=' . hash_hmac('sha256', $t . '.' . $body, 'whsec_test')]);
+    };
+    q("UPDATE users SET billing_country = 'DE', stripe_customer_id = 'cus_lxaff', plan_id = ?, expires_at = DATE_ADD(NOW(), INTERVAL 2 DAY) WHERE id = ?", [$planA, $u2]);
+    q("INSERT INTO subscriptions (user_id, plan_id, plan_name, amount, currency_code, duration_days, status, order_number, gateway, stripe_subscription_id, stripe_invoice_id)
+        VALUES (?, ?, 'LX Aff Plan', 119, 'EUR', 30, 'paid', 'in_lxaff0', 'stripe', 'sub_lxaff', 'in_lxaff0')", [$u2, $planA]);
+    $stripe('invoice.paid', ['id' => 'in_lxaff1', 'object' => 'invoice', 'billing_reason' => 'subscription_cycle', 'subscription' => 'sub_lxaff',
+        'customer' => 'cus_lxaff', 'amount_paid' => 11900, 'currency' => 'eur']);
+    $ren = row("SELECT * FROM affiliate_earnings WHERE source_invoice_id = 'in_lxaff1'");
+    check('€119 with €19 VAT earns 10% of €100, in euros', $ren && $ren['currency_code'] === 'EUR' && (float) $ren['commission_amount'] == 10, json_encode($ren));
+
+    section('affiliates: admin totals per currency');
+    $st = $adm->get("$APP/admin/statistics?cur=EUR");
+    check('Statistics shows payouts in the currency picked', body_has($st, '€9.00'));
+    $st = $adm->get("$APP/admin/statistics?cur=USD");
+    check('...and in dollars', body_has($st, '$10.00'));
+    $csv = $adm->request('GET', "$APP/admin/payouts/export");
+    check('the payouts download gives each payout its own currency', preg_match('/,9\.00,"?EUR"?,/', $csv['body']) === 1 && preg_match('/,10\.00,"?USD"?,/', $csv['body']) === 1);
+    $ul = $adm->get("$APP/admin/users?q=affiliate%40lxaff.test");
+    check('the users list shows each affiliate\'s earnings per currency', body_has($ul, '$10.00') && body_has($ul, '€22.00'));
+
+    section('affiliates: older commissions get the currency they were paid in');
+    q("INSERT INTO affiliate_earnings (affiliate_id, referred_user_id, transaction_amount, commission_rate, commission_amount, currency_code, source_invoice_id) VALUES (?, ?, 90, 10, 9, NULL, ?)",
+        [$aid, $u2, $s2['order_number'] ?? 'x']);
+    $legacy = (int) db()->lastInsertId();
+    q("INSERT INTO affiliate_earnings (affiliate_id, referred_user_id, transaction_amount, commission_rate, commission_amount, currency_code, source_invoice_id) VALUES (?, ?, 5, 10, 0.5, '', 'TX-LXAFF-NONE')",
+        [$aid, $u1]);
+    $orphan = (int) db()->lastInsertId();
+    (require "$ROOT/database/migrations/014_affiliate_currency.php")->up(db());
+    check('the update fills it in from the payment, else the default currency', row("SELECT currency_code FROM affiliate_earnings WHERE id = ?", [$legacy])['currency_code'] === 'EUR'
+        && row("SELECT currency_code FROM affiliate_earnings WHERE id = ?", [$orphan])['currency_code'] === 'USD');
+
+    unlink("$ROOT/payments/ExampleGateway.php");
+    q("DELETE FROM affiliate_earnings WHERE affiliate_id IN (SELECT id FROM users WHERE email LIKE '%@lxaff.test')");
+    q("DELETE FROM payouts WHERE user_id IN (SELECT id FROM users WHERE email LIKE '%@lxaff.test')");
+    q("DELETE FROM subscriptions WHERE user_id IN (SELECT id FROM users WHERE email LIKE '%@lxaff.test')");
+    q("DELETE FROM users WHERE email LIKE '%@lxaff.test'");
+    q("DELETE FROM subscription_plans WHERE name LIKE 'LX Aff %'");
+    foreach ($keepAff as $k => $v) {
         if ($v === null) {
             q("DELETE FROM settings WHERE `key` = ?", [$k]);
         } else {

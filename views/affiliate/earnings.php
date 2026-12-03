@@ -50,8 +50,8 @@ ob_start(); ?>
                                         <?= local_date($earning['created_at'], 'M d, Y h:i A') ?>
                                     </td>
                                     <td style="padding: 16px;">
-                                        <div style="font-weight: 600; color: var(--text);"><?= htmlspecialchars(global_currency()['symbol']) ?>
-                                            <?= number_format($earning['transaction_amount'], 2) ?>
+                                        <div style="font-weight: 600; color: var(--text);">
+                                            <?= htmlspecialchars(format_currency($earning['transaction_amount'], row_currency($earning))) ?>
                                         </div>
                                     </td>
                                     <td style="padding: 16px; text-align: center;">
@@ -60,8 +60,7 @@ ob_start(); ?>
                                         </span>
                                     </td>
                                     <td style="padding: 16px; text-align: right; font-weight: 700; color: var(--success);">
-                                        +<?= htmlspecialchars(global_currency()['symbol']) ?>
-                                        <?= number_format($earning['commission_amount'], 2) ?>
+                                        +<?= htmlspecialchars(format_currency($earning['commission_amount'], row_currency($earning))) ?>
                                     </td>
                                 </tr>
                             <?php endforeach; ?>

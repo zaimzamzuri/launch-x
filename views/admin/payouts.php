@@ -1,5 +1,4 @@
-<?php
-$minPayout = (float) setting('affiliate_minimum_payout', '50'); ob_start(); ?>
+<?php ob_start(); ?>
 <style>
     .payouts-header {
         display: flex;
@@ -45,7 +44,7 @@ $minPayout = (float) setting('affiliate_minimum_payout', '50'); ob_start(); ?>
         <div class="card-header" style="background: var(--surface-2);">
             <div>
                 <h3 class="card-title">Affiliates with unpaid balances</h3>
-                <div class="card-sub">Live view of current unpaid commissions, sorted by highest amount.</div>
+                <div class="card-sub">Every unpaid commission, one row per affiliate and currency: each currency is paid on its own.</div>
             </div>
         </div>
         <div class="card-body" style="padding: 0;">
@@ -67,7 +66,9 @@ $minPayout = (float) setting('affiliate_minimum_payout', '50'); ob_start(); ?>
                                     affiliates with unpaid balances found.</td>
                             </tr>
                         <?php else: ?>
-                            <?php foreach ($affiliates as $aff): ?>
+                            <?php foreach ($affiliates as $aff):
+                                $affCode = row_currency($aff);
+                                $minPayout = affiliate_min_payout($affCode); ?>
                                 <tr style="border-bottom: 1px solid var(--border);">
                                     <td style="padding: 16px;">
                                         <div style="font-weight: 600; color: var(--text);"><?= htmlspecialchars($aff['name']) ?>
@@ -79,8 +80,11 @@ $minPayout = (float) setting('affiliate_minimum_payout', '50'); ob_start(); ?>
                                     <td style="padding: 16px;">
                                         <div
                                             style="font-size: 18px; font-weight: 800; color: <?= $aff['unpaid_balance'] >= $minPayout ? 'var(--success)' : 'var(--text)' ?>;">
-                                            <?= htmlspecialchars(format_currency($aff['unpaid_balance'], global_currency()['code'])) ?>
+                                            <?= htmlspecialchars(format_currency($aff['unpaid_balance'], $affCode)) ?>
                                         </div>
+                                        <?php if ($minPayout > 0): ?>
+                                            <div style="font-size: 11px; color: var(--text-3); margin-top: 2px;">Minimum <?= htmlspecialchars(format_currency($minPayout, $affCode)) ?></div>
+                                        <?php endif; ?>
                                         <?php if ($aff['unpaid_balance'] >= $minPayout): ?>
                                             <span class="badge badge-green" style="font-size: 9px; margin-top: 4px;">ELIGIBLE FOR
                                                 PAYOUT</span>
@@ -133,8 +137,9 @@ $minPayout = (float) setting('affiliate_minimum_payout', '50'); ob_start(); ?>
                                     </td>
                                     <td style="padding: 16px; text-align: right;">
                                         <form method="POST" action="<?= url('admin/payouts/manual/' . $aff['id']) ?>"
-                                            onsubmit="return confirm(<?= js('Pay ' . format_currency($aff['unpaid_balance']) . ' to ' . $aff['name'] . ' now?') ?>)">
+                                            onsubmit="return confirm(<?= js('Pay ' . format_currency($aff['unpaid_balance'], $affCode) . ' to ' . $aff['name'] . ' now?') ?>)">
                                             <?php csrf_field(); ?>
+                                            <input type="hidden" name="currency" value="<?= htmlspecialchars($affCode) ?>">
                                             <button type="submit" class="btn btn-primary"
                                                 style="padding: 6px 12px; font-size: 11px;">
                                                 Process payout
@@ -198,7 +203,7 @@ $minPayout = (float) setting('affiliate_minimum_payout', '50'); ob_start(); ?>
                                     </td>
                                     <td style="padding: 16px;">
                                         <div style="font-weight: 700; color: var(--text);">
-                                            <?= htmlspecialchars(format_currency($payout['amount'], global_currency()['code'])) ?>
+                                            <?= htmlspecialchars(format_currency($payout['amount'], row_currency($payout))) ?>
                                         </div>
                                     </td>
                                     <td style="padding: 16px;">

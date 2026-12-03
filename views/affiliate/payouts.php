@@ -54,7 +54,7 @@ ob_start(); ?>
                                         <?= local_date($pr['created_at'], 'M j, Y') ?>
                                     </td>
                                     <td style="padding: 16px 16px; font-size: 13px; font-weight: 700;">
-                                        <?= format_currency($pr['amount']) ?>
+                                        <?= htmlspecialchars(format_currency($pr['amount'], row_currency($pr))) ?>
                                     </td>
                                     <td style="padding: 16px 16px;">
                                         <?php

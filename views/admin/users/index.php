@@ -221,7 +221,7 @@
                                                 <div>
                                                     <div style="font-size: 11px; color: var(--text-2); font-weight: 700;">Earnings</div>
                                                     <div style="font-size: 12px; font-weight: 600; color: var(--accent-ink);">
-                                                        <?= format_currency($user['lifetime_comm'] ?? 0) ?>
+                                                        <?= format_amounts_html($user['lifetime_comm'] ?? []) ?>
                                                     </div>
                                                 </div>
                                                 <?php endif; ?>
@@ -258,12 +258,12 @@
                                 <?php if (setting('billing_enabled', '1') === '1' && setting('affiliate_enabled', '1') === '1'): ?>
                                 <td style="padding: 16px;" class="hide-mobile">
                                     <div style="font-size: 11px; color: var(--text-3); text-transform: uppercase;">Monthly</div>
-                                    <div style="font-weight: 700; color: <?= $user['monthly_comm'] > 0 ? 'var(--success)' : 'var(--text-3)' ?>; font-size: 13px;">
-                                        <?= format_currency($user['monthly_comm'] ?? 0) ?>
+                                    <div style="font-weight: 700; color: <?= !empty($user['monthly_comm']) ? 'var(--success)' : 'var(--text-3)' ?>; font-size: 13px;">
+                                        <?= format_amounts_html($user['monthly_comm'] ?? []) ?>
                                     </div>
                                     <div style="font-size: 11px; color: var(--text-3); text-transform: uppercase; margin-top: 4px;">Lifetime</div>
-                                    <div style="font-weight: 700; color: <?= $user['lifetime_comm'] > 0 ? 'var(--text)' : 'var(--text-3)' ?>; font-size: 13px;">
-                                        <?= format_currency($user['lifetime_comm'] ?? 0) ?>
+                                    <div style="font-weight: 700; color: <?= !empty($user['lifetime_comm']) ? 'var(--text)' : 'var(--text-3)' ?>; font-size: 13px;">
+                                        <?= format_amounts_html($user['lifetime_comm'] ?? []) ?>
                                     </div>
                                 </td>
                                 <?php endif; ?>

@@ -2132,20 +2132,50 @@ if (!function_exists('preview_url')) {
                                 </div>
                             </div>
                             <div class="form-group">
-                                <label for="f_affiliate_minimum_payout" class="form-label" style="font-weight:700;">Minimum payout
-                                    (<?= htmlspecialchars(global_currency()['symbol']) ?>)</label>
+                                <?php $minCur = default_currency(); ?>
+                                <label for="f_affiliate_minimum_payout" class="form-label" style="font-weight:700;">Minimum payout (<?= htmlspecialchars($minCur['code']) ?>)</label>
                                 <div style="display:flex; align-items:center; gap:10px;">
                                     <span
-                                        style="font-size:13px; color:var(--text-2); font-weight: 800;"><?= htmlspecialchars(global_currency()['symbol']) ?></span>
+                                        style="font-size:13px; color:var(--text-2); font-weight: 800;"><?= htmlspecialchars($minCur['symbol']) ?></span>
                                     <input id="f_affiliate_minimum_payout" type="number" name="affiliate_minimum_payout" class="form-input"
                                         value="<?= htmlspecialchars(setting('affiliate_minimum_payout', '50')) ?>" min="0"
-                                        step="1" style="max-width:120px;">
+                                        step="<?= currency_step($minCur['code']) ?>" style="max-width:120px;">
                                 </div>
                                 <div style="font-size:11px; color:var(--text-3); margin-top:4px;">
                                     The minimum unpaid balance required before a payout is made.
                                 </div>
                             </div>
                         </div>
+                        <?php
+                        // Each currency is paid on its own, so each has its own minimum
+                        $otherCurrencies = [];
+                        foreach (get_currency_map() as $mc) {
+                            $mcCode = strtoupper((string) ($mc['code'] ?? ''));
+                            if (!empty($mc['enabled']) && $mcCode !== '' && $mcCode !== strtoupper($minCur['code'])) {
+                                $otherCurrencies[$mcCode] = normalize_currency($mc);
+                            }
+                        }
+                        $savedMins = json_decode((string) setting('affiliate_minimum_payouts', ''), true) ?: [];
+                        if ($otherCurrencies): ?>
+                            <div class="form-group" style="margin-top:16px;">
+                                <div class="form-label" style="font-weight:700;">Minimum payout in other currencies</div>
+                                <div style="font-size:11px; color:var(--text-3); margin:-2px 0 10px;">
+                                    Commissions are paid in the currency the customer paid in, and each currency is paid on its own.
+                                    Leave a currency blank to pay any balance in it.
+                                </div>
+                                <div style="display:grid; grid-template-columns:repeat(auto-fill, minmax(170px, 1fr)); gap:12px;">
+                                    <?php foreach ($otherCurrencies as $mcCode => $mc): ?>
+                                        <label style="display:flex; align-items:center; gap:8px; font-size:13px; color:var(--text-2); font-weight:700;">
+                                            <span style="min-width:36px;"><?= htmlspecialchars($mcCode) ?></span>
+                                            <input type="number" name="affiliate_min_payout[<?= htmlspecialchars($mcCode) ?>]" class="form-input"
+                                                value="<?= isset($savedMins[$mcCode]) ? htmlspecialchars((string) $savedMins[$mcCode]) : '' ?>"
+                                                min="0" step="<?= currency_step($mcCode) ?>" placeholder="None"
+                                                aria-label="Minimum payout in <?= htmlspecialchars($mcCode) ?>" style="max-width:120px;">
+                                        </label>
+                                    <?php endforeach; ?>
+                                </div>
+                            </div>
+                        <?php endif; ?>
 
                         <div style="margin-top:20px; border-top:1px dashed var(--border); padding-top:20px;">
                             <div style="display:flex; align-items:center; justify-content:space-between; gap:16px; margin-bottom:15px;">

@@ -1428,9 +1428,9 @@ function user_data_export(int $id): array
         'affiliate' => [
             'members_you_referred' => (int) ($all("SELECT COUNT(*) n FROM users WHERE affiliate_id = ?")[0]['n'] ?? 0),
             'commissions' => array_map(fn($r) => ['sale' => (float) $r['transaction_amount'], 'rate_percent' => (float) $r['commission_rate'],
-                'commission' => (float) $r['commission_amount'], 'paid_out' => !empty($r['payout_id']), 'date' => $time($r['created_at'])],
+                'commission' => (float) $r['commission_amount'], 'currency' => row_currency($r), 'paid_out' => !empty($r['payout_id']), 'date' => $time($r['created_at'])],
                 $all("SELECT * FROM affiliate_earnings WHERE affiliate_id = ? ORDER BY id")),
-            'payouts' => array_map(fn($r) => ['amount' => (float) $r['amount'], 'status' => $r['status'], 'method' => $r['payout_method'],
+            'payouts' => array_map(fn($r) => ['amount' => (float) $r['amount'], 'currency' => row_currency($r), 'status' => $r['status'], 'method' => $r['payout_method'],
                 'notes' => $r['notes'], 'requested' => $time($r['created_at'])],
                 $all("SELECT * FROM payouts WHERE user_id = ? ORDER BY id")),
         ],
@@ -1615,13 +1615,71 @@ function affiliate_has_payout_details($u)
     }
 }
 
+// The unpaid balance an affiliate needs in $code before a payout is made in that currency. The default
+// currency uses "affiliate_minimum_payout"; any other currency has its own amount in
+// "affiliate_minimum_payouts" (JSON, code => amount), or no minimum when none is set. A number is never
+// reused across currencies: a minimum of 50 means 50 dollars, not 50 yen.
+function affiliate_min_payout($code): float
+{
+    $code = strtoupper(trim((string) $code));
+    if ($code === '' || $code === strtoupper(default_currency()['code'])) {
+        return max(0, (float) setting('affiliate_minimum_payout', '50'));
+    }
+    $map = json_decode((string) setting('affiliate_minimum_payouts', ''), true);
+    if (is_array($map)) {
+        foreach ($map as $k => $v) {
+            if (strtoupper((string) $k) === $code && is_numeric($v)) {
+                return max(0, (float) $v);
+            }
+        }
+    }
+    return 0.0;
+}
+
+// The currency a commission or payout row is in (rows always carry one from 1.4.0 on).
+function row_currency($row): string
+{
+    $c = strtoupper(trim((string) ($row['currency_code'] ?? '')));
+    return $c !== '' ? $c : strtoupper(default_currency()['code']);
+}
+
+// An affiliate's commissions added up per currency: ['USD' => 12.5, 'EUR' => 3.0], biggest first.
+// $where adds conditions on affiliate_earnings, such as "AND payout_id IS NULL".
+function affiliate_totals(int $affiliateId, string $where = '', array $params = []): array
+{
+    $stmt = db()->prepare("SELECT UPPER(currency_code) c, SUM(commission_amount) t FROM affiliate_earnings
+        WHERE affiliate_id = ? $where GROUP BY UPPER(currency_code) ORDER BY t DESC");
+    $stmt->execute(array_merge([$affiliateId], $params));
+    $out = [];
+    foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $r) {
+        $out[$r['c'] !== '' && $r['c'] !== null ? $r['c'] : strtoupper(default_currency()['code'])] = (float) $r['t'];
+    }
+    return $out;
+}
+
+// Amounts in different currencies, each in its own currency and never added together:
+// "$12.50 · €3.00". With none, zero in $emptyCode (the viewer's currency by default).
+function format_amounts(array $byCurrency, ?string $emptyCode = null, string $sep = ' · '): string
+{
+    $parts = [];
+    foreach ($byCurrency as $code => $amount) {
+        $parts[] = format_currency((float) $amount, (string) $code);
+    }
+    return $parts ? implode($sep, $parts) : format_currency(0, $emptyCode ?: current_currency_code());
+}
+
+// The same, escaped for a page, one currency per line.
+function format_amounts_html(array $byCurrency, ?string $emptyCode = null): string
+{
+    return implode('<br>', array_map(fn($s) => htmlspecialchars($s, ENT_QUOTES, 'UTF-8'), explode("\x1f", format_amounts($byCurrency, $emptyCode, "\x1f"))));
+}
+
 function checkAndGeneratePayouts($location = 'system')
 {
     if (setting('billing_enabled', '1') !== '1' || setting('affiliate_enabled', '1') !== '1') {
         return;
     }
     $payoutDay = (int) setting('affiliate_payout_day', '15');
-    $minPayout = (float) setting('affiliate_minimum_payout', '50');
 
     $today = new DateTime();
     $day = (int) $today->format('j');
@@ -1660,22 +1718,27 @@ function checkAndGeneratePayouts($location = 'system')
         $cycleEnd->modify('-1 day');
         $endOfCycle = $cycleEnd->format('Y-m-d 23:59:59');
 
-        // Affiliates with unpaid earnings (created on/before the cycle end) that clear the minimum.
+        // Unpaid earnings (created on/before the cycle end) per affiliate and currency. Each currency is
+        // paid on its own, once it clears that currency's minimum: amounts in different currencies are
+        // never added together.
         $stmt = $db->prepare("
-            SELECT affiliate_id, SUM(commission_amount) as total
+            SELECT affiliate_id, UPPER(currency_code) AS currency_code, SUM(commission_amount) as total
             FROM affiliate_earnings
             WHERE payout_id IS NULL AND created_at <= ?
-            GROUP BY affiliate_id
-            HAVING total >= ?
+            GROUP BY affiliate_id, UPPER(currency_code)
         ");
-        $stmt->execute([$endOfCycle, $minPayout]);
-        $eligible = $stmt->fetchAll(PDO::FETCH_ASSOC);
+        $stmt->execute([$endOfCycle]);
+        $eligible = array_filter($stmt->fetchAll(PDO::FETCH_ASSOC), function ($row) {
+            $total = (float) $row['total'];
+            return $total > 0 && $total >= affiliate_min_payout(row_currency($row));
+        });
 
         $generated = 0;
         $skipped = 0;
         foreach ($eligible as $row) {
             $userId = $row['affiliate_id'];
             $amount = $row['total'];
+            $code = row_currency($row);
 
             // Full payout-detail snapshot (all methods), matching manualPayout.
             $stmtUser = $db->prepare("SELECT payout_method, paypal_email, wise_email, crypto_wallet_address, crypto_network, bank_country, bank_swift_code, bank_name, bank_account_number, bank_account_holder FROM users WHERE id = ?");
@@ -1693,12 +1756,13 @@ function checkAndGeneratePayouts($location = 'system')
             $db->beginTransaction();
             try {
                 $stmtPayout = $db->prepare("
-                    INSERT INTO payouts (user_id, amount, status, payout_method, paypal_email, wise_email, crypto_wallet_address, crypto_network, bank_country, bank_swift_code, bank_name, bank_account_number, bank_account_holder, created_at, updated_at)
-                    VALUES (?, ?, 'processing', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
+                    INSERT INTO payouts (user_id, amount, currency_code, status, payout_method, paypal_email, wise_email, crypto_wallet_address, crypto_network, bank_country, bank_swift_code, bank_name, bank_account_number, bank_account_holder, created_at, updated_at)
+                    VALUES (?, ?, ?, 'processing', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
                 ");
                 $stmtPayout->execute([
                     $userId,
                     $amount,
+                    $code,
                     $ui['payout_method'] ?? 'local_bank',
                     $ui['paypal_email'] ?? '',
                     $ui['wise_email'] ?? '',
@@ -1715,9 +1779,9 @@ function checkAndGeneratePayouts($location = 'system')
                 $stmtUpdate = $db->prepare("
                     UPDATE affiliate_earnings
                     SET payout_id = ?
-                    WHERE affiliate_id = ? AND payout_id IS NULL AND created_at <= ?
+                    WHERE affiliate_id = ? AND payout_id IS NULL AND created_at <= ? AND UPPER(currency_code) = ?
                 ");
-                $stmtUpdate->execute([$payoutId, $userId, $endOfCycle]);
+                $stmtUpdate->execute([$payoutId, $userId, $endOfCycle, $code]);
                 $db->commit();
                 $generated++;
             } catch (Throwable $e) {

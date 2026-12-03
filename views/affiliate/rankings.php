@@ -3,6 +3,8 @@
 /** @var int|null $userRank */
 /** @var array $user */
 /** @var float $userTotal */
+/** @var string $cur */
+/** @var array $currencies */
 /** @var array $topRankings */
 
 $type = $type ?? 'monthly';
@@ -22,13 +24,26 @@ ob_start(); ?>
     <div class="card" style="margin-bottom: 24px;">
         <div class="card-body" style="padding: 12px;">
             <div style="display: flex; gap: 8px;">
-                <a href="<?= url('affiliate/rankings?type=monthly') ?>"
+                <a href="<?= url('affiliate/rankings?type=monthly&cur=' . urlencode($cur)) ?>"
                     class="btn <?= $type === 'monthly' ? 'btn-primary' : 'btn-ghost' ?>"
                     style="flex: 1; padding: 10px;">Monthly rankings</a>
-                <a href="<?= url('affiliate/rankings?type=lifetime') ?>"
+                <a href="<?= url('affiliate/rankings?type=lifetime&cur=' . urlencode($cur)) ?>"
                     class="btn <?= $type === 'lifetime' ? 'btn-primary' : 'btn-ghost' ?>"
                     style="flex: 1; padding: 10px;">Lifetime rankings</a>
             </div>
+            <?php if (count($currencies) > 1): ?>
+                <form method="GET" action="<?= url('affiliate/rankings') ?>" style="display: flex; align-items: center; gap: 10px; margin-top: 12px; flex-wrap: wrap;">
+                    <input type="hidden" name="type" value="<?= htmlspecialchars($type) ?>">
+                    <label for="rank-cur" style="font-size: 13px; font-weight: 600; color: var(--text-2);">Commissions in</label>
+                    <select id="rank-cur" name="cur" class="form-input" style="width: auto; min-width: 110px;" onchange="this.form.submit()">
+                        <?php foreach ($currencies as $c): ?>
+                            <option value="<?= htmlspecialchars($c) ?>" <?= $c === $cur ? 'selected' : '' ?>><?= htmlspecialchars($c) ?></option>
+                        <?php endforeach; ?>
+                    </select>
+                    <noscript><button type="submit" class="btn btn-ghost">Show</button></noscript>
+                    <span style="font-size: 12px; color: var(--text-3);">Each currency is ranked on its own.</span>
+                </form>
+            <?php endif; ?>
         </div>
     </div>
 
@@ -52,7 +67,7 @@ ob_start(); ?>
                     <div style="font-size: 11px; font-weight: 700; color: var(--accent-ink); text-transform: uppercase;">Total
                         commissions</div>
                     <div style="font-size: 20px; font-weight: 800; color: var(--text);">
-                        <?= format_currency($userTotal) ?>
+                        <?= format_currency($userTotal, $cur) ?>
                     </div>
                 </div>
             </div>
@@ -96,7 +111,7 @@ ob_start(); ?>
                                         </div>
                                     </td>
                                     <td style="padding: 16px; text-align: right; font-weight: 700; color: var(--success);">
-                                        <?= format_currency($row['total_earnings']) ?>
+                                        <?= format_currency($row['total_earnings'], $cur) ?>
                                     </td>
                                 </tr>
                             <?php endforeach; ?>
