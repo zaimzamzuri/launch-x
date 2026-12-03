@@ -3408,6 +3408,12 @@ if (in_array('i18n', $GROUPS, true)) {
     check("an admin signed in as the member can read their pages in Malay without changing the member's language", str_contains($seen['body'], '<html lang="ms"') && $localeOf($lu) === 'en');
     $ab->post("$APP/admin/stop-impersonating", ['_csrf' => Browser::csrf($seen['body'])]);
     check('back as the admin, the panel is in their own language again', str_contains($ab->get("$APP/admin/users")['body'], '<html lang="en"'));
+    q("UPDATE users SET locale = 'ms' WHERE id = ?", [$la]);
+    $adm = $ab->get("$APP/admin/users");
+    check('an admin who reads Malay gets the admin panel all in English (menu and page numbers too), and their own pages in Malay',
+        str_contains($adm['body'], '<html lang="en"') && !str_contains($adm['body'], 'class="lang-menu') && !body_has($adm, 'Papan pemuka')
+        && str_contains($ab->get("$APP/dashboard")['body'], '<html lang="ms"'));
+    q("UPDATE users SET locale = NULL WHERE id = ?", [$la]);
 
     $key = make_key($mb, $lu, 'write', 'Language');
     $me = api('GET', 'me', $key);

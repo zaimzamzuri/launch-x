@@ -2,6 +2,14 @@
 
 Every release of LaunchX, newest first. After updating, always run `php migrate.php`.
 
+## 1.5.1 (2026-12-03)
+
+### Fixed
+
+- The admin panel is all in English again for an admin who reads their own pages in another language. Page numbers, discount labels and the menu used to follow the admin's language there. Their member pages still use their language; the language menu is left out of admin pages, since it changes those.
+- Malay: a discount read with a capital letter in the middle of a sentence ("Kod SAVE10 kini digunakan. Diskaun 10%.").
+- 676 end-to-end tests.
+
 ## 1.5.0 (2026-12-03)
 
 Run `php migrate.php` after updating: it adds a language to each account and copies of emails in other languages, with Malay copies of the shipped emails (a template you had rewritten gets none, so your text is never replaced).

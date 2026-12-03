@@ -1022,7 +1022,7 @@ return [
         'Too many codes tried. Please wait a few minutes.' => 'Terlalu banyak kod dicuba. Sila tunggu beberapa minit.',
         'Type a discount code.' => 'Taip kod diskaun.',
         'There\'s no code {code}. Check it and try again.' => 'Tiada kod {code}. Semak dan cuba lagi.',
-        'The code {code} is on: {discount}.' => 'Kod {code} kini digunakan: {discount}.',
+        'The code {code} is on: {discount}.' => 'Kod {code} kini digunakan. {discount}.',
         'Transaction not found.' => 'Transaksi tidak dijumpai.',
         'Stripe payment is still pending or not completed.' => 'Bayaran Stripe masih belum selesai atau tidak lengkap.',
         'Stripe sync error: {error}' => 'Ralat penyegerakan Stripe: {error}',

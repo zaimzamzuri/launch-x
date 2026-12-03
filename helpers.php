@@ -2,7 +2,7 @@
 
 // The LaunchX release this copy is: raise it with each release (CHANGELOG.md)
 if (!defined('LAUNCHX_VERSION')) {
-    define('LAUNCHX_VERSION', '1.5.0');
+    define('LAUNCHX_VERSION', '1.5.1');
 }
 
 function logSystemError($level, $message, $file = null, $line = null, $trace = null)
@@ -1426,6 +1426,15 @@ function set_locale(?string $code): void
     $state = $code !== null && isset(available_locales()[$code]) ? $code : null;
 }
 
+// The admin panel is in English, whatever language the admin picked for their own pages:
+// dispatch() calls this for an admin page once its checks pass. The language menu is left out
+// there (it changes the admin's own pages, from their profile or any member page).
+function admin_page_locale(): void
+{
+    $GLOBALS['lx_admin_page'] = true;
+    set_locale('en');
+}
+
 // Run $fn in a language, then go back: mail to a member in theirs, from any page or a cron job.
 function with_locale(?string $code, callable $fn)
 {
@@ -1558,7 +1567,7 @@ function locale_format(DateTimeInterface $d, string $format): string
 function locale_menu(string $class = ''): string
 {
     $list = enabled_locales();
-    if (count($list) < 2) {
+    if (count($list) < 2 || !empty($GLOBALS['lx_admin_page'])) {
         return '';
     }
     $here = current_locale();

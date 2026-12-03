@@ -83,6 +83,11 @@ function dispatch()
                     call_user_func($m);
                 }
 
+                // The admin panel stays in English (see admin_page_locale())
+                if ($uri === 'admin' || str_starts_with($uri, 'admin/')) {
+                    admin_page_locale();
+                }
+
                 if (is_array($route['action'])) {
 
                     [$controller, $method] = $route['action'];
