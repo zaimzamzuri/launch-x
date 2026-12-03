@@ -5,7 +5,7 @@
 //
 //   php tests/run.php [app-url] [group ...]      e.g.  php tests/run.php http://127.0.0.1:8091 sso
 //
-// Groups: auth, sso, payments, mail, admin, api, billing, invoices, affiliates, teams, i18n, limits, broadcasts, passkeys (default: all). Only run this against a TEST database: it deletes users
+// Groups: auth, sso, payments, mail, admin, api, billing, invoices, affiliates, teams, i18n, limits, broadcasts, passkeys, plans (default: all). Only run this against a TEST database: it deletes users
 // whose email ends in @example.test and rewrites the sign-in settings.
 
 if (PHP_SAPI !== 'cli') {
@@ -13,7 +13,7 @@ if (PHP_SAPI !== 'cli') {
 }
 
 $APP = rtrim($argv[1] ?? 'http://127.0.0.1:8091', '/');
-$GROUPS = array_slice($argv, 2) ?: ['auth', 'sso', 'payments', 'mail', 'admin', 'api', 'billing', 'invoices', 'affiliates', 'teams', 'i18n', 'limits', 'broadcasts', 'passkeys'];
+$GROUPS = array_slice($argv, 2) ?: ['auth', 'sso', 'payments', 'mail', 'admin', 'api', 'billing', 'invoices', 'affiliates', 'teams', 'i18n', 'limits', 'broadcasts', 'passkeys', 'plans'];
 
 require __DIR__ . '/../config.php';
 require __DIR__ . '/../database.php';
@@ -2016,9 +2016,11 @@ if (in_array('billing', $GROUPS, true)) {
     check('a code for another plan is taken off at checkout, and nothing is charged', body_has($r, "The code LXTB doesn't apply to this plan. It has been taken off: check the price, then try again.")
         && (int) row("SELECT COUNT(*) c FROM subscriptions WHERE user_id = ?", [$mid])['c'] === $before);
     $apply($mb, 'LXTB');
-    $checkout($mb, ['plan_id' => $planB, 'gateway' => 'example', 'agree_to_overwrite' => '1']);
+    $checkout($mb, ['plan_id' => $planB, 'gateway' => 'example']);
     $made = $latest($mid);
-    check('...and works for the plan it is for', $made && (int) $made['plan_id'] === $planB && (float) $made['amount'] == 22.5 && $made['coupon_code'] === 'LXTB', json_encode($made));
+    // 22.50 with the code, less what the 30 days just bought are worth: $10, less the seconds since (plans group)
+    check('...and works for the plan it is for', $made && (int) $made['plan_id'] === $planB && in_array((float) $made['amount'], [12.5, 12.51], true) && $made['coupon_code'] === 'LXTB'
+        && round((float) $made['amount'] + (float) $made['credit_amount'], 2) == 22.5, json_encode($made));
     q("DELETE FROM subscriptions WHERE id = ?", [$made['id']]);
 
     $apply($mb, 'LXTFREE');
@@ -4380,6 +4382,328 @@ if (in_array('passkeys', $GROUPS, true)) {
 
     q("DELETE FROM users WHERE email LIKE 'pk-%@example.test'");
     foreach ($keepPk as $k => $v) {
+        if ($v === null) {
+            q("DELETE FROM settings WHERE `key` = ?", [$k]);
+        } else {
+            set_setting($k, $v);
+        }
+    }
+    fresh_limits();
+}
+
+// ---- Plan changes: the unused days count --------------------------------------------------------
+
+if (in_array('plans', $GROUPS, true)) {
+    section('plans: what the unused days are worth');
+    fresh_limits();
+    $ROOT = dirname(__DIR__);
+    $keepPl = [];
+    $plSettings = [
+        'billing_enabled' => '1', 'pricing_model' => 'fixed', 'discount_enabled' => '0', 'campaign_enabled' => '0',
+        'currency_code' => 'USD', 'currency_symbol' => '$', 'currency_map' => '', 'store_currency_switcher' => '0',
+        'gateway_example_enabled' => '1', 'pay_example_secret_key' => 'sk_test_example', 'pay_example_webhook_secret' => 'whsec_example',
+        'pay_example_api_url' => "$IDP/pay/v1", 'gateway_bayarcash_enabled' => '0', 'gateway_stripe_enabled' => '1', 'stripe_methods' => '',
+        'stripe_sandbox' => '1', 'stripe_webhook_secret_test' => 'whsec_test', 'stripe_sk_test' => 'sk_test_lxplans', 'stripe_portal_url' => '',
+        'trial_days' => '0', 'affiliate_enabled' => '0', 'invoices_enabled' => '1', 'default_country' => 'US', 'billing_grace_days' => '7',
+        'tax_enabled' => '0', 'tax_plans' => '0', 'tax_included' => '0', 'tax_rules' => '[]', 'tax_default_rate' => '10',
+        'tax_default_name' => 'Tax', 'tax_reverse_charge' => '0',
+        'webhooks_enabled' => '1', 'webhook_url' => "$IDP/hooks", 'webhook_secret' => 'whsec_lxplans', 'webhook_events' => 'plan.changed,payment.succeeded',
+    ];
+    foreach ($plSettings as $k => $v) {
+        $keepPl[$k] = setting_fresh($k);
+        set_setting($k, $v);
+    }
+    @mkdir("$ROOT/payments", 0755, true);
+    copy("$ROOT/payments/examples/ExampleGateway.php", "$ROOT/payments/ExampleGateway.php");
+    idp('/_control/pay', ['secret_key' => 'sk_test_example']);
+    hooks(['status' => 200]);
+
+    $exHook = function ($order, $status, $amountMinor) use ($APP) {
+        $body = json_encode(['type' => 'checkout.updated', 'data' => ['id' => 'chk_' . substr(md5($order), 0, 12), 'reference' => $order,
+            'status' => $status, 'amount' => $amountMinor, 'currency' => 'USD']]);
+        $t = (string) time();
+        return (new Browser())->request('POST', "$APP/pay/example/notify", $body,
+            ['Content-Type: application/json', 'Example-Signature: t=' . $t . ',v1=' . hash_hmac('sha256', $t . '.' . $body, 'whsec_example')]);
+    };
+    $stripe = function (string $type, array $obj) use ($APP) {
+        $body = json_encode(['id' => 'evt_' . bin2hex(random_bytes(6)), 'type' => $type, 'data' => ['object' => $obj]]);
+        $t = (string) time();
+        return (new Browser())->request('POST', "$APP/subscription/stripe-webhook", $body,
+            ['Content-Type: application/json', 'Stripe-Signature: t=' . $t . ',v1=' . hash_hmac('sha256', $t . '.' . $body, 'whsec_test')]);
+    };
+    $chkFor = function ($order) {
+        foreach (idp('/_control/pay/checkouts') ?: [] as $c) {
+            if (($c['reference'] ?? '') === $order) {
+                return $c;
+            }
+        }
+        return null;
+    };
+    $logged = fn($action) => (int) row("SELECT COUNT(*) c FROM admin_log WHERE action = ?", [$action])['c'];
+    $hookRows = fn($event) => (int) row("SELECT COUNT(*) c FROM webhook_deliveries WHERE event = ?", [$event])['c'];
+    $userRow = fn($id) => row("SELECT * FROM users WHERE id = ?", [$id]);
+    $latest = fn($uid) => row("SELECT * FROM subscriptions WHERE user_id = ? ORDER BY id DESC LIMIT 1", [$uid]);
+    $near = fn($date, $when, $slack = 180) => $date && abs(strtotime((string) $date) - strtotime($when)) < $slack;
+    $checkout = function (Browser $b, array $f) use ($APP) {
+        $p = $b->get("$APP/subscription");
+        return $b->post("$APP/subscription/checkout", ['_csrf' => Browser::csrf($p['body'])] + $f);
+    };
+    $invoicePage = function ($order) use ($APP) {
+        $inv = row("SELECT * FROM invoices WHERE kind = 'plan' AND ref = ?", [$order]);
+        return [$inv, $inv ? (new Browser())->get("$APP/invoice/" . $inv['token']) : null];
+    };
+
+    q("DELETE FROM subscription_plans WHERE name LIKE 'LX Plans %'");
+    $mkPlan = function ($name, $price, array $more = []) {
+        q("INSERT INTO subscription_plans (name, amount, prices, duration_days, is_active, trial_days, features, seats, stripe_price_id, payment_link_url) VALUES (?, ?, ?, 30, 1, 0, '', ?, ?, ?)",
+            [$name, $price, json_encode(['USD' => (string) $price]), $more['seats'] ?? 1, $more['price'] ?? null, $more['link'] ?? null]);
+        return (int) db()->lastInsertId();
+    };
+    $basic = $mkPlan('LX Plans Basic', 10);
+    $pro = $mkPlan('LX Plans Pro', 30, ['seats' => 5]);
+    $small = $mkPlan('LX Plans Small', 5);
+    $monthly = $mkPlan('LX Plans Monthly', 20, ['price' => 'price_lxp_m', 'link' => 'https://buy.stripe.test/lxp_m']);
+    $plus = $mkPlan('LX Plans Plus', 40, ['price' => 'price_lxp_p', 'link' => 'https://buy.stripe.test/lxp_p']);
+
+    // A member who paid $amount for 30 days of a plan, $left of them still to come
+    $onPlan = function ($email, $planId, $planName, $amount, $left, array $more = []) {
+        $uid = make_user($email, ['name' => 'Plan Member']);
+        $exp = date('Y-m-d H:i:s', time() + $left * 86400 + 5 * 3600); // and 5 hours: well inside a cent
+        q("UPDATE users SET plan_id = ?, expires_at = ? WHERE id = ?", [$planId, $more['user_expires'] ?? $exp, $uid]);
+        q("INSERT INTO subscriptions (user_id, plan_id, plan_name, amount, currency_code, duration_days, status, order_number, gateway, expires_at, created_at, tax_amount, tax_included, discount_amount, coupon_code)
+            VALUES (?, ?, ?, ?, 'USD', 30, 'paid', ?, 'example', ?, ?, ?, 0, ?, ?)",
+            [$uid, $planId, $planName, $amount, 'TX-LXPL-' . $uid, $exp, date('Y-m-d H:i:s', strtotime($exp) - 30 * 86400), $more['tax'] ?? null, $more['discount'] ?? null, $more['code'] ?? null]);
+        return $uid;
+    };
+    $signIn = function ($email) {
+        $b = new Browser();
+        login($b, $email, 'correct horse battery');
+        return $b;
+    };
+
+    // 20 days and 5 hours left of 30 days paid $10 for: $6.73 of credit (never rounded up)
+    $m1 = $onPlan('plans1@example.test', $basic, 'LX Plans Basic', 10, 20);
+    $b1 = $signIn('plans1@example.test');
+    $page = $b1->get("$APP/subscription");
+    check('another plan costs less by what the unused days of this one are worth', body_has($page, 'With your unused days:') && body_has($page, '$23.27')
+        && body_has($page, 'Switch and pay $23.27') && body_has($page, 'Unused days of LX Plans Basic') && body_has($page, '21 days left'));
+    check('...a cheaper plan the credit covers is free, with as many days as the credit buys', body_has($page, 'Free with your unused days')
+        && body_has($page, 'Switch for free') && body_has($page, 'You get 40 days of LX Plans Small'));
+    check('...the plan they are on is extended as before', body_has($page, 'Extend plan'));
+    check('...and nothing says the days left will be lost any more', !body_has($page, 'will be lost') && !body_has($page, 'agree_to_overwrite'));
+
+    $before = $userRow($m1);
+    $hb = $hookRows('plan.changed');
+    $lb = $logged('plan.changed');
+    $p = $b1->get("$APP/subscription");
+    $b1->request('POST', "$APP/subscription/checkout", ['_csrf' => Browser::csrf($p['body']), 'plan_id' => $pro, 'gateway' => 'example']);
+    $o = $latest($m1);
+    $chk = $o ? $chkFor($o['order_number']) : null;
+    check('checkout charges the difference, worked out again on the server, and keeps what was taken off', $o && (float) $o['amount'] == 23.27
+        && (float) $o['credit_amount'] == 6.73 && $o['credit_note'] === 'LX Plans Basic' && (int) $o['duration_days'] === 30 && ($chk['amount'] ?? 0) === 2327, json_encode([$o, $chk]));
+    check('...and nothing changes until it is paid', $userRow($m1)['expires_at'] === $before['expires_at'] && (int) $userRow($m1)['plan_id'] === $basic);
+    $exHook($o['order_number'], 'paid', 2327);
+    $u = $userRow($m1);
+    $o = $latest($m1);
+    check('paid: the new plan starts today, for its 30 days', (int) $u['plan_id'] === $pro && $near($u['expires_at'], '+30 days')
+        && $o['status'] === 'paid' && $o['expires_at'] === $u['expires_at'], json_encode([$u['expires_at'], $o['expires_at']]));
+    $pc = json_decode((string) (row("SELECT payload FROM webhook_deliveries WHERE event = 'plan.changed' ORDER BY id DESC LIMIT 1")['payload'] ?? ''), true);
+    check('...in the activity log, and the plan.changed webhook says from what, to what, and the credit', $logged('plan.changed') === $lb + 1 && $hookRows('plan.changed') === $hb + 1
+        && ($pc['data']['from']['name'] ?? '') === 'LX Plans Basic' && ($pc['data']['to']['name'] ?? '') === 'LX Plans Pro'
+        && ($pc['data']['credit']['amount'] ?? 0) == 6.73 && ($pc['data']['paid']['amount'] ?? 0) == 23.27 && ($pc['data']['via'] ?? '') === 'checkout', json_encode($pc));
+    [$inv, $ip] = $invoicePage($o['order_number']);
+    check('the invoice shows the plan, the unused days taken off, and what was paid', $inv && (float) $inv['subtotal'] == 30 && (float) $inv['total'] == 23.27
+        && body_has($ip, 'Unused days of LX Plans Basic') && body_has($ip, '−$6.73') && body_has($ip, '$23.27'), json_encode($inv));
+    check('...and so does the billing history', body_has($b1->get("$APP/subscription"), '$6.73 of unused days taken off'));
+    $key = make_key($b1, $m1, 'read', 'Plans');
+    $r = api('GET', 'me/payments?per_page=5', $key);
+    $mine = array_values(array_filter($r['json']['data'] ?? [], fn($x) => ($x['order_number'] ?? '') === $o['order_number']));
+    check('the API shows the credit on the payment', $mine && ($mine[0]['credit']['amount']['amount'] ?? 0) == 6.73 && ($mine[0]['credit']['from_plan'] ?? '') === 'LX Plans Basic', substr($r['body'], 0, 300));
+
+    section('plans: a switch the unused days pay for');
+    make_user('plansadmin@example.test', ['name' => 'Plans Admin', 'role' => 'Admin']);
+    $ab = $signIn('plansadmin@example.test');
+    q("DELETE FROM coupon_redemptions WHERE coupon_id IN (SELECT id FROM coupons WHERE code = 'LXPTEN')");
+    q("DELETE FROM coupons WHERE code = 'LXPTEN'");
+    $form = $ab->get("$APP/admin/coupons/new");
+    $ab->post("$APP/admin/coupons/new", ['_csrf' => Browser::csrf($form['body']), 'code' => 'LXPTEN', 'kind' => 'percent', 'percent' => '10', 'applies_to' => 'plan', 'is_active' => '1']);
+    $apply = function (Browser $b, $c) use ($APP) {
+        $p = $b->get("$APP/subscription");
+        return $b->post("$APP/subscription/coupon", ['_csrf' => Browser::csrf($p['body']), 'code' => $c]);
+    };
+    $m2 = $onPlan('plans2@example.test', $basic, 'LX Plans Basic', 10, 20);
+    $b2 = $signIn('plans2@example.test');
+    $apply($b2, 'LXPTEN');
+    $r = $checkout($b2, ['plan_id' => $small]);
+    $o = $latest($m2);
+    $u = $userRow($m2);
+    check('a free switch happens at once, paid with the credit', $o && $o['status'] === 'paid' && $o['gateway'] === 'credit' && (float) $o['amount'] == 0
+        && (float) $o['credit_amount'] == 6.73 && (int) $o['duration_days'] === 40 && str_contains($r['url'], 'payment=success'), json_encode($o));
+    check('...with the 40 days the credit buys, from today', (int) $u['plan_id'] === $small && $near($u['expires_at'], '+40 days'));
+    check('...and the discount code, not needed, is kept for a later payment', empty($o['coupon_code'])
+        && !row("SELECT id FROM coupon_redemptions WHERE order_number = ?", [$o['order_number']]) && body_has($b2->get("$APP/subscription"), 'With the code LXPTEN'));
+    [$inv, $ip] = $invoicePage($o['order_number']);
+    check('...with an invoice for nothing to pay, that says why', $inv && (float) $inv['total'] == 0 && body_has($ip, 'Unused days of LX Plans Basic')
+        && body_has($ip, 'Credit for unused days'), json_encode($inv));
+
+    $m3 = $onPlan('plans3@example.test', $basic, 'LX Plans Basic', 10, 20);
+    $b3 = $signIn('plans3@example.test');
+    $apply($b3, 'LXPTEN');
+    $p = $b3->get("$APP/subscription");
+    check('a discount code comes off the price first, then the credit', body_has($p, 'Switch and pay $20.27') && body_has($p, 'Code LXPTEN'));
+    $b3->request('POST', "$APP/subscription/checkout", ['_csrf' => Browser::csrf($p['body']), 'plan_id' => $pro, 'gateway' => 'example']);
+    $o = $latest($m3);
+    $exHook($o['order_number'], 'paid', 2027);
+    check('...and both are kept on the order, the code counted once paid', (float) $o['amount'] == 20.27 && (float) $o['discount_amount'] == 3 && (float) $o['credit_amount'] == 6.73
+        && $o['coupon_code'] === 'LXPTEN' && (bool) row("SELECT id FROM coupon_redemptions WHERE order_number = ?", [$o['order_number']]), json_encode($o));
+
+    section('plans: only money paid counts');
+    // 60 days left, but only 20 of them were paid for: the other 40 were given by an admin
+    $m4 = $onPlan('plans4@example.test', $basic, 'LX Plans Basic', 10, 20, ['user_expires' => date('Y-m-d H:i:s', time() + 60 * 86400 + 5 * 3600 + 30)]);
+    $b4 = $signIn('plans4@example.test');
+    $p = $b4->get("$APP/subscription");
+    check('days given by an admin are not money: only the 20 paid for count', body_has($p, 'Switch and pay $23.27') && body_has($p, '21 days left')
+        && body_has($p, 'Your other 40 days left are kept, on top of it.'));
+    $b4->request('POST', "$APP/subscription/checkout", ['_csrf' => Browser::csrf($p['body']), 'plan_id' => $pro, 'gateway' => 'example']);
+    $exHook($latest($m4)['order_number'], 'paid', 2327);
+    check('...and they stay as days, on top of the new plan', (int) $userRow($m4)['plan_id'] === $pro && $near($userRow($m4)['expires_at'], '+70 days', 4000));
+    // Paid in full with a discount code: worth nothing, so another plan is bought as usual
+    $m5 = $onPlan('plans5@example.test', $basic, 'LX Plans Basic', 0, 20, ['discount' => 10, 'code' => 'LXPFREE']);
+    $p = $signIn('plans5@example.test')->get("$APP/subscription");
+    check('a plan a code paid for in full is worth nothing: another plan is bought as usual, the days kept', !body_has($p, 'With your unused days')
+        && !body_has($p, 'Free with your unused days') && body_has($p, 'The days you have left are kept, on top of it.'));
+    // Tax added to prices: the credit is what was paid before tax, and the tax is on what's left
+    set_setting('tax_enabled', '1');
+    set_setting('tax_plans', '1');
+    $m6 = $onPlan('plans6@example.test', $basic, 'LX Plans Basic', 11, 20, ['tax' => 1]);
+    $b6 = $signIn('plans6@example.test');
+    $p = $b6->get("$APP/subscription");
+    check('with tax added, the credit is the price paid before tax, and the tax is on what is left', body_has($p, 'Switch and pay $25.60') && body_has($p, 'Tax 10%'));
+    $b6->request('POST', "$APP/subscription/checkout", ['_csrf' => Browser::csrf($p['body']), 'plan_id' => $pro, 'gateway' => 'example']);
+    $o = $latest($m6);
+    check('...and checkout charges the same', (float) $o['amount'] == 25.60 && (float) $o['tax_amount'] == 2.33 && (float) $o['credit_amount'] == 6.73, json_encode($o));
+    q("DELETE FROM subscriptions WHERE id = ?", [$o['id']]);
+    set_setting('tax_enabled', '0');
+    set_setting('tax_plans', '0');
+
+    section('plans: when the time changes before the payment');
+    $m7 = $onPlan('plans7@example.test', $basic, 'LX Plans Basic', 10, 20);
+    $b7 = $signIn('plans7@example.test');
+    $p = $b7->get("$APP/subscription");
+    $b7->request('POST', "$APP/subscription/checkout", ['_csrf' => Browser::csrf($p['body']), 'plan_id' => $pro, 'gateway' => 'example']);
+    $o = $latest($m7);
+    q("UPDATE users SET expires_at = DATE_ADD(expires_at, INTERVAL 10 DAY) WHERE id = ?", [$m7]); // days given meanwhile
+    $exp = $userRow($m7)['expires_at'];
+    $exHook($o['order_number'], 'paid', 2327);
+    check('days bought or given after the price was worked out are never lost: the new days go on top', (int) $userRow($m7)['plan_id'] === $pro
+        && $near($userRow($m7)['expires_at'], $exp . ' +30 days'));
+
+    section('plans: a team on fewer seats');
+    $m8 = $onPlan('plans8@example.test', $pro, 'LX Plans Pro', 30, 20);
+    q("INSERT INTO teams (owner_id, name) VALUES (?, 'LX plans team')", [$m8]);
+    $team = (int) db()->lastInsertId();
+    foreach ([1, 2, 3] as $i) {
+        $tm = make_user("plans8m$i@example.test");
+        q("INSERT INTO team_members (team_id, user_id, email, invited_at, joined_at) VALUES (?, ?, ?, NOW(), DATE_SUB(NOW(), INTERVAL ? MINUTE))", [$team, $tm, "plans8m$i@example.test", 10 - $i]);
+    }
+    $p = $signIn('plans8@example.test')->get("$APP/subscription");
+    check('a plan with fewer seats says who on the team would lose theirs', body_has($p, '3 people on your team would lose their seat.')
+        && body_has($p, 'This plan is for you alone.'));
+
+    section('plans: a plan Stripe renews by itself');
+    $m9 = make_user('plans9@example.test', ['name' => 'Stripe Member']);
+    $sExp = date('Y-m-d H:i:s', time() + 20 * 86400);
+    q("UPDATE users SET plan_id = ?, expires_at = ?, auto_renew = 1, stripe_customer_id = 'cus_lxp9' WHERE id = ?", [$monthly, $sExp, $m9]);
+    q("DELETE FROM subscriptions WHERE stripe_subscription_id = 'sub_lxp9' OR order_number LIKE 'in_lxp9%'");
+    q("INSERT INTO subscriptions (user_id, plan_id, plan_name, amount, currency_code, duration_days, status, order_number, gateway, stripe_subscription_id, stripe_invoice_id, expires_at)
+        VALUES (?, ?, 'LX Plans Monthly', 20, 'USD', 30, 'paid', 'in_lxp9a', 'stripe', 'sub_lxp9', 'in_lxp9a', ?)", [$m9, $monthly, $sExp]);
+    idp('/_control/stripe', ['key' => 'sk_test_lxplans', 'prices' => ['price_lxp_m' => 2000, 'price_lxp_p' => 4000],
+        'subscriptions' => ['sub_lxp9' => ['customer' => 'cus_lxp9', 'price' => 'price_lxp_m', 'start' => time() - 10 * 86400, 'end' => strtotime($sExp)]]]);
+    $b9 = $signIn('plans9@example.test');
+    $p = $b9->get("$APP/subscription");
+    check('another plan Stripe sells is switched through Stripe, not bought a second time', body_has($p, 'data-stripe-switch="' . $plus . '"')
+        && !body_has($p, 'https://buy.stripe.test/lxp_p'));
+    check('...a one-time plan asks to turn off renewal first', body_has($p, 'turn off renewal in Manage billing first'));
+    $r = $checkout($b9, ['plan_id' => $basic, 'gateway' => 'example']);
+    check('...and buying one anyway is refused, so the old plan does not keep renewing', body_has($r, 'Your plan renews by itself with Stripe. To move to LX Plans Basic, turn off renewal in Manage billing first'));
+    $pv = $b9->request('GET', "$APP/subscription/change/preview?plan_id=$plus", null, ['Accept: application/json']);
+    $pj = json_decode($pv['body'], true) ?: [];
+    $asked = idp('/_control/stripe')['requests'] ?? [];
+    $last = end($asked) ?: [];
+    check("the price is Stripe's own preview of the switch", (bool) preg_match('/^You pay \$13\.3\d now: LX Plans Plus for the rest of this period/', (string) ($pj['text'] ?? ''))
+        && str_contains((string) ($pj['text'] ?? ''), 'renews at $40.00 on') && ($last['path'] ?? '') === '/stripe/v1/invoices/create_preview'
+        && ($last['params']['subscription_details']['items'][0]['price'] ?? '') === 'price_lxp_p', $pv['body']);
+    $at = (int) ($last['params']['subscription_details']['proration_date'] ?? 0);
+    $lb = $logged('plan.changed');
+    $p = $b9->get("$APP/subscription");
+    $r = $b9->post("$APP/subscription/change", ['_csrf' => Browser::csrf($p['body']), 'plan_id' => $plus]);
+    $st = idp('/_control/stripe');
+    $last = end($st['requests']) ?: [];
+    check('switching asks Stripe to charge the difference now (or change nothing), at the price shown', ($last['method'] ?? '') === 'POST'
+        && ($last['path'] ?? '') === '/stripe/v1/subscriptions/sub_lxp9' && ($last['params']['items'][0]['price'] ?? '') === 'price_lxp_p'
+        && ($last['params']['proration_behavior'] ?? '') === 'always_invoice' && ($last['params']['payment_behavior'] ?? '') === 'pending_if_incomplete'
+        && (int) ($last['params']['proration_date'] ?? 0) === $at && $at > 0, json_encode($last));
+    check('...the member is on the new plan at once, with the same renewal date', (int) $userRow($m9)['plan_id'] === $plus && $userRow($m9)['expires_at'] === $sExp
+        && body_has($r, "You're now on LX Plans Plus."));
+    check('...and the activity log has it, through Stripe', $logged('plan.changed') === $lb + 1
+        && str_contains((string) row("SELECT detail FROM admin_log WHERE action = 'plan.changed' ORDER BY id DESC LIMIT 1")['detail'], '"via":"Stripe"'));
+    $inv = $st['last_invoice'];
+    $stripe('invoice.paid', ['id' => 'in_lxp9b', 'subscription' => 'sub_lxp9'] + $inv);
+    $row = row("SELECT * FROM subscriptions WHERE stripe_invoice_id = 'in_lxp9b'");
+    check("Stripe's invoice for the switch is kept, with the old plan's unused time it took off, and adds no days", $row
+        && (float) $row['amount'] == $inv['amount_paid'] / 100 && (float) $row['credit_amount'] == -$inv['lines']['data'][0]['amount'] / 100
+        && $row['credit_note'] === 'LX Plans Monthly' && (int) $row['duration_days'] === 0 && (int) $row['plan_id'] === $plus
+        && $userRow($m9)['expires_at'] === $sExp, json_encode($row));
+    $end = strtotime($sExp);
+    $stripe('invoice.paid', ['id' => 'in_lxp9c', 'object' => 'invoice', 'billing_reason' => 'subscription_cycle', 'subscription' => 'sub_lxp9', 'customer' => 'cus_lxp9',
+        'amount_paid' => 4000, 'currency' => 'usd', 'lines' => ['data' => [['amount' => 4000, 'price' => ['id' => 'price_lxp_p'], 'period' => ['start' => $end, 'end' => $end + 30 * 86400]]]]]);
+    $row = row("SELECT * FROM subscriptions WHERE stripe_invoice_id = 'in_lxp9c'");
+    check('the next renewal is for the new plan (not the one first bought), with its 30 days', $row && (int) $row['plan_id'] === $plus
+        && (int) $row['duration_days'] === 30 && abs(strtotime($userRow($m9)['expires_at']) - ($end + 30 * 86400)) < 120, json_encode($row));
+    $end2 = strtotime($userRow($m9)['expires_at']);
+    $stripe('invoice.paid', ['id' => 'in_lxp9d', 'object' => 'invoice', 'billing_reason' => 'subscription_cycle', 'parent' => ['subscription_details' => ['subscription' => 'sub_lxp9']],
+        'amount_paid' => 4000, 'currency' => 'usd', 'lines' => ['data' => [['amount' => 4000, 'pricing' => ['price_details' => ['price' => 'price_lxp_p']],
+        'period' => ['start' => $end2, 'end' => $end2 + 30 * 86400]]]]]);
+    $row = row("SELECT * FROM subscriptions WHERE stripe_invoice_id = 'in_lxp9d'");
+    check("Stripe's newer API, which keeps the subscription and the price elsewhere on an invoice, is read too", $row && (int) $row['user_id'] === $m9
+        && (int) $row['plan_id'] === $plus, json_encode($row));
+
+    idp('/_control/stripe/set', ['decline' => true]);
+    $p = $b9->get("$APP/subscription");
+    $r = $b9->post("$APP/subscription/change", ['_csrf' => Browser::csrf($p['body']), 'plan_id' => $monthly]);
+    check("a switch whose payment fails changes nothing, and says how to finish it", (int) $userRow($m9)['plan_id'] === $plus
+        && body_has($r, "The payment didn't go through, so your plan hasn't changed.") && body_has($r, 'https://invoice.stripe.test/i/') && body_has($r, 'Pay on Stripe'));
+    idp('/_control/stripe/set', ['decline' => false]);
+    $p = $b9->get("$APP/subscription");
+    check("moving to the plan they're on is refused", body_has($b9->post("$APP/subscription/change", ['_csrf' => Browser::csrf($p['body']), 'plan_id' => $plus]), "You're already on LX Plans Plus."));
+
+    $lb = $logged('plan.changed');
+    $stripe('customer.subscription.updated', ['id' => 'sub_lxp9', 'object' => 'subscription', 'status' => 'active', 'cancel_at_period_end' => false,
+        'items' => ['data' => [['id' => 'si_lxp9', 'price' => ['id' => 'price_lxp_m']]]]]);
+    check("moved in Stripe's billing page: the plan follows, and the log says Stripe did it", (int) $userRow($m9)['plan_id'] === $monthly
+        && $logged('plan.changed') === $lb + 1 && str_contains((string) row("SELECT detail FROM admin_log WHERE action = 'plan.changed' ORDER BY id DESC LIMIT 1")['detail'], '"by":"Stripe"'));
+    q("UPDATE users SET plan_id = ? WHERE id = ?", [$plus, $m9]);
+    $stripe('invoice.paid', ['id' => 'in_lxp9e', 'object' => 'invoice', 'billing_reason' => 'subscription_update', 'subscription' => 'sub_lxp9', 'customer' => 'cus_lxp9',
+        'amount_paid' => 0, 'currency' => 'usd', 'lines' => ['data' => [['amount' => -2600, 'price' => ['id' => 'price_lxp_p']], ['amount' => 1300, 'price' => ['id' => 'price_lxp_m']]]]]);
+    check('a cheaper plan with nothing charged records no payment, and the plan follows', !row("SELECT id FROM subscriptions WHERE stripe_invoice_id = 'in_lxp9e'")
+        && (int) $userRow($m9)['plan_id'] === $monthly);
+
+    unlink("$ROOT/payments/ExampleGateway.php");
+    $emails = ['plansadmin@example.test', 'plans8m1@example.test', 'plans8m2@example.test', 'plans8m3@example.test'];
+    foreach (range(1, 9) as $i) {
+        $emails[] = "plans$i@example.test";
+    }
+    $ids = array_map('intval', array_column(q("SELECT id FROM users WHERE email IN ('" . implode("','", $emails) . "')")->fetchAll(PDO::FETCH_ASSOC), 'id'));
+    if ($ids) {
+        q("DELETE FROM invoices WHERE user_id IN (" . implode(',', $ids) . ")");
+        q("DELETE FROM subscriptions WHERE user_id IN (" . implode(',', $ids) . ")");
+        q("DELETE FROM api_keys WHERE user_id IN (" . implode(',', $ids) . ")");
+    }
+    q("DELETE FROM users WHERE email IN ('" . implode("','", $emails) . "')");
+    q("DELETE FROM coupon_redemptions WHERE coupon_id IN (SELECT id FROM coupons WHERE code = 'LXPTEN')");
+    q("DELETE FROM coupons WHERE code = 'LXPTEN'");
+    q("DELETE FROM subscription_plans WHERE name LIKE 'LX Plans %'");
+    foreach ($keepPl as $k => $v) {
         if ($v === null) {
             q("DELETE FROM settings WHERE `key` = ?", [$k]);
         } else {

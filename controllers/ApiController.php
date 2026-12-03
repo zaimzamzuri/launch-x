@@ -471,6 +471,7 @@ final class ApiController
             'status' => $s['status'],
             'gateway' => $s['gateway'] ?? null,
             'discount' => !empty($s['coupon_code']) ? ['code' => $s['coupon_code'], 'amount' => self::money($s['discount_amount'] ?? 0, $s['currency_code'])] : null,
+            'credit' => (float) ($s['credit_amount'] ?? 0) > 0 ? ['amount' => self::money($s['credit_amount'], $s['currency_code']), 'from_plan' => ($s['credit_note'] ?? '') ?: null] : null,
             'tax' => (float) ($s['tax_amount'] ?? 0) > 0 ? ['name' => $s['tax_name'], 'rate' => (float) $s['tax_rate'], 'included' => (int) ($s['tax_included'] ?? 0) === 1,
                 'amount' => self::money($s['tax_amount'], $s['currency_code'])] : null,
             'invoice' => self::invoiceRef('plan', (string) $s['order_number']),

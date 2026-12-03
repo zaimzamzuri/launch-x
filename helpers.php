@@ -2,7 +2,7 @@
 
 // The LaunchX release this copy is: raise it with each release (CHANGELOG.md)
 if (!defined('LAUNCHX_VERSION')) {
-    define('LAUNCHX_VERSION', '1.8.0');
+    define('LAUNCHX_VERSION', '1.9.0');
 }
 
 function logSystemError($level, $message, $file = null, $line = null, $trace = null)
@@ -1231,6 +1231,7 @@ function admin_log_label($action)
         'subscription.cancelled' => 'reported a renewal turned off by',
         'subscription.resumed' => 'reported a renewal turned back on by',
         'subscription.ended' => 'ended the subscription of',
+        'plan.changed' => 'changed the plan of',
         'coupon.created' => 'made the discount code',
         'coupon.updated' => 'edited the discount code',
         'coupon.deleted' => 'deleted the discount code',

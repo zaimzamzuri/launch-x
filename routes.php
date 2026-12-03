@@ -321,6 +321,10 @@ post(
     ['authMiddleware']
 );
 
+// Moving to another plan when Stripe renews this one by itself: the price first, then the switch
+get('subscription/change/preview', [SubscriptionController::class, 'stripeChangePreview'], ['authMiddleware']);
+post('subscription/change', [SubscriptionController::class, 'stripeChange'], ['authMiddleware']);
+
 post('subscription/billing', [SubscriptionController::class, 'billingPortal'], ['authMiddleware']);
 
 post(

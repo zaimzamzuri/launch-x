@@ -75,6 +75,22 @@ $txStatus = ['paid' => t('Paid'), 'pending' => t('Pending'), 'failed' => t('Fail
         </div>
     <?php endif; ?>
 
+    <?php if (!empty($notice)): ?>
+        <div class="alert alert-success" role="status"><?= htmlspecialchars($notice) ?></div>
+    <?php endif; ?>
+
+    <?php if (!empty($switchPay)): ?>
+        <div class="alert alert-error" role="alert" style="display: flex; align-items: center; gap: 12px; flex-wrap: wrap;">
+            <div style="flex: 1 1 260px; min-width: 0;">
+                <strong><?= te("The payment didn't go through, so your plan hasn't changed.") ?></strong>
+                <?= $switchPay['url'] !== '' ? te('Pay the difference on Stripe to move to {plan}, or update your card in Manage billing and try again.', ['plan' => $switchPay['plan']]) : te('Update your card in Manage billing, then try again.') ?>
+            </div>
+            <?php if ($switchPay['url'] !== ''): ?>
+                <a href="<?= htmlspecialchars($switchPay['url']) ?>" target="_blank" rel="noopener" class="btn btn-primary" style="white-space: nowrap;"><?= te('Pay on Stripe') ?></a>
+            <?php endif; ?>
+        </div>
+    <?php endif; ?>
+
     <?php if (isset($_GET['payment']) && $_GET['payment'] === 'success'): ?>
         <div class="alert alert-success"><?= te('Thank you! Your access has been successfully updated.') ?></div>
     <?php elseif (isset($_GET['payment']) && $_GET['payment'] === 'failed'): ?>
@@ -421,6 +437,13 @@ $txStatus = ['paid' => t('Paid'), 'pending' => t('Pending'), 'failed' => t('Fail
                         // If they are active but we don't have a plan record (e.g. manual promo), let them pick any plan.
                         // We allow switching now, but we'll show a modal if they do.
                         $isLocked = false;
+                        // Moving here from another plan: its price with the unused days taken off (PlanChange),
+                        // or through Stripe when Stripe renews the current plan by itself
+                        $q = $quotes[(int) $plan['id']] ?? null;
+                        $lost = (int) ($seatsLost[(int) $plan['id']] ?? 0);
+                        $viaStripe = !empty($stripeSwitch) && !$isCurrentPlan;
+                        $stripeCan = $viaStripe && !empty($plan['stripe_price_id']) && !empty($stripeEnabled);
+                        $keepsDays = $isUserActive && !$isCurrentPlan && !$q && empty($stripeSwitch) && empty($inTrial);
                         // With a free trial on offer, the trial is the first choice and paying the second
                         $trialHere = !empty($trialOpen) && (int) ($plan['trial_days'] ?? 0) > 0;
                         $payClass = $trialHere ? 'btn btn-ghost' : 'btn btn-primary';
@@ -530,7 +553,29 @@ $txStatus = ['paid' => t('Paid'), 'pending' => t('Pending'), 'failed' => t('Fail
                                     <div style="font-size: 12px; color: var(--text-2); text-align: center; margin-top: 6px;"><?= te('No card needed. Or pay now:') ?></div>
                                 </form>
                             <?php endif; ?>
-                            <?php if (!empty($plan['payment_link_url'])): ?>
+                            <?php if ($viaStripe): ?>
+                                <div style="margin-top: 24px;">
+                                <?php if ($lost > 0): ?>
+                                    <div class="switch-warn" role="note">
+                                        <i class="fas fa-user-group" aria-hidden="true" style="margin-right: 4px;"></i>
+                                        <?= htmlspecialchars(tn('{n} person on your team would lose their seat.', '{n} people on your team would lose their seat.', $lost)) ?>
+                                        <?= (int) ($plan['seats'] ?? 1) > 1 ? te('This plan is for {n} people, you included.', ['n' => (int) $plan['seats']]) . ' ' . te('The ones who joined last lose access until a seat is free.') : te('This plan is for you alone.') ?>
+                                    </div>
+                                <?php endif; ?>
+                                <?php if ($stripeCan): ?>
+                                    <form action="<?= url('subscription/change') ?>" method="POST" data-stripe-switch="<?= (int) $plan['id'] ?>" data-title="<?= te('Switch to {plan}?', ['plan' => $plan['name']]) ?>">
+                                        <?php csrf_field(); ?>
+                                        <input type="hidden" name="plan_id" value="<?= (int) $plan['id'] ?>">
+                                        <button type="submit" class="btn btn-primary" style="width: 100%; justify-content: center; padding: 12px; font-weight: 700; box-shadow: 0 4px 12px var(--accent-soft);">
+                                            <?= te('Switch to this plan') ?>
+                                        </button>
+                                        <div style="font-size: 12px; color: var(--text-2); text-align: center; margin-top: 8px;"><?= te("Stripe takes off the part of your plan you haven't used.") ?></div>
+                                    </form>
+                                <?php else: ?>
+                                    <div class="switch-note"><i class="fas fa-circle-info" aria-hidden="true" style="margin-right: 4px;"></i> <?= te('Your plan renews by itself with Stripe. To move to this plan, turn off renewal in Manage billing first: your unused days then count toward it.') ?></div>
+                                <?php endif; ?>
+                                </div>
+                            <?php elseif (!empty($plan['payment_link_url'])): ?>
                                 <?php
                                 $__pl = $plan['payment_link_url'];
                                 $__sep = (strpos($__pl, '?') !== false) ? '&' : '?';
@@ -555,8 +600,13 @@ $txStatus = ['paid' => t('Paid'), 'pending' => t('Pending'), 'failed' => t('Fail
                                     style="margin-top: <?= $trialHere ? '12px' : '24px' ?>; width: 100%; justify-content: center; padding: 12px; font-weight: 700; <?= $payLook ?>">
                                     <i class="fab fa-stripe" style="margin-right: 6px;"></i> <?= $isCurrentPlan && empty($inTrial) ? te('Manage or renew') : te('Subscribe') ?>
                                 </a>
+                                <?php if ($keepsDays): ?>
+                                    <div style="font-size: 12px; color: var(--text-2); text-align: center; margin-top: 8px;"><?= te('The days you have left are kept, on top of it.') ?></div>
+                                <?php endif; ?>
                             <?php else: ?>
-                            <form action="<?= url('subscription/checkout') ?>" method="POST" style="margin-top: 24px;">
+                            <form action="<?= url('subscription/checkout') ?>" method="POST" style="margin-top: 24px;"<?php if ($q && $q['free']): ?>
+                                data-title="<?= te('Switch to {plan}?', ['plan' => $plan['name']]) ?>"
+                                data-switch-confirm="<?= htmlspecialchars(tn('You get {n} day of {plan}, until {date}: the unused days of {current} pay for it.', 'You get {n} days of {plan}, until {date}: the unused days of {current} pay for it.', $q['days'], ['plan' => $plan['name'], 'date' => local_date($q['until'], 'j M Y'), 'current' => $q['credit']['plan']])) ?>"<?php endif; ?>>
                                 <?php csrf_field(); ?>
                                 <input type="hidden" name="plan_id" value="<?= $plan['id'] ?>">
                                 <?php if ($isLocked): ?>
@@ -569,16 +619,52 @@ $txStatus = ['paid' => t('Paid'), 'pending' => t('Pending'), 'failed' => t('Fail
                                         </div>
                                     </div>
                                 <?php else: ?>
-                                    <?php require __DIR__ . '/_gateways.php'; ?>
+                                    <?php if ($q): $qc = $payCurrency ?? current_currency_code(); ?>
+                                        <div class="switch-box">
+                                            <div class="switch-head">
+                                                <i class="fas fa-right-left" aria-hidden="true"></i>
+                                                <span><?= $q['free'] ? te('Free with your unused days') : th('With your unused days: {amount} today', ['amount' => '<strong>' . htmlspecialchars(format_currency($q['total'], $qc)) . '</strong>']) ?></span>
+                                            </div>
+                                            <details class="switch-sum">
+                                                <summary><?= te("How it's worked out") ?></summary>
+                                                <table>
+                                                    <tr><th scope="row"><?= htmlspecialchars(tn('{plan} for {n} day', '{plan} for {n} days', (int) $plan['duration_days'], ['plan' => $plan['name']])) ?></th><td><?= htmlspecialchars(format_currency($q['price'], $qc)) ?></td></tr>
+                                                    <?php if ($q['discount'] > 0 && $q['coupon']): ?>
+                                                        <tr><th scope="row"><?= te('Code {code}', ['code' => $q['coupon']['code']]) ?></th><td>−<?= htmlspecialchars(format_currency($q['discount'], $qc)) ?></td></tr>
+                                                    <?php endif; ?>
+                                                    <tr><th scope="row"><?= te('Unused days of {plan}', ['plan' => $q['credit']['plan']]) ?><span class="switch-days"><?= htmlspecialchars(tn('{n} day left', '{n} days left', $q['credit']['days'])) ?></span></th><td>−<?= htmlspecialchars(format_currency($q['credit']['credit'], $qc)) ?></td></tr>
+                                                    <?php if (!$q['free'] && $q['tax'] > 0 && !empty($tax) && !$tax['included']): ?>
+                                                        <tr><th scope="row"><?= htmlspecialchars(Tax::label($tax)) ?></th><td><?= htmlspecialchars(format_currency($q['tax'], $qc)) ?></td></tr>
+                                                    <?php endif; ?>
+                                                    <tr class="total"><th scope="row"><?= te('Today') ?></th><td><?= $q['free'] ? te('Free') : htmlspecialchars(format_currency($q['total'], $qc)) ?></td></tr>
+                                                </table>
+                                                <p><?= $q['free']
+                                                    ? htmlspecialchars(tn('You get {n} day of {plan}, until {date}: the unused days of {current} pay for it.', 'You get {n} days of {plan}, until {date}: the unused days of {current} pay for it.', $q['days'], ['plan' => $plan['name'], 'date' => local_date($q['until'], 'j M Y'), 'current' => $q['credit']['plan']]))
+                                                    : te('{plan} starts today and runs until {date}.', ['plan' => $plan['name'], 'date' => local_date($q['until'], 'j M Y')]) ?>
+                                                    <?php if ($q['credit']['kept'] > 0): ?><?= htmlspecialchars(tn('Your other day left is kept, on top of it.', 'Your other {n} days left are kept, on top of it.', $q['credit']['kept'])) ?><?php endif; ?></p>
+                                            </details>
+                                        </div>
+                                    <?php endif; ?>
+                                    <?php if ($lost > 0): ?>
+                                    <div class="switch-warn" role="note">
+                                        <i class="fas fa-user-group" aria-hidden="true" style="margin-right: 4px;"></i>
+                                        <?= htmlspecialchars(tn('{n} person on your team would lose their seat.', '{n} people on your team would lose their seat.', $lost)) ?>
+                                        <?= (int) ($plan['seats'] ?? 1) > 1 ? te('This plan is for {n} people, you included.', ['n' => (int) $plan['seats']]) . ' ' . te('The ones who joined last lose access until a seat is free.') : te('This plan is for you alone.') ?>
+                                    </div>
+                                <?php endif; ?>
+                                    <?php if (!$q || !$q['free']) { require __DIR__ . '/_gateways.php'; } ?>
 
                                     <button type="submit" class="<?= $payClass ?>"
                                         style="width: 100%; justify-content: center; padding: 12px; font-weight: 700; <?= $payLook ?>">
-                                        <?= $isCurrentPlan ? (!empty($inTrial) ? te('Keep it after the trial') : te('Extend plan')) : ($isUserActive ? te('Switch to this plan') : te('Choose this plan')) ?>
+                                        <?= $q ? ($q['free'] ? te('Switch for free') : te('Switch and pay {amount}', ['amount' => format_currency($q['total'], $qc)]))
+                                            : ($isCurrentPlan ? (!empty($inTrial) ? te('Keep it after the trial') : te('Extend plan')) : ($isUserActive ? te('Switch to this plan') : te('Choose this plan'))) ?>
                                     </button>
                                     <?php if (!empty($inTrial)): ?>
                                         <div style="font-size: 12px; color: var(--text-2); text-align: center; margin-top: 8px;">
-                                            <?= $isCurrentPlan ? te('Your paid time starts when the trial ends.') : te('Your free trial ends, and this plan starts now.') ?>
+                                            <?= te('Your paid time starts when the trial ends.') ?>
                                         </div>
+                                    <?php elseif ($keepsDays): ?>
+                                        <div style="font-size: 12px; color: var(--text-2); text-align: center; margin-top: 8px;"><?= te('The days you have left are kept, on top of it.') ?></div>
                                     <?php endif; ?>
                                 <?php endif; ?>
                             </form>
@@ -634,6 +720,9 @@ $txStatus = ['paid' => t('Paid'), 'pending' => t('Pending'), 'failed' => t('Fail
                                     <td><?= format_currency($tx['amount'], ($tx['currency_code'] ?? '') ?: global_currency()['code']) ?>
                                         <?php if (!empty($tx['coupon_code'])): ?>
                                             <div style="font-size: 11px; color: var(--text-2);"><?= te('Code {code}', ['code' => $tx['coupon_code']]) ?></div>
+                                        <?php endif; ?>
+                                        <?php if ((float) ($tx['credit_amount'] ?? 0) > 0): ?>
+                                            <div style="font-size: 11px; color: var(--text-2);"><?= te('{amount} of unused days taken off', ['amount' => format_currency((float) $tx['credit_amount'], ($tx['currency_code'] ?? '') ?: global_currency()['code'])]) ?></div>
                                         <?php endif; ?>
                                     </td>
                                     <td>
@@ -864,39 +953,20 @@ $txStatus = ['paid' => t('Paid'), 'pending' => t('Pending'), 'failed' => t('Fail
     </div>
 </div>
 
-<!-- Plan Change Agreement Modal -->
-<div id="plan-change-modal" class="modal-overlay"
+<!-- Asks before a switch: what a free one gives, or what Stripe charges for one -->
+<div id="switch-modal" class="modal-overlay"
     style="display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.7); backdrop-filter: blur(8px); align-items: center; justify-content: center; z-index: 10000; padding: 20px;">
-    <div class="card"
-        style="width: 100%; max-width: 480px; background: var(--surface); box-shadow: 0 25px 50px -12px rgba(0,0,0,0.5); overflow: hidden;">
-        <div style="padding: 32px; text-align: center;">
-            <div
-                style="width: 64px; height: 64px; background: var(--warning-soft); color: #d97706; border-radius: 50%; display: flex; align-items: center; justify-content: center; margin: 0 auto 20px; font-size: 28px;">
-                <i class="fas fa-exclamation-triangle"></i>
+    <div class="card" role="dialog" aria-modal="true" aria-labelledby="switch-title" aria-describedby="switch-text"
+        style="width: 100%; max-width: 460px; background: var(--surface); box-shadow: 0 25px 50px -12px rgba(0,0,0,0.5);">
+        <div style="padding: 28px;">
+            <div aria-hidden="true" style="width: 52px; height: 52px; background: var(--accent-soft); color: var(--accent-ink); border-radius: 50%; display: flex; align-items: center; justify-content: center; margin-bottom: 16px; font-size: 22px;">
+                <i class="fas fa-right-left"></i>
             </div>
-            <h3 style="font-size: 22px; font-weight: 800; color: var(--text); margin-bottom: 12px;"><?= te('Switch your plan?') ?>
-            </h3>
-            <p style="color: var(--text-2); font-size: 14px; line-height: 1.6; margin-bottom: 24px;">
-                <?= th('You currently have an active subscription. Switching to a new plan will {overwrite} your current balance.', ['overwrite' => '<strong>' . te('overwrite') . '</strong>']) ?>
-                <br><br>
-                <span style="color: var(--error); font-weight: 700;"><?= te('Important:') ?></span> <?= te('Your current remaining days will be lost and your expiry will be refreshed to the new plan duration.') ?> <strong><?= te('No refunds will be entertained.') ?></strong>
-            </p>
-
-            <div
-                style="background: var(--surface-2); padding: 16px; border-radius: 12px; margin-bottom: 24px; text-align: left;">
-                <label style="display: flex; gap: 12px; cursor: pointer; align-items: flex-start;">
-                    <input type="checkbox" id="agree-check" style="margin-top: 4px;">
-                    <span style="font-size: 13px; color: var(--text); font-weight: 500;">
-                        <?= th('I understand that my current subscription will be overwritten and I agree to the {policy}.', ['policy' => '<span style="color: var(--accent-ink);">' . te('no-refund policy') . '</span>']) ?>
-                    </span>
-                </label>
-            </div>
-
-            <div style="display: flex; gap: 12px;">
-                <button onclick="closePlanModal()" class="btn btn-ghost"
-                    style="flex: 1; justify-content: center;"><?= te('Cancel') ?></button>
-                <button id="confirm-plan-btn" disabled class="btn btn-primary"
-                    style="flex: 1; justify-content: center; opacity: 0.5; cursor: not-allowed;"><?= te('Confirm and continue') ?></button>
+            <h2 id="switch-title" style="font-size: 20px; font-weight: 800; color: var(--text); margin: 0 0 10px;"></h2>
+            <p id="switch-text" aria-live="polite" style="color: var(--text-2); font-size: 14px; line-height: 1.6; margin: 0 0 22px;"></p>
+            <div style="display: flex; gap: 12px; flex-wrap: wrap;">
+                <button type="button" id="switch-cancel" class="btn btn-ghost" style="flex: 1 1 120px; justify-content: center;"><?= te('Cancel') ?></button>
+                <button type="button" id="switch-go" class="btn btn-primary" style="flex: 1 1 120px; justify-content: center;"><?= te('Switch now') ?></button>
             </div>
         </div>
     </div>
@@ -904,6 +974,22 @@ $txStatus = ['paid' => t('Paid'), 'pending' => t('Pending'), 'failed' => t('Fail
 
 <style>
     @media (max-width: 480px) { .slider-mark-mid { display: none !important; } }
+    /* Switching plans: the price with the unused days taken off, and how it's worked out */
+    .switch-box { margin: 0 0 14px; padding: 12px 14px; border-radius: 10px; background: var(--surface-2); border: 1px solid var(--border); }
+    .switch-head { display: flex; gap: 8px; align-items: baseline; font-size: 13px; font-weight: 600; color: var(--text); line-height: 1.4; }
+    .switch-head i { color: var(--accent-ink); }
+    .switch-head strong { color: var(--accent-ink); font-size: 15px; font-weight: 800; white-space: nowrap; }
+    .switch-sum { margin-top: 8px; font-size: 12px; color: var(--text-2); }
+    .switch-sum summary { cursor: pointer; color: var(--accent-ink); font-weight: 700; width: fit-content; }
+    .switch-sum table { width: 100%; margin-top: 8px; }
+    .switch-sum th, .switch-sum td { padding: 3px 0; border: 0; font-size: 12px; background: none !important; vertical-align: top; }
+    .switch-sum th { font-weight: 500; color: var(--text-2); padding-right: 10px; }
+    .switch-sum td { text-align: right; white-space: nowrap; color: var(--text); font-variant-numeric: tabular-nums; }
+    .switch-sum tr.total th, .switch-sum tr.total td { border-top: 1px solid var(--border); font-weight: 800; color: var(--text); padding-top: 6px; }
+    .switch-days { display: block; font-size: 11px; color: var(--text-2); }
+    .switch-sum p { margin: 8px 0 0; line-height: 1.5; }
+    .switch-warn { margin: 0 0 12px; padding: 10px 12px; border-radius: 10px; background: var(--warning-soft); color: var(--warning); font-size: 12px; font-weight: 600; line-height: 1.5; }
+    .switch-note { padding: 12px 14px; border-radius: 10px; background: var(--surface-2); border: 1px solid var(--border); color: var(--text-2); font-size: 12px; line-height: 1.5; }
     /* Gateway Selector Styling */
     .gateway-selector {
         display: flex;
@@ -1276,63 +1362,55 @@ $txStatus = ['paid' => t('Paid'), 'pending' => t('Pending'), 'failed' => t('Fail
         setTimeout(() => { printWindow.print(); printWindow.close(); }, 500);
     }
 
-    // Plan Change Logic
-    let pendingPlanForm = null;
-    const isUserActive = <?= ($expiresAt && strtotime($expiresAt) > time()) ? 'true' : 'false' ?>;
-    const currentPlanId = <?= json_encode($currentPlanId) ?>;
-    const onTrial = <?= !empty($inTrial) ? 'true' : 'false' ?>; // nothing paid: switching just ends the trial
-
-    function closePlanModal() {
-        document.getElementById('plan-change-modal').style.display = 'none';
-        document.body.style.overflow = '';
-        pendingPlanForm = null;
-    }
-
-    document.getElementById('agree-check').addEventListener('change', function (e) {
-        const btn = document.getElementById('confirm-plan-btn');
-        btn.disabled = !e.target.checked;
-        btn.style.opacity = e.target.checked ? '1' : '0.5';
-        btn.style.cursor = e.target.checked ? 'pointer' : 'not-allowed';
-    });
-
-    document.getElementById('confirm-plan-btn').addEventListener('click', function () {
-        if (pendingPlanForm) {
-            const input = document.createElement('input');
-            input.type = 'hidden';
-            input.name = 'agree_to_overwrite';
-            input.value = '1';
-            pendingPlanForm.appendChild(input);
-            pendingPlanForm.submit();
+    // Switching plans: a free switch asks first; a switch through Stripe shows Stripe's price first
+    (function () {
+        const modal = document.getElementById('switch-modal');
+        if (!modal) return;
+        const title = document.getElementById('switch-title'), text = document.getElementById('switch-text'), go = document.getElementById('switch-go');
+        const say = <?= json_encode(['asking' => t('Asking Stripe for the price…'), 'failed' => t("Stripe didn't answer. Nothing was changed: please try again in a moment.")], JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_UNESCAPED_UNICODE) ?>;
+        const previewUrl = <?= json_encode(url('subscription/change/preview'), JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_UNESCAPED_SLASHES) ?>;
+        let form = null, back = null;
+        function open(f, heading, body) {
+            form = f;
+            back = document.activeElement;
+            title.textContent = heading;
+            text.textContent = body;
+            go.hidden = false;
+            go.disabled = false;
+            modal.style.display = 'flex';
+            document.body.style.overflow = 'hidden';
+            go.focus();
         }
-    });
-
-    document.addEventListener('submit', function (e) {
-        const form = e.target;
-        if (form && form.action && form.action.includes('subscription/checkout')) {
-            // Check if this is a plan switch
-            const planIdInput = form.querySelector('input[name="plan_id"]');
-            const isOverwrite = form.querySelector('input[name="agree_to_overwrite"]');
-
-            if (isOverwrite) return; // Already agreed
-
-            if (isUserActive && planIdInput) {
-                const selectedPlanId = planIdInput.value;
-                // Switch if it's a different plan, OR if we are active but don't have a plan_id record yet
-                if ((!currentPlanId || selectedPlanId != currentPlanId) && onTrial) {
-                    const input = document.createElement('input');
-                    input.type = 'hidden';
-                    input.name = 'agree_to_overwrite';
-                    input.value = '1';
-                    form.appendChild(input);
-                } else if (!currentPlanId || selectedPlanId != currentPlanId) {
-                    e.preventDefault();
-                    pendingPlanForm = form;
-                    document.getElementById('plan-change-modal').style.display = 'flex';
-                    document.body.style.overflow = 'hidden';
-                }
-            }
+        function close() {
+            modal.style.display = 'none';
+            document.body.style.overflow = '';
+            form = null;
+            if (back) back.focus();
         }
-    });
+        document.getElementById('switch-cancel').addEventListener('click', close);
+        modal.addEventListener('click', e => { if (e.target === modal) close(); });
+        document.addEventListener('keydown', e => { if (e.key === 'Escape' && modal.style.display === 'flex') close(); });
+        go.addEventListener('click', () => { if (form) { go.disabled = true; form.submit(); } });
+        document.querySelectorAll('form[data-switch-confirm]').forEach(f => f.addEventListener('submit', e => {
+            e.preventDefault();
+            open(f, f.dataset.title, f.dataset.switchConfirm);
+        }));
+        document.querySelectorAll('form[data-stripe-switch]').forEach(f => f.addEventListener('submit', e => {
+            e.preventDefault();
+            open(f, f.dataset.title, say.asking);
+            go.disabled = true;
+            fetch(previewUrl + '?plan_id=' + encodeURIComponent(f.dataset.stripeSwitch), { headers: { Accept: 'application/json' }, credentials: 'same-origin' })
+                .then(r => r.json())
+                .then(d => {
+                    if (form !== f) return;
+                    if (d.error) { text.textContent = d.error; go.hidden = true; document.getElementById('switch-cancel').focus(); return; }
+                    text.textContent = d.text;
+                    go.disabled = false;
+                    go.focus();
+                })
+                .catch(() => { if (form === f) { text.textContent = say.failed; go.hidden = true; } });
+        }));
+    })();
 </script>
 
 <?php $content = ob_get_clean(); ?>

@@ -158,11 +158,12 @@ The owner's plan payments, newest first (a list).
  "price": {"amount": 15.0, "currency": "USD", "formatted": "$15.00"}, "days": 30,
  "status": "paid", "gateway": "stripe", "discount": {"code": "LAUNCH20", "amount": {"amount": 3.75, "currency": "USD", "formatted": "$3.75"}},
  "tax": {"name": "VAT", "rate": 21.0, "included": false, "amount": {"amount": 2.36, "currency": "USD", "formatted": "$2.36"}},
+ "credit": null,
  "invoice": {"number": "INV-2026-00042", "status": "paid", "url": "https://yourapp.com/invoice/9f3c…", "pdf_url": "https://yourapp.com/invoice/9f3c…/pdf"},
  "access_until": "2027-01-02T09:30:00+00:00", "created_at": "..."}
 ```
 
-`status` is `pending`, `paid`, `failed`, `cancelled`, `refunded`, `disputed`, or `trial` (a free trial: amount 0, gateway `trial`). `discount` is the code used and what it took off, or `null`; `gateway` is `coupon` when a code took off the whole price. `tax` is the tax charged (`included` when the price had it in it), or `null`. `invoice` is the payment's invoice, or `null` when it has none (not paid yet, or invoices are off).
+`status` is `pending`, `paid`, `failed`, `cancelled`, `refunded`, `disputed`, or `trial` (a free trial: amount 0, gateway `trial`). `discount` is the code used and what it took off, or `null`; `gateway` is `coupon` when a code took off the whole price, and `credit` when the unused days of the member's old plan paid for all of it. `credit` is what those unused days took off when the member moved from another plan (`amount`, and `from_plan`: its name), or `null`. `tax` is the tax charged (`included` when the price had it in it), or `null`. `invoice` is the payment's invoice, or `null` when it has none (not paid yet, or invoices are off).
 
 #### `GET /api/v1/me/orders`
 
@@ -176,13 +177,13 @@ The owner's invoices, newest first (a list).
 {"number": "INV-2026-00042", "kind": "payment", "order_number": "TX-604311-261203", "status": "paid",
  "issued_at": "2026-12-03T09:30:00+00:00", "currency": "EUR",
  "subtotal": {"amount": 15.0, "currency": "EUR", "formatted": "€15.00"}, "discount": {"amount": 0.0, "currency": "EUR", "formatted": "€0.00"},
- "tax": {"amount": 3.15, "currency": "EUR", "formatted": "€3.15"}, "tax_rate": 21.0, "tax_name": "VAT",
+ "tax": {"amount": 3.15, "currency": "EUR", "formatted": "€3.15"}, "tax_rate": 21.0, "tax_name": "VAT", "credit": null,
  "total": {"amount": 18.15, "currency": "EUR", "formatted": "€18.15"},
  "buyer": {"name": "Silva Studio", "email": "ana@example.com", "country": "PT", "tax_id": null},
  "url": "https://yourapp.com/invoice/9f3c…", "pdf_url": "https://yourapp.com/invoice/9f3c…/pdf"}
 ```
 
-`kind` is `payment` (a plan) or `order` (the store). `status` is `paid`, `refunded` or `disputed`. The amounts and the buyer are as the invoice was issued; `url` and `pdf_url` are its private links.
+`kind` is `payment` (a plan) or `order` (the store). `status` is `paid`, `refunded` or `disputed`. `credit` is the unused days of an old plan taken off the subtotal (`amount`, `from_plan`), or `null`. The amounts and the buyer are as the invoice was issued; `url` and `pdf_url` are its private links.
 
 #### `GET /api/v1/me/notifications`
 
@@ -335,6 +336,7 @@ LaunchX POSTs an event to your address when something happens. Set it up in **Ad
 | `user.deleted` | A member deletes their own account (`source`: `self`), an admin deletes it (`admin`), or the API does (`api`) | The user, as it was |
 | `payment.succeeded` | A plan is paid for: a first payment or a renewal (`recurring`) | The payment, with `user` |
 | `payment.refunded` | A plan payment is refunded or disputed and its access taken back (`reason`: `refund` or `dispute`) | The payment, with `user` |
+| `plan.changed` | A member moves to another plan: paid at checkout with the unused days of the old one taken off (`via`: `checkout`), or through Stripe for a plan that renews there (`stripe`) | `user`, `from` and `to` (`id`, `name`), `credit` and `paid` (amounts), `access_until`, `via` |
 | `payment.failed` | Stripe couldn't charge a renewal, on each try. The member is in the grace period | `user`, `plan`, `amount`, `attempt`, `next_attempt`, `invoice`, `pay_url` |
 | `trial.started` | A member starts a free trial | `user`, `plan` (`null` for pay as you go), `days` |
 | `subscription.expired` | A user's access runs out (checked by the cron job) | The user, with `plan_name` |

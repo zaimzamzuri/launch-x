@@ -103,6 +103,7 @@ require '../services/InvoicePdf.php';
 require '../services/Teams.php';
 require '../services/Limits.php';
 require '../services/Passkeys.php';
+require '../services/PlanChange.php';
 require '../services/Broadcasts.php';
 
 // Safe defaults for every page: other sites can't show it in a frame (clickjacking), the browser

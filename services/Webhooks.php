@@ -15,6 +15,7 @@ final class Webhooks
         'payment.succeeded' => 'A plan was paid for (a first payment or a renewal)',
         'payment.refunded' => 'A plan payment was refunded or disputed, and its access taken back',
         'payment.failed' => 'A Stripe renewal failed; the member keeps access through the grace period while Stripe tries again',
+        'plan.changed' => 'A member moved to another plan, with the unused days of the old one taken off the price',
         'trial.started' => 'A member started a free trial',
         'subscription.expired' => "A user's plan ran out",
         'order.paid' => 'A store order was paid',

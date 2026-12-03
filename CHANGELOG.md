@@ -2,6 +2,30 @@
 
 Every release of LaunchX, newest first. After updating, always run `php migrate.php`.
 
+## 1.9.0 (2026-12-03)
+
+Run `php migrate.php` after updating: it adds the credit for unused days to payments.
+
+### New
+
+- **Change plans without losing paid days.** A member can move to another plan at any time, up or down, and the days they paid for and haven't used come off the new plan's price.
+  - Each other plan on the plan page shows what moving to it costs today, with the unused days taken off. **How it's worked out** opens the sum: the new plan, a discount code, the unused days and the tax.
+  - The member pays the difference with any payment method, and the new plan starts that day for its full length. The invoice shows the unused days as a line taken off.
+  - When the unused days are worth as much as the new plan or more, the switch is free: one confirmation, and as many whole days of the new plan as they buy. A discount code isn't used up then.
+  - Only money paid counts: days from a free trial, days an admin gave and the part a discount code paid for are worth nothing, so nobody gets back more than they paid. Days left that weren't paid for are kept on top of the new plan.
+  - Time is counted to the second, the way Stripe does it, and the credit is rounded down to the cent.
+- **Plans that renew with Stripe switch through Stripe.** A window shows what Stripe will charge now, asked from Stripe. Stripe charges the difference for the rest of the period, less the part of the old plan not used, and renews at the new price. A declined card changes nothing, and the member gets a link to pay on Stripe. The new plan needs its Stripe price ID. A plan changed in Stripe's billing portal is followed too, and renewals after a switch keep the right plan.
+- **Team plans say who would lose a seat.** When a cheaper plan has fewer seats than the people on the team, its card says how many would lose their seat.
+- The `plan.changed` webhook, and "changed the plan of" in the activity log, for every switch.
+- In the API: `credit` on payments and invoices (`amount`, `from_plan`), and gateway `credit` for a switch the unused days paid for.
+
+### Changed
+
+- Switching plans no longer asks members to give up their days left and tick a no-refund box: the days count toward the new plan instead.
+- A plan bought during a free trial now starts when the trial ends, instead of cutting the trial short.
+- Each payment keeps the date its days end, so later switches know exactly what's unused.
+- 891 end-to-end tests, with a new `plans` group (38).
+
 ## 1.8.0 (2026-12-03)
 
 Run `php migrate.php` after updating: it adds passkeys and the "Passkey added" email (with a Malay copy).

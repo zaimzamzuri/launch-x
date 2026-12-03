@@ -110,6 +110,37 @@ class SubscriptionController
             }
         }
 
+        // Moving to another plan: what each costs with the unused days of this one taken off, or, when
+        // Stripe renews this plan by itself, that it goes through Stripe. And who on the team would
+        // lose their seat on a plan with fewer.
+        $quotes = [];
+        $seatsLost = [];
+        $stripeSwitch = false;
+        if ($fixedPlans && $active && $currentPlanId) {
+            $stripeSwitch = PlanChange::stripeSubscription((int) $userId) !== null;
+            $me = User::find((int) $userId) ?: [];
+            $planCoupon = Coupons::forPlans();
+            foreach ($fixedPlans as $p) {
+                if ((int) $p['id'] === (int) $currentPlanId) {
+                    continue;
+                }
+                $seatsLost[(int) $p['id']] = $me ? PlanChange::seatsLost($me, $p) : 0;
+                if ($stripeSwitch || !empty($p['payment_link_url'])) {
+                    continue;
+                }
+                $c = $planCoupon && Coupons::problem($planCoupon, 'plan', (int) $p['id'], $payCurrency, (int) $userId, auth()['email']) === null ? $planCoupon : null;
+                if ($q = PlanChange::quote((int) $userId, $p, $payCurrency, $c)) {
+                    $split = !$q['free'] && $tax ? Tax::split($q['net'], $tax, $payCurrency) : ['tax' => 0.0, 'total' => $q['net']];
+                    $q['tax'] = $split['tax'];
+                    $q['total'] = $split['total'];
+                    $quotes[(int) $p['id']] = $q;
+                }
+            }
+        }
+        // A Stripe switch whose payment didn't go through: the invoice to pay to finish it
+        $switchPay = $_SESSION['switch_pay'] ?? null;
+        unset($_SESSION['switch_pay']);
+
         view('subscription/index', [
             'expiresAt' => $expiresAt,
             'team' => team_access_for(['id' => $userId]),
@@ -127,6 +158,12 @@ class SubscriptionController
             'stripeEnabled' => $stripeEnabled,
             'gateways' => $gateways,
             'error' => flash_take('error'),
+            'notice' => flash_take('success'),
+            'quotes' => $quotes,
+            'seatsLost' => $seatsLost,
+            'stripeSwitch' => $stripeSwitch,
+            'switchPay' => $switchPay,
+            'payCurrency' => $payCurrency,
             'coupon' => Coupons::forPlans(),
             'couponsOffered' => Coupons::offered('plan'),
             'trialOpen' => trial_available(auth()),
@@ -505,28 +542,13 @@ class SubscriptionController
                 redirect_with(url('subscription'), 'error', t('Invalid plan selected.'));
             }
 
-            // Server-side tier lock: if user has active sub, only allow same plan
-            $stmtExpiry = db()->prepare("SELECT expires_at FROM users WHERE id = ?");
-            $stmtExpiry->execute([$user['id']]);
-            $currentExpiry = $stmtExpiry->fetchColumn();
-
-            if ($currentExpiry && strtotime($currentExpiry) > time()) {
-                // Check users table first for active plan ID
-                $stmtUserPlan = db()->prepare("SELECT plan_id FROM users WHERE id = ?");
-                $stmtUserPlan->execute([$user['id']]);
-                $currentPlanIdRow = $stmtUserPlan->fetchColumn();
-
-                if (!$currentPlanIdRow) {
-                    // Fallback to subscriptions table
-                    $stmtCurrent = db()->prepare("SELECT plan_id FROM subscriptions WHERE user_id = ? AND status = 'paid' ORDER BY created_at DESC LIMIT 1");
-                    $stmtCurrent->execute([$user['id']]);
-                    $currentPlanIdRow = $stmtCurrent->fetchColumn();
-                }
-
-                if ($currentPlanIdRow && (int)$currentPlanIdRow !== $planId) {
-                    if (!isset($_POST['agree_to_overwrite'])) {
-                        redirect_with(url('subscription'), 'error', t('Cannot change plans while subscription is active. Contact support.'));
-                    }
+            // A plan that renews by itself with Stripe moves to another through Stripe (stripeChange):
+            // a one-time plan bought next to it would leave the old one renewing
+            if (PlanChange::stripeSubscription((int) $user['id']) !== null) {
+                $on = db()->prepare("SELECT plan_id FROM users WHERE id = ?");
+                $on->execute([$user['id']]);
+                if ((int) $on->fetchColumn() !== $planId) {
+                    redirect_with(url('subscription'), 'error', t('Your plan renews by itself with Stripe. To move to {plan}, turn off renewal in Manage billing first: your unused days then count toward it.', ['plan' => $plan['name']]));
                 }
             }
             
@@ -592,7 +614,21 @@ class SubscriptionController
             $discount = Coupons::discount($coupon, $amount, $chargeCurrency);
             $amount = round($amount - $discount, currency_decimals($chargeCurrency));
         }
-        $free = $amount <= 0; // the code took off all of it: nothing to pay
+
+        // Moving from another plan with paid days left: what those days are worth comes off the price,
+        // and the new plan starts today (PlanChange). Worked out again here, never taken from the page.
+        $switch = null;
+        if ($pricingModel === 'fixed' && ($switch = PlanChange::quote((int) $user['id'], $plan, $chargeCurrency, $coupon))) {
+            if ($switch['coupon'] === null) {
+                $coupon = null; // the credit pays without it: the code stays for a later payment
+                $discount = 0.0;
+            } else {
+                $discount = $switch['discount'];
+            }
+            $amount = $switch['net'];
+            $days = $switch['days'];
+        }
+        $free = $amount <= 0; // the code (or the unused days) took off all of it: nothing to pay
 
         // Tax for the member's country (their billing details, else where they're browsing from)
         $place = Tax::memberPlace((int) $user['id']);
@@ -605,7 +641,7 @@ class SubscriptionController
         }
         $taxed = $taxAmount > 0 || $taxInfo['reverse'];
 
-        $gatewayName = $free ? 'coupon' : (string) ($_POST['gateway'] ?? '');
+        $gatewayName = $free ? ($switch ? 'credit' : 'coupon') : (string) ($_POST['gateway'] ?? '');
         if (!$free) {
             $gateway = payment_gateway($gatewayName);
             if ($gateway === null || !payment_gateway_enabled($gatewayName)) {
@@ -622,7 +658,7 @@ class SubscriptionController
 
         // Store pending subscription
         $insertPlanId = $pricingModel === 'fixed' ? ($planId ?? null) : null;
-        $stmt = db()->prepare("INSERT INTO subscriptions (user_id, plan_id, plan_name, amount, currency_code, duration_days, status, order_number, gateway, meta, coupon_id, coupon_code, discount_amount, tax_amount, tax_rate, tax_name, tax_country, tax_included) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
+        $stmt = db()->prepare("INSERT INTO subscriptions (user_id, plan_id, plan_name, amount, currency_code, duration_days, status, order_number, gateway, meta, coupon_id, coupon_code, discount_amount, tax_amount, tax_rate, tax_name, tax_country, tax_included, credit_amount, credit_note) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
         $stmt->execute([
             $user['id'],
             $insertPlanId,
@@ -633,7 +669,15 @@ class SubscriptionController
             'pending',
             $orderNumber,
             $gatewayName,
-            isset($_POST['agree_to_overwrite']) ? json_encode(['agree_to_overwrite' => true]) : null,
+            // What the switch was worked out from: when it's paid, the member's time must still be as it was
+            $switch ? json_encode(['switch' => [
+                'from_plan_id' => $switch['credit']['plan_id'],
+                'from_plan' => $switch['credit']['plan'],
+                'unused_days' => $switch['credit']['days'],
+                'kept_days' => $switch['credit']['kept'],
+                'credit' => $switch['credit']['credit'],
+                'expires_at' => $switch['credit']['expires_at'],
+            ]], JSON_UNESCAPED_UNICODE) : null,
             $coupon['id'] ?? null,
             $coupon['code'] ?? null,
             $coupon ? $discount : null,
@@ -642,10 +686,14 @@ class SubscriptionController
             $taxed ? $taxInfo['name'] : null,
             $taxInfo['country'],
             $taxed && $taxInfo['included'] ? 1 : 0,
+            $switch ? $switch['credit']['credit'] : null,
+            $switch ? mb_substr($switch['credit']['plan'], 0, 190) : null,
         ]);
 
         if ($free) {
-            $this->updateSubscription($orderNumber, 'paid', null, 'Paid in full with the code ' . $coupon['code']);
+            $this->updateSubscription($orderNumber, 'paid', null, $switch
+                ? 'Switched with the unused days of ' . $switch['credit']['plan']
+                : 'Paid in full with the code ' . $coupon['code']);
             $_SESSION['payment_modal'] = ['status' => '3', 'description' => t('Success'), 'order_number' => $orderNumber];
             redirect(url('subscription?payment=success'));
         }
@@ -771,7 +819,7 @@ class SubscriptionController
     // must be the order's, or nothing is granted. (Stripe's amounts are checked by Stripe's session.)
     public function updateSubscription($orderNumber, $status, $paymentId, $description = null, $meta = null, $paidRecord = null)
     {
-        $stmt = db()->prepare("SELECT id, user_id, plan_id, plan_name, amount, currency_code, duration_days, status, meta, coupon_id, discount_amount, tax_amount FROM subscriptions WHERE order_number = ?");
+        $stmt = db()->prepare("SELECT id, user_id, plan_id, plan_name, amount, currency_code, duration_days, status, meta, coupon_id, discount_amount, tax_amount, credit_amount FROM subscriptions WHERE order_number = ?");
         $stmt->execute([$orderNumber]);
         $sub = $stmt->fetch(PDO::FETCH_ASSOC);
 
@@ -806,9 +854,13 @@ class SubscriptionController
             $days = (int) $sub['amount'];
         }
 
-        // Refresh expiry if switching plans or explicitly agreed to overwrite
-        $subMeta = $sub['meta'] ? json_decode($sub['meta'], true) : [];
-        $shouldOverwrite = ($subMeta['agree_to_overwrite'] ?? false);
+        // A switch from another plan (PlanChange) starts the new plan today: the unused days of the
+        // old one were taken off its price. (Orders from before 1.9.0 could ask to start over too.)
+        $subMeta = $sub['meta'] ? (json_decode($sub['meta'], true) ?: []) : [];
+        $switch = is_array($subMeta['switch'] ?? null) ? $subMeta['switch'] : null;
+        $shouldOverwrite = !empty($subMeta['agree_to_overwrite']) || $switch !== null;
+        $newExpiresAt = null;
+        $moved = false;
         $currency = $sub['currency_code'] ?: global_currency()['code'];
 
         // One transaction: a gateway's callback and its webhook (or a Stripe return and its webhook)
@@ -831,15 +883,28 @@ class SubscriptionController
                 $stmt->execute([(float)$sub['amount'], $userId]);
             } else {
                 // Standard Membership Logic: stack on the time left, unless the buyer agreed to start over
-                $stmt = $db->prepare("SELECT expires_at FROM users WHERE id = ? FOR UPDATE");
+                $stmt = $db->prepare("SELECT expires_at, plan_id FROM users WHERE id = ? FOR UPDATE");
                 $stmt->execute([$userId]);
-                $currentExpiry = $stmt->fetchColumn();
+                $was = $stmt->fetch(PDO::FETCH_ASSOC) ?: [];
+                $currentExpiry = $was['expires_at'] ?? null;
+                if ($switch && ((string) $currentExpiry !== (string) ($switch['expires_at'] ?? '') || (int) ($was['plan_id'] ?? 0) !== (int) ($switch['from_plan_id'] ?? 0))) {
+                    // The member's time or plan changed after the price was worked out (days bought
+                    // or given, or another switch paid first): these days go on top, so none are lost
+                    $shouldOverwrite = false;
+                    $moved = true;
+                }
                 $baseDate = ($currentExpiry && strtotime($currentExpiry) > time() && !$shouldOverwrite) ? $currentExpiry : date('Y-m-d H:i:s');
+                if ($shouldOverwrite && $switch) {
+                    // Days left that weren't paid for (given, or a trial's) aren't in the credit: kept as days
+                    $baseDate = date('Y-m-d H:i:s', strtotime('+' . max(0, (int) ($switch['kept_days'] ?? 0)) . ' days'));
+                }
                 $newExpiresAt = date('Y-m-d H:i:s', strtotime($baseDate . " + {$days} days"));
 
                 // Update users table: expires_at, plan_id and customer_value (LTV)
                 $stmt = $db->prepare("UPDATE users SET expires_at = ?, plan_id = ?, customer_value = customer_value + ? WHERE id = ?");
                 $stmt->execute([$newExpiresAt, $sub['plan_id'], (float)$sub['amount'], $userId]);
+                // Where this payment's days end, so a later switch knows which of them are unused
+                $db->prepare("UPDATE subscriptions SET expires_at = ? WHERE id = ?")->execute([$newExpiresAt, $sub['id']]);
             }
             $db->commit();
         } catch (Throwable $e) {
@@ -858,6 +923,14 @@ class SubscriptionController
         $paid->execute([$orderNumber]);
         if ($paidRow = $paid->fetch(PDO::FETCH_ASSOC)) {
             Webhooks::event('payment.succeeded', ApiController::paymentData($paidRow) + ['user' => Webhooks::userById($userId), 'recurring' => false]);
+        }
+        if ($switch) {
+            $this->planChanged((int) $userId, $this->getPlanById((int) ($switch['from_plan_id'] ?? 0)) ?: ['id' => (int) ($switch['from_plan_id'] ?? 0), 'name' => (string) ($switch['from_plan'] ?? '')],
+                $this->getPlanById((int) $sub['plan_id']) ?: ['id' => (int) $sub['plan_id'], 'name' => $sub['plan_name']],
+                (float) ($sub['credit_amount'] ?? 0), (float) $sub['amount'], $currency, $newExpiresAt, 'The member', 'checkout');
+            if ($moved) {
+                logSystemError('warning', 'Order ' . $orderNumber . " switched plans, but the member's time changed before it was paid, so its days were added on top", __FILE__, __LINE__);
+            }
         }
 
         // In the order's own currency, for the browser pixel on the buyer's next page (when the
@@ -1150,14 +1223,16 @@ class SubscriptionController
         db()->prepare("UPDATE $table SET stripe_payment_intent = ? WHERE order_number = ? AND stripe_payment_intent IS NULL")->execute([$paymentIntent, $orderNumber]);
     }
 
-    // The member and plan a Stripe invoice is for, from the ids kept at the first payment
+    // The member and plan a Stripe invoice is for: the member from the ids kept at the first payment,
+    // the plan from the price the invoice charges (so it's the new one after a switch), else the plan
+    // of the subscription's latest payment
     private function stripeInvoiceOwner(array $invoice): ?array
     {
-        $subId = $invoice['subscription'] ?? null;
+        $subId = self::invoiceSubscription($invoice);
         $customerId = $invoice['customer'] ?? null;
         $row = null;
         if ($subId) {
-            $stmt = db()->prepare("SELECT user_id, plan_id FROM subscriptions WHERE stripe_subscription_id = ? AND plan_id IS NOT NULL ORDER BY id ASC LIMIT 1");
+            $stmt = db()->prepare("SELECT user_id, plan_id FROM subscriptions WHERE stripe_subscription_id = ? AND plan_id IS NOT NULL ORDER BY id DESC LIMIT 1");
             $stmt->execute([$subId]);
             $row = $stmt->fetch(PDO::FETCH_ASSOC) ?: null;
         }
@@ -1166,7 +1241,209 @@ class SubscriptionController
             $stmt->execute([$customerId]);
             $row = $stmt->fetch(PDO::FETCH_ASSOC) ?: null;
         }
-        return $row && !empty($row['plan_id']) ? $row : null;
+        if (!$row) {
+            return null;
+        }
+        $line = self::invoicePlanLine($invoice);
+        $paid = $line ? $this->resolvePlanByStripePrice(self::linePriceId($line)) : null;
+        if ($paid) {
+            $row['plan_id'] = $paid['id'];
+        }
+        return !empty($row['plan_id']) ? $row : null;
+    }
+
+    // The subscription a Stripe invoice is for (Stripe's API versions from 2025 keep it elsewhere)
+    private static function invoiceSubscription(array $invoice): ?string
+    {
+        $s = $invoice['subscription'] ?? ($invoice['parent']['subscription_details']['subscription'] ?? null);
+        if (is_array($s)) {
+            $s = $s['id'] ?? null;
+        }
+        return is_string($s) && $s !== '' ? $s : null;
+    }
+
+    // The price of a Stripe invoice line or subscription item, wherever its API version keeps it
+    private static function linePriceId(array $line): ?string
+    {
+        foreach ([$line['price'] ?? null, $line['plan'] ?? null, $line['pricing']['price_details']['price'] ?? null] as $p) {
+            if (is_array($p)) {
+                $p = $p['id'] ?? null;
+            }
+            if (is_string($p) && $p !== '') {
+                return $p;
+            }
+        }
+        return null;
+    }
+
+    // The line of a Stripe invoice for what's paid for from now on: the one that charges (an invoice
+    // for a switch also has a line taking off the unused time of the old price), else the last
+    private static function invoicePlanLine(array $invoice): ?array
+    {
+        $lines = $invoice['lines']['data'] ?? [];
+        foreach ($lines as $l) {
+            if ((int) ($l['amount'] ?? 0) > 0) {
+                return $l;
+            }
+        }
+        return $lines ? $lines[count($lines) - 1] : null;
+    }
+
+    // What the unused time of the old plan was worth on a Stripe invoice for a switch, and that plan
+    private function invoiceCredit(array $invoice, string $currency): array
+    {
+        $minor = 0;
+        $from = null;
+        foreach ($invoice['lines']['data'] ?? [] as $l) {
+            if ((int) ($l['amount'] ?? 0) < 0) {
+                $minor -= (int) $l['amount'];
+                $from = $from ?? $this->resolvePlanByStripePrice(self::linePriceId($l));
+            }
+        }
+        return [$minor > 0 ? stripe_minor_to_major($minor, $currency) : 0.0, $from];
+    }
+
+    // A member moved to another plan: the activity log ($by: "The member" or "Stripe") and the
+    // plan.changed webhook ($via: checkout, or stripe)
+    private function planChanged(int $userId, ?array $from, ?array $to, float $credit, float $paid, string $currency, ?string $until, string $by, string $via): void
+    {
+        $u = User::find($userId);
+        admin_log('plan.changed', ['user', $userId, $u['email'] ?? ('#' . $userId)], array_filter([
+            'from' => $from['name'] ?? null,
+            'to' => $to['name'] ?? null,
+            'credit' => $credit > 0 ? $credit : null,
+            'paid' => $paid,
+            'currency' => strtoupper($currency),
+            'access_until' => $until,
+            'via' => $via === 'stripe' ? 'Stripe' : null,
+            'by' => $by,
+        ], fn($v) => $v !== null), 'system');
+        Webhooks::event('plan.changed', [
+            'user' => $u ? Webhooks::userData($u) : null,
+            'from' => $from ? ['id' => (int) $from['id'], 'name' => $from['name']] : null,
+            'to' => $to ? ['id' => (int) $to['id'], 'name' => $to['name']] : null,
+            'credit' => ApiController::money($credit, $currency),
+            'paid' => ApiController::money($paid, $currency),
+            'access_until' => $until ? iso_date($until) : null,
+            'via' => $via,
+        ]);
+    }
+
+    // The member's Stripe subscription and the plan they want to move to, or ['error' => why not]
+    private function stripeSwitchFor(int $planId): array
+    {
+        $uid = (int) auth()['id'];
+        if (setting('billing_enabled', '1') !== '1' || setting('pricing_model', 'flexible') !== 'fixed') {
+            return ['error' => t("Plans can't be changed here right now.")];
+        }
+        $p = db()->prepare("SELECT * FROM subscription_plans WHERE id = ? AND is_active = 1");
+        $p->execute([$planId]);
+        $plan = $p->fetch(PDO::FETCH_ASSOC);
+        if (!$plan) {
+            return ['error' => t('Invalid plan selected.')];
+        }
+        $subId = PlanChange::stripeSubscription($uid);
+        if ($subId === null) {
+            return ['error' => t("Your plan doesn't renew by itself with Stripe, so there's nothing to change there.")];
+        }
+        if (empty($plan['stripe_price_id']) || !payment_gateway_enabled('stripe')) {
+            return ['error' => t('Your plan renews by itself with Stripe. To move to {plan}, turn off renewal in Manage billing first: your unused days then count toward it.', ['plan' => $plan['name']])];
+        }
+        $sub = (new StripeService())->getSubscription($subId);
+        $item = $sub['items']['data'][0] ?? null;
+        if (!$sub || !is_array($item) || empty($item['id'])) {
+            return ['error' => t("Stripe didn't answer. Nothing was changed: please try again in a moment.")];
+        }
+        if (!in_array((string) ($sub['status'] ?? ''), ['active', 'trialing'], true)) {
+            return ['error' => t("Your last payment didn't go through. Update your card in Manage billing, then try again.")];
+        }
+        if (self::linePriceId($item) === $plan['stripe_price_id']) {
+            return ['error' => t("You're already on {plan}.", ['plan' => $plan['name']])];
+        }
+        $u = User::find($uid) ?: [];
+        $cur = !empty($u['plan_id']) ? $this->getPlanById((int) $u['plan_id']) : null;
+        return ['plan' => $plan, 'current' => $cur, 'sub' => $subId, 'item' => (string) $item['id'],
+            'customer' => (string) (is_array($sub['customer'] ?? null) ? ($sub['customer']['id'] ?? '') : ($sub['customer'] ?? ($u['stripe_customer_id'] ?? ''))),
+            'expires_at' => $u['expires_at'] ?? null];
+    }
+
+    // GET subscription/change/preview?plan_id=: what moving to that plan through Stripe charges now,
+    // from Stripe itself, for the window that asks before the switch
+    public function stripeChangePreview()
+    {
+        header('Content-Type: application/json; charset=utf-8');
+        $out = function (array $data) {
+            echo json_encode($data, JSON_UNESCAPED_UNICODE);
+            exit;
+        };
+        if (!rate_limit_hit('stripe-preview:' . (int) auth()['id'], 30, 600)) {
+            http_response_code(429);
+            $out(['error' => t('Too many tries. Please wait a few minutes.')]);
+        }
+        $ctx = $this->stripeSwitchFor((int) ($_GET['plan_id'] ?? 0));
+        if (isset($ctx['error'])) {
+            $out(['error' => $ctx['error']]);
+        }
+        $when = time();
+        $inv = (new StripeService())->previewPriceChange($ctx['customer'], $ctx['sub'], $ctx['item'], (string) $ctx['plan']['stripe_price_id'], $when);
+        // The switch charges what this showed, if it's made within 10 minutes
+        $_SESSION['stripe_change'] = ['plan_id' => (int) $ctx['plan']['id'], 'at' => $when];
+        $name = $ctx['current']['name'] ?? t('your plan');
+        if (!$inv) {
+            $out(['text' => t("Stripe charges the difference for the rest of this period now, less the part of {current} you haven't used, and renews at the new price.", ['current' => $name])]);
+        }
+        $cur = strtoupper((string) ($inv['currency'] ?? default_currency()['code']));
+        $due = stripe_minor_to_major((int) $inv['amount_due'], $cur);
+        $renews = null;
+        foreach ($inv['lines']['data'] ?? [] as $l) {
+            if (self::linePriceId($l) === $ctx['plan']['stripe_price_id'] && !empty($l['period']['end'])) {
+                $renews = max($renews ?? 0, (int) $l['period']['end']);
+            }
+        }
+        $text = $due > 0
+            ? t("You pay {amount} now: {plan} for the rest of this period, less the part of {current} you haven't used.", ['amount' => format_currency($due, $cur), 'plan' => $ctx['plan']['name'], 'current' => $name])
+            : t("Nothing to pay now: the part of {current} you haven't used covers it, and Stripe keeps what's left toward your next payments.", ['current' => $name]);
+        if ($renews) {
+            $text .= ' ' . t('Then it renews at {price} on {date}.', ['price' => format_currency((float) $ctx['plan']['amount'], default_currency()['code']), 'date' => local_date(date('Y-m-d H:i:s', $renews), 'j M Y')]);
+        }
+        $out(['text' => $text, 'due' => format_currency($due, $cur), 'free' => $due <= 0]);
+    }
+
+    // POST subscription/change: a member whose plan renews by itself with Stripe moves to another plan
+    // sold through Stripe. Stripe charges the difference for the rest of the period now, with the
+    // unused part of the current plan taken off, and renews at the new price. If that payment fails
+    // nothing changes, and paying Stripe's invoice finishes the switch.
+    public function stripeChange()
+    {
+        $uid = (int) auth()['id'];
+        $ctx = $this->stripeSwitchFor((int) ($_POST['plan_id'] ?? 0));
+        if (isset($ctx['error'])) {
+            redirect_with(url('subscription'), 'error', $ctx['error']);
+        }
+        if (!rate_limit_hit('stripe-change:' . $uid, 10, 3600)) {
+            redirect_with(url('subscription'), 'error', t('Too many tries. Please wait a few minutes.'));
+        }
+        $seen = $_SESSION['stripe_change'] ?? null;
+        unset($_SESSION['stripe_change']);
+        $when = is_array($seen) && (int) $seen['plan_id'] === (int) $ctx['plan']['id'] && time() - (int) $seen['at'] < 600 ? (int) $seen['at'] : null;
+        $res = (new StripeService())->changeSubscriptionPrice($ctx['sub'], $ctx['item'], (string) $ctx['plan']['stripe_price_id'], $when);
+        if (!$res || isset($res['error']) || empty($res['id'])) {
+            logSystemError('warning', 'Stripe plan change for user ' . $uid . ': ' . substr((string) json_encode($res['error'] ?? $res), 0, 500), __FILE__, __LINE__);
+            redirect_with(url('subscription'), 'error', t("Stripe couldn't change your plan just now. Nothing was charged: please try again in a moment."));
+        }
+        $inv = is_array($res['latest_invoice'] ?? null) ? $res['latest_invoice'] : [];
+        if (!empty($res['pending_update'])) {
+            // The payment didn't go through, so Stripe kept the plan as it was
+            $url = (string) ($inv['hosted_invoice_url'] ?? '');
+            $_SESSION['switch_pay'] = ['plan' => $ctx['plan']['name'], 'url' => str_starts_with($url, 'https://') ? $url : ''];
+            redirect(url('subscription'));
+        }
+        db()->prepare("UPDATE users SET plan_id = ? WHERE id = ?")->execute([$ctx['plan']['id'], $uid]);
+        $cur = strtoupper((string) ($inv['currency'] ?? default_currency()['code']));
+        [$credit] = $this->invoiceCredit($inv, $cur);
+        $this->planChanged($uid, $ctx['current'], $ctx['plan'], (float) $credit, isset($inv['amount_paid']) ? stripe_minor_to_major((int) $inv['amount_paid'], $cur) : 0.0,
+            $cur, $ctx['expires_at'], 'The member', 'stripe');
+        redirect_with(url('subscription'), 'success', t("You're now on {plan}. Stripe charged the difference for the rest of this period, and renews it at the new price.", ['plan' => $ctx['plan']['name']]));
     }
 
     // A renewal Stripe couldn't charge. Stripe tries again over the next days (its own retry
@@ -1276,6 +1553,14 @@ class SubscriptionController
         if ($renews !== ((int) $u['auto_renew'] === 1)) {
             db()->prepare("UPDATE users SET auto_renew = ? WHERE id = ?")->execute([$renews ? 1 : 0, $userId]);
             admin_log($renews ? 'subscription.resumed' : 'subscription.cancelled', ['user', $userId, $u['email']], ['by' => 'Stripe'], 'system');
+        }
+        // Moved to another plan in Stripe's billing page: the plan follows the price it renews at
+        $priceId = $renews && is_array($sub['items']['data'][0] ?? null) ? self::linePriceId($sub['items']['data'][0]) : null;
+        $plan = $priceId ? $this->resolvePlanByStripePrice($priceId) : null;
+        if ($plan && (int) $plan['id'] !== (int) $u['plan_id']) {
+            $from = !empty($u['plan_id']) ? $this->getPlanById((int) $u['plan_id']) : null;
+            db()->prepare("UPDATE users SET plan_id = ? WHERE id = ?")->execute([$plan['id'], $userId]);
+            $this->planChanged($userId, $from, $plan, 0.0, 0.0, strtoupper((string) ($sub['currency'] ?? default_currency()['code'])), $u['expires_at'], 'Stripe', 'stripe');
         }
     }
 
@@ -1394,25 +1679,13 @@ class SubscriptionController
         if (!$invoiceId) {
             return;
         }
-        $subId = $invoice['subscription'] ?? null;
-        $customerId = $invoice['customer'] ?? null;
+        $subId = self::invoiceSubscription($invoice);
 
-        // Find the original subscription record (carries plan_id + user_id).
-        $row = null;
-        if ($subId) {
-            $stmt = db()->prepare("SELECT user_id, plan_id FROM subscriptions WHERE stripe_subscription_id = ? AND plan_id IS NOT NULL ORDER BY id ASC LIMIT 1");
-            $stmt->execute([$subId]);
-            $row = $stmt->fetch(PDO::FETCH_ASSOC) ?: null;
-        }
-        if (!$row && $customerId) {
-            $stmt = db()->prepare("SELECT id AS user_id, plan_id FROM users WHERE stripe_customer_id = ? LIMIT 1");
-            $stmt->execute([$customerId]);
-            $row = $stmt->fetch(PDO::FETCH_ASSOC) ?: null;
-        }
-        if (!$row || empty($row['plan_id'])) {
+        // The member, and the plan of the price this invoice charges
+        $row = $this->stripeInvoiceOwner($invoice);
+        if (!$row) {
             return;
         }
-
         $plan = $this->getPlanById((int) $row['plan_id']);
         if (!$plan) {
             return;
@@ -1420,21 +1693,40 @@ class SubscriptionController
 
         $currency = $invoice['currency'] ?? global_currency()['code'];
         $amount = isset($invoice['amount_paid']) ? stripe_minor_to_major($invoice['amount_paid'], $currency) : (float) $plan['amount'];
-        $periodEnd = $invoice['lines']['data'][0]['period']['end'] ?? null;
-        $this->grantStripeRecurringAccess((int) $row['user_id'], $plan, $invoiceId, $subId, $invoiceId, $amount, $currency, 'Stripe recurring renewal', is_numeric($periodEnd) ? (int) $periodEnd : null);
+        $line = self::invoicePlanLine($invoice);
+        $periodEnd = $line['period']['end'] ?? null;
+        $periodEnd = is_numeric($periodEnd) ? (int) $periodEnd : null;
+
+        if (($invoice['billing_reason'] ?? '') === 'subscription_update') {
+            // A switch to another plan (here or in Stripe's billing page): the difference for the rest
+            // of the period, so no days are added, and the member is on the plan now paid for
+            if ($amount <= 0) {
+                // A cheaper plan: nothing was charged (Stripe keeps the rest as credit), nothing to record
+                db()->prepare("UPDATE users SET plan_id = ? WHERE id = ?")->execute([$plan['id'], (int) $row['user_id']]);
+                return;
+            }
+            [$credit, $from] = $this->invoiceCredit($invoice, (string) $currency);
+            $this->grantStripeRecurringAccess((int) $row['user_id'], $plan, $invoiceId, $subId, $invoiceId, $amount, $currency, 'Stripe plan change', $periodEnd,
+                0, $credit > 0 ? $credit : null, $from['name'] ?? null);
+            return;
+        }
+        $this->grantStripeRecurringAccess((int) $row['user_id'], $plan, $invoiceId, $subId, $invoiceId, $amount, $currency, 'Stripe recurring renewal', $periodEnd);
     }
 
-    // Extends the user's access by the plan's duration and records an audit row.
+    // Extends the user's access by the plan's duration (or $days: 0 for a switch, which pays for the
+    // rest of the period) and records an audit row, with the credit a switch took off.
     // Idempotent: skips if this invoice / session was already processed.
-    private function grantStripeRecurringAccess($userId, $plan, $paymentId, $stripeSubId, $stripeInvoiceId, $amount, $currency, $description, ?int $periodEnd = null)
+    private function grantStripeRecurringAccess($userId, $plan, $paymentId, $stripeSubId, $stripeInvoiceId, $amount, $currency, $description, ?int $periodEnd = null, ?int $days = null, ?float $credit = null, ?string $creditNote = null)
     {
-        $days = (int) ($plan['duration_days'] ?? 0);
-        if ($days <= 0) {
-            // A recurring plan misconfigured with no duration would otherwise create a 'paid' row that
-            // grants zero access. Default to 30 days (typical cycle) so a paying customer is never left
-            // empty-handed, and flag it so the admin fixes the plan.
-            $days = 30;
-            logSystemError('warning', "Recurring plan {$plan['id']} has no duration_days; defaulted grant to 30 days", __FILE__, __LINE__);
+        if ($days === null) {
+            $days = (int) ($plan['duration_days'] ?? 0);
+            if ($days <= 0) {
+                // A recurring plan misconfigured with no duration would otherwise create a 'paid' row that
+                // grants zero access. Default to 30 days (typical cycle) so a paying customer is never left
+                // empty-handed, and flag it so the admin fixes the plan.
+                $days = 30;
+                logSystemError('warning', "Recurring plan {$plan['id']} has no duration_days; defaulted grant to 30 days", __FILE__, __LINE__);
+            }
         }
         $orderNumber = ($stripeInvoiceId ?: $paymentId);
 
@@ -1448,8 +1740,9 @@ class SubscriptionController
         // already-processed.
         $db->beginTransaction();
         try {
-            $insert = $db->prepare("INSERT INTO subscriptions (user_id, plan_id, plan_name, amount, currency_code, duration_days, status, status_description, order_number, payment_id, stripe_subscription_id, stripe_invoice_id) VALUES (?, ?, ?, ?, ?, ?, 'paid', ?, ?, ?, ?, ?)");
-            $insert->execute([$userId, $plan['id'], $plan['name'], $amount, strtoupper((string) $currency), $days, $description, $orderNumber, $paymentId, $stripeSubId, $stripeInvoiceId]);
+            $insert = $db->prepare("INSERT INTO subscriptions (user_id, plan_id, plan_name, amount, currency_code, duration_days, status, status_description, order_number, payment_id, stripe_subscription_id, stripe_invoice_id, credit_amount, credit_note) VALUES (?, ?, ?, ?, ?, ?, 'paid', ?, ?, ?, ?, ?, ?, ?)");
+            $insert->execute([$userId, $plan['id'], $plan['name'], $amount, strtoupper((string) $currency), $days, $description, $orderNumber, $paymentId, $stripeSubId, $stripeInvoiceId,
+                $credit, $creditNote !== null ? mb_substr($creditNote, 0, 190) : null]);
             $subscriptionId = (int) $db->lastInsertId();
 
             // Atomic, race-free extension from max(current expiry, now). After a failed try, from the

@@ -167,6 +167,132 @@ if (str_starts_with($path, '/pay/') || str_starts_with($path, '/_control/pay')) 
     json_out(['error' => 'not_found'], 404);
 }
 
+// ---- Stripe's API: the parts LaunchX uses to move a subscription to another price ------------------
+// (StripeService calls SSO_TEST_BASE/stripe on a test install.) The tests set it up with POST
+// /_control/stripe {"key": "sk_test_...", "prices": {"price_a": 2000}, "subscriptions": {"sub_x":
+// {"customer": "cus_x", "price": "price_a", "start": unix, "end": unix}}}, make the next switch's
+// payment fail with POST /_control/stripe/set {"decline": true}, and read what was asked with
+// GET /_control/stripe. A switch is prorated the way Stripe does it: the unused part of the old price
+// taken off the new price for the rest of the period.
+if (str_starts_with($path, '/stripe/') || str_starts_with($path, '/_control/stripe')) {
+    $st = $s['stripe'] ?? ['key' => '', 'prices' => [], 'subs' => [], 'decline' => false, 'requests' => []];
+    $in = json_decode((string) file_get_contents('php://input'), true);
+    $in = is_array($in) ? $in : [];
+    $keep = function () use (&$s, &$st, $stateFile) {
+        $s['stripe'] = $st;
+        save_state($stateFile, $s);
+    };
+    $fail = fn($msg, $code = 400) => json_out(['error' => ['type' => 'invalid_request_error', 'message' => $msg]], $code);
+    if ($path === '/_control/stripe' && $method === 'POST') {
+        $subs = [];
+        foreach ($in['subscriptions'] ?? [] as $id => $sub) {
+            $subs[$id] = $sub + ['item' => 'si_' . substr(md5($id), 0, 12), 'status' => 'active', 'currency' => 'usd', 'pending_update' => null];
+        }
+        $st = ['key' => (string) ($in['key'] ?? ''), 'prices' => $in['prices'] ?? [], 'subs' => $subs, 'decline' => false, 'requests' => []];
+        $keep();
+        json_out(['ok' => true]);
+    }
+    if ($path === '/_control/stripe/set' && $method === 'POST') {
+        if (array_key_exists('decline', $in)) {
+            $st['decline'] = (bool) $in['decline'];
+        }
+        foreach ($in['subscriptions'] ?? [] as $id => $changes) {
+            $st['subs'][$id] = $changes + ($st['subs'][$id] ?? []);
+        }
+        $keep();
+        json_out(['ok' => true]);
+    }
+    if ($path === '/_control/stripe') {
+        json_out($st);
+    }
+    // The secret key comes as HTTP Basic, the way Stripe takes it
+    $basic = ($_SERVER['HTTP_AUTHORIZATION'] ?? '') === 'Basic ' . base64_encode($st['key'] . ':') || (($_SERVER['PHP_AUTH_USER'] ?? null) === $st['key'] && ($_SERVER['PHP_AUTH_PW'] ?? '') === '');
+    if ($st['key'] === '' || !$basic) {
+        $fail('Invalid API Key provided', 401);
+    }
+    $st['requests'][] = ['method' => $method, 'path' => $path, 'params' => $method === 'POST' ? $_POST : $_GET];
+    $keep();
+
+    $subObj = function (string $id, array $sub) use (&$st) {
+        $price = ['id' => $sub['price'], 'object' => 'price', 'unit_amount' => (int) ($st['prices'][$sub['price']] ?? 0), 'currency' => $sub['currency']];
+        return ['id' => $id, 'object' => 'subscription', 'customer' => $sub['customer'], 'status' => $sub['status'], 'currency' => $sub['currency'],
+            'cancel_at_period_end' => false, 'current_period_start' => $sub['start'], 'current_period_end' => $sub['end'],
+            'items' => ['object' => 'list', 'data' => [['id' => $sub['item'], 'object' => 'subscription_item', 'price' => $price,
+                'current_period_start' => $sub['start'], 'current_period_end' => $sub['end']]]],
+            'pending_update' => $sub['pending_update']];
+    };
+    // The invoice for moving $sub to $price at $when: the unused part of the old price taken off the
+    // new price for the rest of the period
+    $invoiceFor = function (array $sub, string $price, int $when, string $status) use (&$st) {
+        $span = max(1, $sub['end'] - $sub['start']);
+        $left = max(0, min($span, $sub['end'] - $when)) / $span;
+        $credit = (int) round(($st['prices'][$sub['price']] ?? 0) * $left);
+        $charge = (int) round(($st['prices'][$price] ?? 0) * $left);
+        $id = 'in_' . bin2hex(random_bytes(6));
+        return ['id' => $id, 'object' => 'invoice', 'status' => $status, 'currency' => $sub['currency'], 'customer' => $sub['customer'],
+            'billing_reason' => 'subscription_update', 'amount_due' => max(0, $charge - $credit),
+            'amount_paid' => $status === 'paid' ? max(0, $charge - $credit) : 0,
+            'hosted_invoice_url' => "https://invoice.stripe.test/i/$id",
+            'lines' => ['object' => 'list', 'data' => [
+                ['amount' => -$credit, 'proration' => true, 'price' => ['id' => $sub['price']], 'period' => ['start' => $when, 'end' => $sub['end']]],
+                ['amount' => $charge, 'proration' => true, 'price' => ['id' => $price], 'period' => ['start' => $when, 'end' => $sub['end']]],
+            ]]];
+    };
+    // What a switch asks for: the subscription's own item, a price that exists, and Stripe's
+    // proration with the payment taken now (or nothing changed)
+    $checkSwitch = function (array $sub, array $item, string $proration) use (&$st, $fail) {
+        if (($item['id'] ?? '') !== $sub['item']) {
+            $fail('No such subscription item');
+        }
+        if (empty($item['price']) || !isset($st['prices'][$item['price']])) {
+            $fail('No such price');
+        }
+        if ($proration !== 'always_invoice') {
+            $fail('LaunchX should ask for proration_behavior=always_invoice');
+        }
+    };
+
+    if (preg_match('#^/stripe/v1/subscriptions/(sub_[A-Za-z0-9_]+)$#', $path, $mm)) {
+        if (!isset($st['subs'][$mm[1]])) {
+            $fail('No such subscription', 404);
+        }
+        $sub = $st['subs'][$mm[1]];
+        if ($method === 'GET') {
+            json_out($subObj($mm[1], $sub));
+        }
+        $item = $_POST['items'][0] ?? [];
+        $checkSwitch($sub, $item, (string) ($_POST['proration_behavior'] ?? ''));
+        if (($_POST['payment_behavior'] ?? '') !== 'pending_if_incomplete') {
+            $fail('LaunchX should ask for payment_behavior=pending_if_incomplete');
+        }
+        $when = isset($_POST['proration_date']) ? (int) $_POST['proration_date'] : time();
+        $inv = $invoiceFor($sub, (string) $item['price'], $when, $st['decline'] ? 'open' : 'paid');
+        if ($st['decline']) {
+            // The card was declined: the subscription stays as it was, with the change waiting on the invoice
+            $sub['pending_update'] = ['subscription_items' => [['id' => $sub['item'], 'price' => $item['price']]], 'expires_at' => time() + 82800];
+        } else {
+            $sub['price'] = (string) $item['price'];
+            $sub['pending_update'] = null;
+        }
+        $st['subs'][$mm[1]] = $sub;
+        $st['last_invoice'] = $inv;
+        $keep();
+        $out = $subObj($mm[1], $sub);
+        $out['latest_invoice'] = in_array('latest_invoice', (array) ($_POST['expand'] ?? []), true) ? $inv : $inv['id'];
+        json_out($out);
+    }
+    if ($path === '/stripe/v1/invoices/create_preview' && $method === 'POST') {
+        $sub = $st['subs'][$_POST['subscription'] ?? ''] ?? null;
+        if (!$sub || ($_POST['customer'] ?? '') !== $sub['customer']) {
+            $fail('No such subscription', 404);
+        }
+        $d = $_POST['subscription_details'] ?? [];
+        $checkSwitch($sub, $d['items'][0] ?? [], (string) ($d['proration_behavior'] ?? ''));
+        json_out($invoiceFor($sub, (string) $d['items'][0]['price'], (int) ($d['proration_date'] ?? time()), 'draft'));
+    }
+    $fail('Unrecognized request URL', 404);
+}
+
 if (!preg_match('#^/(google|github|microsoft|apple|facebook|oidc)(/.*)$#', $path, $m)) {
     json_out(['error' => 'not_found'], 404);
 }

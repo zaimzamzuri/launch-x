@@ -35,7 +35,7 @@ class StripeService
 
         $currency = strtolower((string) ($currency ?: global_currency()['code']));
 
-        $ch = $this->curl('https://api.stripe.com/v1/checkout/sessions');
+        $ch = $this->curl(self::api() . '/v1/checkout/sessions');
         curl_setopt($ch, CURLOPT_POST, 1);
 
         $postFields = [
@@ -73,7 +73,7 @@ class StripeService
         if (empty($this->secretKey) || !is_string($sessionId) || !preg_match('/^cs_[A-Za-z0-9_]{1,250}$/', $sessionId)) {
             return null;
         }
-        $ch = $this->curl('https://api.stripe.com/v1/checkout/sessions/' . urlencode($sessionId));
+        $ch = $this->curl(self::api() . '/v1/checkout/sessions/' . urlencode($sessionId));
         $result = curl_exec($ch);
         curl_close($ch);
         
@@ -86,7 +86,7 @@ class StripeService
         if (empty($this->secretKey) || empty($email)) {
             return null;
         }
-        $ch = $this->curl('https://api.stripe.com/v1/customers?' . http_build_query(['email' => $email, 'limit' => 1]));
+        $ch = $this->curl(self::api() . '/v1/customers?' . http_build_query(['email' => $email, 'limit' => 1]));
         $result = curl_exec($ch);
         curl_close($ch);
         $data = json_decode($result, true);
@@ -99,7 +99,7 @@ class StripeService
         if (empty($this->secretKey) || empty($customerId)) {
             return null;
         }
-        $ch = $this->curl('https://api.stripe.com/v1/subscriptions?' . http_build_query([
+        $ch = $this->curl(self::api() . '/v1/subscriptions?' . http_build_query([
             'customer' => $customerId,
             'status' => 'active',
             'limit' => 1,
@@ -117,7 +117,7 @@ class StripeService
         if (empty($this->secretKey) || empty($sessionId)) {
             return null;
         }
-        $ch = $this->curl('https://api.stripe.com/v1/checkout/sessions/' . urlencode($sessionId) . '?' . http_build_query(['expand' => ['line_items']]));
+        $ch = $this->curl(self::api() . '/v1/checkout/sessions/' . urlencode($sessionId) . '?' . http_build_query(['expand' => ['line_items']]));
         $result = curl_exec($ch);
         curl_close($ch);
         $data = json_decode($result, true);
@@ -131,7 +131,7 @@ class StripeService
         if (empty($this->secretKey) || empty($subscriptionId)) {
             return null;
         }
-        $ch = $this->curl('https://api.stripe.com/v1/subscriptions/' . urlencode($subscriptionId) . '?' . http_build_query(['expand' => ['items.data.price']]));
+        $ch = $this->curl(self::api() . '/v1/subscriptions/' . urlencode($subscriptionId) . '?' . http_build_query(['expand' => ['items.data.price']]));
         $result = curl_exec($ch);
         curl_close($ch);
         return json_decode($result, true) ?: null;
@@ -143,7 +143,7 @@ class StripeService
         if (empty($this->secretKey) || empty($chargeId)) {
             return null;
         }
-        $ch = $this->curl('https://api.stripe.com/v1/charges/' . urlencode($chargeId));
+        $ch = $this->curl(self::api() . '/v1/charges/' . urlencode($chargeId));
         $result = curl_exec($ch);
         curl_close($ch);
         return json_decode($result, true) ?: null;
@@ -180,14 +180,13 @@ class StripeService
         return false;
     }
 
-    // A request to Stripe's API with this site's secret key, which gives up after 30 seconds.
     // Cancel a subscription now (when its account is deleted). True when Stripe confirms it.
     public function cancelSubscription($subscriptionId): bool
     {
         if (empty($this->secretKey) || empty($subscriptionId)) {
             return false;
         }
-        $ch = $this->curl('https://api.stripe.com/v1/subscriptions/' . urlencode($subscriptionId));
+        $ch = $this->curl(self::api() . '/v1/subscriptions/' . urlencode($subscriptionId));
         curl_setopt($ch, CURLOPT_CUSTOMREQUEST, 'DELETE');
         $data = json_decode((string) curl_exec($ch), true);
         curl_close($ch);
@@ -201,7 +200,7 @@ class StripeService
         if (empty($this->secretKey) || empty($customerId)) {
             return null;
         }
-        $ch = $this->curl('https://api.stripe.com/v1/billing_portal/sessions');
+        $ch = $this->curl(self::api() . '/v1/billing_portal/sessions');
         curl_setopt($ch, CURLOPT_POST, true);
         curl_setopt($ch, CURLOPT_POSTFIELDS, http_build_query(['customer' => $customerId, 'return_url' => $returnUrl]));
         $data = json_decode((string) curl_exec($ch), true);
@@ -209,6 +208,64 @@ class StripeService
         return $data['url'] ?? null;
     }
 
+    // Move a subscription to another price (a member switching plans). Stripe charges the
+    // difference for the rest of the period now, with the unused part of the old price taken off,
+    // and keeps the renewal date (unless the new price renews on another cycle). If that payment
+    // fails, nothing changes: the subscription comes back with a pending_update, and its
+    // latest_invoice (expanded) can be paid to finish the switch. $prorationDate makes the charge the
+    // one a preview showed. The subscription, or ['error' => ...], or null.
+    public function changeSubscriptionPrice(string $subscriptionId, string $itemId, string $priceId, ?int $prorationDate = null): ?array
+    {
+        if (empty($this->secretKey) || $subscriptionId === '' || $itemId === '' || $priceId === '') {
+            return null;
+        }
+        $fields = [
+            'items' => [['id' => $itemId, 'price' => $priceId]],
+            'proration_behavior' => 'always_invoice',
+            'payment_behavior' => 'pending_if_incomplete',
+            'expand' => ['latest_invoice'],
+        ];
+        if ($prorationDate) {
+            $fields['proration_date'] = $prorationDate;
+        }
+        $ch = $this->curl(self::api() . '/v1/subscriptions/' . urlencode($subscriptionId));
+        curl_setopt($ch, CURLOPT_POST, true);
+        curl_setopt($ch, CURLOPT_POSTFIELDS, http_build_query($fields));
+        $data = json_decode((string) curl_exec($ch), true);
+        curl_close($ch);
+        return is_array($data) ? $data : null;
+    }
+
+    // What changeSubscriptionPrice() would charge, without changing anything: the invoice Stripe
+    // would make (amount_due, currency, and its lines with their periods). Null when Stripe can't say.
+    public function previewPriceChange(string $customerId, string $subscriptionId, string $itemId, string $priceId, int $prorationDate): ?array
+    {
+        if (empty($this->secretKey) || $customerId === '' || $subscriptionId === '' || $itemId === '' || $priceId === '') {
+            return null;
+        }
+        $ch = $this->curl(self::api() . '/v1/invoices/create_preview');
+        curl_setopt($ch, CURLOPT_POST, true);
+        curl_setopt($ch, CURLOPT_POSTFIELDS, http_build_query([
+            'customer' => $customerId,
+            'subscription' => $subscriptionId,
+            'subscription_details' => [
+                'items' => [['id' => $itemId, 'price' => $priceId]],
+                'proration_behavior' => 'always_invoice',
+                'proration_date' => $prorationDate,
+            ],
+        ]));
+        $data = json_decode((string) curl_exec($ch), true);
+        curl_close($ch);
+        return is_array($data) && isset($data['amount_due']) ? $data : null;
+    }
+
+    // Stripe's API, or on a test install (SSO_TEST_BASE in config.php) the tests' stand-in for it
+    private static function api(): string
+    {
+        return defined('SSO_TEST_BASE') && SSO_TEST_BASE !== '' ? rtrim(SSO_TEST_BASE, '/') . '/stripe' : 'https://api.stripe.com';
+    }
+
+    // A request to Stripe's API with this site's secret key, which gives up after 30 seconds.
     private function curl(string $url)
     {
         $ch = curl_init($url);

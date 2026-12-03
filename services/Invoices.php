@@ -91,7 +91,7 @@ final class Invoices
         $s = db()->prepare("SELECT * FROM subscriptions WHERE order_number = ? AND status = 'paid'");
         $s->execute([$orderNumber]);
         $sub = $s->fetch(PDO::FETCH_ASSOC);
-        if (!$sub || ((float) $sub['amount'] <= 0 && empty($sub['coupon_code']))) {
+        if (!$sub || ((float) $sub['amount'] <= 0 && empty($sub['coupon_code']) && (float) ($sub['credit_amount'] ?? 0) <= 0)) {
             return null;
         }
         $user = User::find((int) $sub['user_id']);
@@ -104,8 +104,9 @@ final class Invoices
         $tax = round((float) ($sub['tax_amount'] ?? 0), $dp);
         $included = (int) ($sub['tax_included'] ?? 0) === 1;
         $discount = round((float) ($sub['discount_amount'] ?? 0), $dp);
-        $goods = $included ? $total : round($total - $tax, $dp); // after the discount
-        $subtotal = round($goods + $discount, $dp);
+        $credit = round((float) ($sub['credit_amount'] ?? 0), $dp); // the unused days of the plan left
+        $goods = $included ? $total : round($total - $tax, $dp); // after the discount and the credit
+        $subtotal = round($goods + $discount + $credit, $dp);
         $days = (int) ($sub['duration_days'] ?? 0);
         $desc = (string) $sub['plan_name'];
         if ($days > 0 && $sub['plan_name'] !== 'Extension Lifetime' && !preg_match('/\b' . $days . ' days\b/i', $desc)) {
@@ -128,6 +129,8 @@ final class Invoices
             'subtotal' => $subtotal,
             'discount' => $discount,
             'discount_code' => (string) ($sub['coupon_code'] ?? ''),
+            'credit' => $credit,
+            'credit_from' => (string) ($sub['credit_note'] ?? ''),
             'shipping' => 0.0,
             'fee' => 0.0,
             'tax' => $tax,
@@ -218,6 +221,9 @@ final class Invoices
         if ($gateway === 'coupon') {
             return 'Discount code';
         }
+        if ($gateway === 'credit') {
+            return 'Credit for unused days';
+        }
         $g = function_exists('payment_gateway') ? payment_gateway($gateway) : null;
         return (string) ($g['name'] ?? ucfirst($gateway));
     }
@@ -296,6 +302,7 @@ final class Invoices
             'currency' => $inv['currency_code'],
             'subtotal' => $money($inv['subtotal']),
             'discount' => $money($inv['discount']),
+            'credit' => (float) ($d['money']['credit'] ?? 0) > 0 ? ['amount' => $money($d['money']['credit']), 'from_plan' => ($d['money']['credit_from'] ?? '') ?: null] : null,
             'tax' => $money($inv['tax_amount']),
             'tax_rate' => (float) ($d['tax']['rate'] ?? 0),
             'tax_name' => (string) ($d['tax']['name'] ?? ''),
@@ -364,6 +371,9 @@ final class Invoices
         if ((float) ($m['discount'] ?? 0) > 0) {
             $totals[] = [(string) ($m['discount_code'] ?? '') !== '' ? t('Discount {code}', ['code' => $m['discount_code']]) : t('Discount'), '−' . $fmt($m['discount']), false];
         }
+        if ((float) ($m['credit'] ?? 0) > 0) {
+            $totals[] = [(string) ($m['credit_from'] ?? '') !== '' ? t('Unused days of {plan}', ['plan' => $m['credit_from']]) : t('Credit for unused days'), '−' . $fmt($m['credit']), false];
+        }
         if ((float) ($m['shipping'] ?? 0) > 0) {
             $totals[] = [t('Shipping'), $fmt($m['shipping']), false];
         }
@@ -399,7 +409,7 @@ final class Invoices
             'status' => $status,
             'paid' => $inv['status'] === 'paid',
             'order' => $inv['ref'],
-            'paid_with' => (string) ($d['paid_with'] ?? ''),
+            'paid_with' => in_array((string) ($d['paid_with'] ?? ''), ['Discount code', 'Credit for unused days'], true) ? t((string) $d['paid_with']) : (string) ($d['paid_with'] ?? ''),
             'seller_name' => (string) ($seller['name'] ?? ''),
             'seller_lines' => $sellerLines,
             'buyer_name' => (string) ($buyer['name'] ?? $inv['buyer_name']),

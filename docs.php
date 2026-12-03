@@ -1887,31 +1887,53 @@ curl -I https://yoursite.com/config.php    # MUST be 403/404, never 200</pre>
                 </div>
 
                 <h3 id="plan-switching">Switching plans</h3>
-                <p>When a member with an active plan buys a <strong>different</strong> plan, this happens:</p>
+                <p>A member can move to another plan at any time, up or down. The days they paid for and haven't
+                    used aren't lost: they're worth what the member paid for them, and that comes off the new plan.</p>
 
                 <div class="step-list" style="margin-top: 20px;">
                     <div class="step-item">
-                        <h4>1. A warning first</h4>
-                        <p>The plan page sees the active plan and shows a warning, so nobody loses their days by
-                            mistake.</p>
+                        <h4>1. The real price, before paying</h4>
+                        <p>Each other plan on the plan page shows what moving to it costs today, with the unused days
+                            taken off ("With your unused days: $23.27 today"). <strong>How it's worked out</strong>
+                            opens the sum: the new plan, a discount code, the unused days of the current plan and the
+                            tax.</p>
                     </div>
                     <div class="step-item">
-                        <h4>2. The new plan replaces the old one</h4>
-                        <p style="color: var(--danger); font-weight: 700;">Important: the days left on the current plan
-                            are not added to the new plan.</p>
-                        <p>The new plan replaces the end date. For example, if a member has 10 days left and buys a
-                            30-day plan, they have exactly 30 days from the moment the payment goes through. The 10 days
-                            are lost.</p>
+                        <h4>2. Paying the difference</h4>
+                        <p>The member pays what's left, with any payment method. The new plan starts when the payment
+                            goes through and runs for its full length from that day. The invoice shows the unused days
+                            as a line taken off the price.</p>
                     </div>
                     <div class="step-item">
-                        <h4>3. The buyer agrees</h4>
-                        <p>The buyer must tick a box to say they understand the <strong>no refund policy</strong> and
-                            that the new plan replaces the old one. Only then can they continue to payment.
-                        </p>
+                        <h4>3. Or switching for free</h4>
+                        <p>When the unused days are worth as much as the new plan or more, the switch is free: no
+                            payment method, just a confirmation. The member gets as many whole days of the new plan as
+                            their credit buys. A discount code isn't used up on a free switch, so it stays for later.</p>
                     </div>
                 </div>
-                <p>During a free trial there's no warning: nothing was paid, so the new plan simply replaces the
-                    trial.</p>
+
+                <p><strong>Only money paid counts.</strong> Days from a free trial, days an admin gave and the part a
+                    discount code paid for are worth nothing, so a member never gets back more than they paid. Days
+                    left that weren't paid for are kept, on top of the new plan. Time is counted to the second, the
+                    way Stripe does it, and the credit is rounded down to the cent. When tax is added to prices, the
+                    credit is the price without the tax, and the new payment's tax is worked out again.</p>
+
+                <p><strong>Plans that renew with Stripe</strong> switch through Stripe. A window shows what Stripe
+                    will charge now, asked from Stripe itself. Stripe then charges the difference for the rest of the
+                    period, less the part of the old plan not used, and renews at the new price. Moving to a cheaper
+                    plan charges nothing now: Stripe keeps the rest toward the next payments. If the card is declined,
+                    nothing changes and the member gets a link to pay on Stripe. This needs the new plan's
+                    <strong>Stripe price ID</strong> (a recurring price, set on the plan); without one, the member is
+                    asked to turn off renewal in Manage billing first, and their unused days then count as above. A plan
+                    changed in Stripe's billing portal is followed here too.</p>
+
+                <p><strong>Teams:</strong> when the new plan has fewer seats than the people on the member's team, its
+                    card says how many would lose their seat. The ones who joined last lose access until a seat is
+                    free.</p>
+
+                <p>During a free trial nothing was paid, so there's nothing to take off: a plan bought then starts when
+                    the trial ends. Each switch goes in the activity log and sends the <code>plan.changed</code>
+                    webhook.</p>
             </section>
 
             <section id="discount-codes">
