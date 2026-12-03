@@ -1189,7 +1189,7 @@ footer .own-more div{grid-template-columns:repeat(3,minmax(0,1fr))}
     </div>
     <div class="mc-grid">
       <div class="panel mc rv" id="mc">
-        <div class="mc-top"><span>Pre-flight checklist · LaunchX 1.7.0</span><span class="all"><span class="pulse" aria-hidden="true"></span>All systems go</span></div>
+        <div class="mc-top"><span>Pre-flight checklist</span><span class="all"><span class="pulse" aria-hidden="true"></span>All systems go</span></div>
         <ol>
           <li><span class="t">T−12</span><span class="sys">Sign-in, passkeys, SSO, two-step</span><span class="st"><span class="w">STBY</span><span class="g">GO</span></span></li>
           <li><span class="t">T−11</span><span class="sys">Bot protection, rate limits, CSRF</span><span class="st"><span class="w">STBY</span><span class="g">GO</span></span></li>
@@ -2219,7 +2219,7 @@ cat: package.json: No such file or directory</span>
       <div class="step rv"><span class="tm">T−2</span><div><h3>Set it up</h3><p>Add your database details to config.php, then make the tables, the defaults and your admin account.</p></div>
         <div class="cmd"><pre id="c2"><span class="ln">cp config.example.php config.php</span><span class="ln">php migrate.php</span><span class="ln">php seed.php</span><span class="ln">php create-admin.php</span></pre><button class="copy" type="button" data-copy="c2" aria-label="Copy the setup commands"><svg aria-hidden="true"><use href="#i-copy"/></svg></button></div></div>
       <div class="step rv"><span class="tm">T−1</span><div><h3>Put it online</h3><p>Point your web server at the public folder, add the hourly task, and sign in. The deploy guide covers Nginx, Apache and Project OWN.</p></div>
-        <div class="cmd"><pre id="c3"><span class="ln"><span class="cm"># the hourly task</span></span><span class="ln">0 * * * * php /path/to/launch-x/cron.php</span></pre><button class="copy" type="button" data-copy="c3" aria-label="Copy the hourly task line"><svg aria-hidden="true"><use href="#i-copy"/></svg></button></div></div>
+        <div class="cmd"><pre id="c3"><span class="ln"><span class="cm"># the hourly task, with CRON_SECRET from config.php</span></span><span class="ln">curl -s "https://app.example.com/<wbr>run-cron?key=YOUR_CRON_SECRET"</span></pre><button class="copy" type="button" data-copy="c3" aria-label="Copy the hourly task line"><svg aria-hidden="true"><use href="#i-copy"/></svg></button></div></div>
     </div>
     <p class="note">No account ever ships with a known password. Updating is <code>git pull</code> then <code>php migrate.php</code>. Full guide: <a href="https://github.com/zaimzamzuri/launch-x/blob/main/docs/DEPLOY.md">docs/DEPLOY.md</a>.</p>
   </div>
