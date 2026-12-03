@@ -5,7 +5,7 @@
 //
 //   php tests/run.php [app-url] [group ...]      e.g.  php tests/run.php http://127.0.0.1:8091 sso
 //
-// Groups: auth, sso, payments, mail, admin, api, billing, invoices, affiliates, teams, i18n, limits, broadcasts, passkeys, plans (default: all). Only run this against a TEST database: it deletes users
+// Groups: auth, sso, payments, mail, admin, api, billing, invoices, affiliates, teams, i18n, limits, broadcasts, passkeys, plans, backups (default: all). Only run this against a TEST database: it deletes users
 // whose email ends in @example.test and rewrites the sign-in settings.
 
 if (PHP_SAPI !== 'cli') {
@@ -13,7 +13,7 @@ if (PHP_SAPI !== 'cli') {
 }
 
 $APP = rtrim($argv[1] ?? 'http://127.0.0.1:8091', '/');
-$GROUPS = array_slice($argv, 2) ?: ['auth', 'sso', 'payments', 'mail', 'admin', 'api', 'billing', 'invoices', 'affiliates', 'teams', 'i18n', 'limits', 'broadcasts', 'passkeys', 'plans'];
+$GROUPS = array_slice($argv, 2) ?: ['auth', 'sso', 'payments', 'mail', 'admin', 'api', 'billing', 'invoices', 'affiliates', 'teams', 'i18n', 'limits', 'broadcasts', 'passkeys', 'plans', 'backups'];
 
 require __DIR__ . '/../config.php';
 require __DIR__ . '/../database.php';
@@ -4711,6 +4711,369 @@ if (in_array('plans', $GROUPS, true)) {
         }
     }
     fresh_limits();
+}
+
+if (in_array('backups', $GROUPS, true)) {
+    require_once __DIR__ . '/../services/Webhooks.php';
+    require_once __DIR__ . '/../services/Backups.php';
+    require_once __DIR__ . '/../services/Offsite.php';
+    $BK = ROOT_PATH . '/backups';
+    $bkKeys = ['backup_offsite', 'backup_s3_endpoint', 'backup_s3_region', 'backup_s3_bucket', 'backup_s3_folder', 'backup_s3_access_key', 'backup_s3_secret',
+        'backup_sftp_host', 'backup_sftp_port', 'backup_sftp_user', 'backup_sftp_password', 'backup_sftp_private_key', 'backup_sftp_fingerprint', 'backup_sftp_folder',
+        'backup_encrypt_password', 'backup_offsite_db_keep', 'backup_offsite_files_keep', 'backup_db_keep', 'webhooks_enabled', 'webhook_url', 'webhook_events', 'lx_restore_probe'];
+    $bkWas = [];
+    foreach ($bkKeys as $k) {
+        $bkWas[$k] = setting_fresh($k);
+    }
+    // Start with no offsite copies, whatever an earlier run left
+    set_setting('backup_offsite', '');
+    set_setting('backup_encrypt_password', '');
+    @unlink("$BK/.offsite.json");
+    foreach (array_merge(glob("$BK/db/from_my_laptop*.sql") ?: [], glob("$BK/db/sealed*.sql") ?: [], glob("$BK/db/lx_*.sql") ?: []) as $f) {
+        unlink($f); // files only these checks make
+    }
+    $bkLocalBefore = array_map('basename', glob("$BK/db/*.sql") ?: []);
+    // The message the page shows, for a failed check
+    $said = fn($r) => preg_match_all('#<div class="alert alert-(?:success|error)">(.*?)</div>#s', $r['body'], $m)
+        ? trim(preg_replace('/\s+/', ' ', html_entity_decode(strip_tags(implode(' | ', $m[1])), ENT_QUOTES))) : '(no message, status ' . $r['status'] . ')';
+    $forget = function () {
+        $c = &settings_cache();
+        $c = [];
+    };
+    $newest = function () use ($BK) {
+        $f = glob("$BK/db/*.sql") ?: [];
+        usort($f, fn($a, $b) => filemtime($b) <=> filemtime($a) ?: strcmp($b, $a));
+        return $f ? basename($f[0]) : null;
+    };
+    $runDb = function (Browser $b) use ($APP) {
+        $page = $b->get("$APP/admin/backups");
+        sleep(1); // backups are named to the second
+        return $b->post("$APP/admin/backups/run", ['_csrf' => Browser::csrf($page['body']), 'type' => 'db']);
+    };
+
+    section("backups: S3 requests signed exactly as AWS's own examples");
+    $sec = 'wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY';
+    $e = hash('sha256', '');
+    $d = '20130524T000000Z';
+    $h = 'examplebucket.s3.amazonaws.com';
+    check('GET Object (with a Range header)', Offsite::sign('GET', '/test.txt', [], ['host' => $h, 'range' => 'bytes=0-9', 'x-amz-content-sha256' => $e, 'x-amz-date' => $d], $e, 'us-east-1', $sec, $d)['signature']
+        === 'f0e8bdb87c964420e857bd35b5d6ed310bd44f0170aba48dd91039c6036bdb41');
+    $p = hash('sha256', 'Welcome to Amazon S3.');
+    check('PUT Object (a key with a $ in it, and a payload)', Offsite::sign('PUT', '/test%24file.text', [], ['date' => 'Fri, 24 May 2013 00:00:00 GMT', 'host' => $h, 'x-amz-date' => $d, 'x-amz-storage-class' => 'REDUCED_REDUNDANCY', 'x-amz-content-sha256' => $p], $p, 'us-east-1', $sec, $d)['signature']
+        === '98ad721746da40c64f1a55b78f14c238d841ea1380cd77a1b5971af0ece108bd');
+    check('GET Bucket Lifecycle (a query with no value)', Offsite::sign('GET', '/', ['lifecycle' => ''], ['host' => $h, 'x-amz-content-sha256' => $e, 'x-amz-date' => $d], $e, 'us-east-1', $sec, $d)['signature']
+        === 'fea454ca298b7da1c68078a5d1bdbfbbe0d65c699e0f91ac7a200a0136783543');
+    check('Get Bucket (List Objects, the query sorted)', Offsite::sign('GET', '/', ['prefix' => 'J', 'max-keys' => '2'], ['host' => $h, 'x-amz-content-sha256' => $e, 'x-amz-date' => $d], $e, 'us-east-1', $sec, $d)['signature']
+        === '34b48302e7b5fa45bde8084f4b7868a86f0a534bc59db6670ed5711ef69dc6f7');
+
+    section('backups: sealed copies');
+    $plainF = tempnam(sys_get_temp_dir(), 'lxbk');
+    file_put_contents($plainF, random_bytes(2621440) . "the end\n"); // 2.5 MiB: three chunks
+    $sealedF = $plainF . '.enc';
+    $openF = $plainF . '.open';
+    Backups::seal($plainF, $sealedF, 'a long test passphrase');
+    Backups::open($sealedF, $openF, 'a long test passphrase');
+    check('a sealed copy opens to the same bytes', hash_file('sha256', $openF) === hash_file('sha256', $plainF) && Backups::isSealed($sealedF) && !Backups::isSealed($plainF));
+    check('and hides them (none of it reads the same)', strpos((string) file_get_contents($sealedF), 'the end') === false);
+    $try = function ($file, $pass) use ($openF) {
+        @unlink($openF);
+        try {
+            Backups::open($file, $openF, $pass);
+            return 'opened';
+        } catch (Throwable $ex) {
+            return $ex->getMessage() . (is_file($openF) ? ' (left a file)' : '');
+        }
+    };
+    check('the wrong passphrase is told plainly', $try($sealedF, 'not the passphrase') === "The passphrase doesn't open this copy.");
+    $bad = (string) file_get_contents($sealedF);
+    $bad[1600000] = chr(ord($bad[1600000]) ^ 1);
+    file_put_contents($sealedF . '.x', $bad);
+    check('one changed byte in the middle and it does not open (nothing half-opened is left)', $try($sealedF . '.x', 'a long test passphrase') === 'This copy was changed or is damaged.');
+    $whole = (string) file_get_contents($sealedF);
+    $hd = 26;            // "LXBACKUP1\n" and the salt
+    $ck = 33 + 1048576;  // a whole chunk: length, last flag, nonce, tag, 1 MiB sealed
+    file_put_contents($sealedF . '.x', substr($whole, 0, $hd + $ck));
+    check('nor a copy cut short, even at the end of a chunk', str_contains($try($sealedF . '.x', 'a long test passphrase'), 'cut short'));
+    file_put_contents($sealedF . '.x', substr($whole, 0, $hd) . substr($whole, $hd + $ck, $ck) . substr($whole, $hd, $ck) . substr($whole, $hd + 2 * $ck));
+    check('nor one with its chunks put back in another order', $try($sealedF . '.x', 'a long test passphrase') !== 'opened');
+    file_put_contents($sealedF . '.x', $whole . 'more');
+    check('nor one with something added at the end', $try($sealedF . '.x', 'a long test passphrase') === 'This copy was changed or is damaged.');
+    foreach ([$plainF, $sealedF, $sealedF . '.x', $openF] as $f) {
+        @unlink($f);
+    }
+
+    section('backups: restoring the database');
+    fresh_limits();
+    $bka = make_user('bk-admin@example.test', ['name' => 'Backup Admin', 'role' => 'Admin']);
+    make_user('bk-before@example.test', ['name' => 'Before Restore']);
+    set_setting('lx_restore_probe', 'before');
+    $b = new Browser();
+    login($b, 'bk-admin@example.test', 'correct horse battery');
+    $r = $runDb($b);
+    $F = $newest();
+    check('"Back up database now" makes one', body_has($r, 'Database backup completed successfully.') && $F !== null && !in_array($F, $bkLocalBefore, true), $said($r));
+    check('the list offers to restore it', body_has($r, 'admin/backups/restore?file=' . urlencode($F)));
+    q("DELETE FROM users WHERE email = 'bk-before@example.test'");
+    make_user('bk-after@example.test', ['name' => 'After Backup']);
+    set_setting('lx_restore_probe', 'after');
+    $form = $b->get("$APP/admin/backups/restore?file=" . urlencode($F));
+    check('Restore asks first, saying what it does', body_has($form, 'Restore this backup?') && body_has($form, $F) && body_has($form, 'a copy of the database as it is now') && body_has($form, 'name="password"'));
+    $r = $b->post("$APP/admin/backups/restore", ['_csrf' => Browser::csrf($form['body']), 'file' => $F, 'password' => 'correct horse battery', 'confirm' => 'yes']);
+    check('it wants RESTORE typed', body_has($r, 'Type RESTORE to confirm.') && setting_fresh('lx_restore_probe') === 'after');
+    $r = $b->post("$APP/admin/backups/restore", ['_csrf' => Browser::csrf($r['body']), 'file' => $F, 'password' => 'not my password', 'confirm' => 'RESTORE']);
+    check('and the admin\'s password', body_has($r, "That isn't your password.") && setting_fresh('lx_restore_probe') === 'after');
+    $beforeCopies = glob("$BK/db/*_before-restore_*.sql") ?: [];
+    $r = $b->post("$APP/admin/backups/restore", ['_csrf' => Browser::csrf($r['body']), 'file' => $F, 'password' => 'correct horse battery', 'confirm' => 'restore']);
+    $safety = array_values(array_diff(glob("$BK/db/*_before-restore_*.sql") ?: [], $beforeCopies));
+    check('then the database is back as it was', body_has($r, 'Restored ' . $F . '.') && setting_fresh('lx_restore_probe') === 'before'
+        && row("SELECT id FROM users WHERE email = 'bk-before@example.test'") && !row("SELECT id FROM users WHERE email = 'bk-after@example.test'"));
+    check('with a copy of it as it was just before, named in the message', count($safety) === 1 && body_has($r, basename($safety[0] ?? 'none')));
+    check('the admin stays signed in, on the Backups page', path_of($r) === '/admin/backups');
+    check('and it is in the activity log', (bool) row("SELECT id FROM admin_log WHERE action = 'backup.restored' AND target_label = ?", [$F]));
+    $S1 = basename($safety[0] ?? 'none');
+    $form = $b->get("$APP/admin/backups/restore?file=" . urlencode($S1));
+    $r = $b->post("$APP/admin/backups/restore", ['_csrf' => Browser::csrf($form['body']), 'file' => $S1, 'password' => 'correct horse battery', 'confirm' => 'RESTORE']);
+    check('restoring that copy undoes it', body_has($r, 'Restored ' . $S1) && setting_fresh('lx_restore_probe') === 'after' && row("SELECT id FROM users WHERE email = 'bk-after@example.test'"));
+
+    // An older backup: one migration it hasn't had yet (mysqldump's rows, or the PHP dump's)
+    fresh_limits();
+    $old = (string) file_get_contents("$BK/db/$F");
+    $last = basename(max(glob(ROOT_PATH . '/database/migrations/*.php')), '.php');
+    $lq = preg_quote($last, '/');
+    $older = preg_replace("/,?\\s*\\(\\d+,'$lq',\\d+,'[^']*'\\)/", '', $old, 1, $cut);
+    if (!$cut) {
+        $older = preg_replace("/^INSERT INTO `migrations` \\([^)]*\\) VALUES \\('\\d+', '$lq',[^\\n]*\\n/m", '', $old, 1, $cut);
+    }
+    file_put_contents("$BK/db/lx_older_backup.sql", $older);
+    $form = $b->get("$APP/admin/backups/restore?file=lx_older_backup.sql");
+    $r = $b->post("$APP/admin/backups/restore", ['_csrf' => Browser::csrf($form['body']), 'file' => 'lx_older_backup.sql', 'password' => 'correct horse battery', 'confirm' => 'RESTORE']);
+    check('an older backup gets the database changes made since', $cut === 1 && body_has($r, '1 newer database change was applied on top.') && row("SELECT id FROM migrations WHERE migration = ?", [$last]));
+
+    // A backup that breaks half-way: the database is put back as it was
+    file_put_contents("$BK/db/lx_broken_backup.sql", "CREATE TABLE `users` (id INT);\nCREATE TABLE `settings` (id INT);\nTHIS IS NOT SQL;\n");
+    $users = (int) q("SELECT COUNT(*) FROM users")->fetchColumn();
+    $form = $b->get("$APP/admin/backups/restore?file=lx_broken_backup.sql");
+    $r = $b->post("$APP/admin/backups/restore", ['_csrf' => Browser::csrf($form['body']), 'file' => 'lx_broken_backup.sql', 'password' => 'correct horse battery', 'confirm' => 'RESTORE']);
+    check('a backup that fails half-way changes nothing', body_has($r, 'could not be read in, so nothing changed') && (int) q("SELECT COUNT(*) FROM users")->fetchColumn() === $users && setting_fresh('lx_restore_probe') === 'before');
+    file_put_contents("$BK/db/lx_not_ours.sql", "CREATE TABLE `cats` (id INT);\n");
+    $form = $b->get("$APP/admin/backups/restore?file=lx_not_ours.sql");
+    check("a file that isn't a LaunchX backup can't be restored", body_has($form, "doesn't look like a database backup of a LaunchX site") && !body_has($form, 'name="confirm"'));
+    check('a path out of the backups folder is not found', $b->request('GET', "$APP/admin/backups/restore?file=" . urlencode('../../config.php'))['status'] === 404
+        && $b->request('GET', "$APP/admin/backups/restore?file=" . urlencode('../files/x.sql'))['status'] === 404);
+    make_user('bk-member@example.test', ['name' => 'Backup Member']);
+    $u = new Browser();
+    login($u, 'bk-member@example.test', 'correct horse battery');
+    check('a member gets 403 there, and a guest the sign-in page', $u->request('GET', "$APP/admin/backups/restore?file=" . urlencode($F))['status'] === 403
+        && path_of((new Browser())->get("$APP/admin/backups/restore?file=" . urlencode($F))) === '/login');
+    fresh_limits();
+    for ($i = 0; $i < 5; $i++) {
+        $r = $b->post("$APP/admin/backups/restore", ['_csrf' => Browser::csrf($b->get("$APP/admin/backups/restore?file=" . urlencode($F))['body']), 'file' => $F, 'password' => 'guess ' . $i, 'confirm' => 'RESTORE']);
+    }
+    $r = $b->post("$APP/admin/backups/restore", ['_csrf' => Browser::csrf($r['body']), 'file' => $F, 'password' => 'correct horse battery', 'confirm' => 'RESTORE']);
+    check('passwords can be tried five times in 15 minutes', body_has($r, 'Too many tries.'));
+    fresh_limits();
+
+    section('backups: uploading one');
+    // A small one (the test database's own backup can be bigger than PHP's default upload limit)
+    $mini = sys_get_temp_dir() . '/lx-mini.sql';
+    file_put_contents($mini, "-- A LaunchX backup, cut down\nCREATE TABLE `users` (id INT);\nCREATE TABLE `settings` (`key` VARCHAR(100), `value` TEXT);\nINSERT INTO `settings` VALUES ('app_name','Mini');\n");
+    $page = $b->get("$APP/admin/backups");
+    check('the Database backups card takes an upload', body_has($page, 'action="' . url('admin/backups/upload') . '"') || body_has($page, 'admin/backups/upload'));
+    $r = $b->post("$APP/admin/backups/upload", ['_csrf' => Browser::csrf($page['body']), 'backup' => new CURLFile($mini, 'application/sql', 'from my laptop.sql')]);
+    check('a .sql backup from the computer is added, with a safe name', body_has($r, 'Added from_my_laptop.sql') && is_file("$BK/db/from_my_laptop.sql") && hash_file('sha256', "$BK/db/from_my_laptop.sql") === hash_file('sha256', $mini), $said($r));
+    $r = $b->post("$APP/admin/backups/upload", ['_csrf' => Browser::csrf($r['body']), 'backup' => new CURLFile($mini, 'application/sql', 'from my laptop.sql')]);
+    check('the same name again is kept apart, not written over', body_has($r, 'Added from_my_laptop_2.sql') && is_file("$BK/db/from_my_laptop_2.sql"), $said($r));
+    Backups::seal($mini, sys_get_temp_dir() . '/lx-up.sql.enc', 'upload passphrase 1');
+    $r = $b->post("$APP/admin/backups/upload", ['_csrf' => Browser::csrf($r['body']), 'backup' => new CURLFile(sys_get_temp_dir() . '/lx-up.sql.enc', 'application/octet-stream', 'sealed.sql.enc'), 'passphrase' => 'wrong passphrase']);
+    check('a sealed one needs its passphrase', body_has($r, "The passphrase doesn't open this copy.") && !is_file("$BK/db/sealed.sql") && !glob("$BK/db/.upload-*"), $said($r));
+    $r = $b->post("$APP/admin/backups/upload", ['_csrf' => Browser::csrf($r['body']), 'backup' => new CURLFile(sys_get_temp_dir() . '/lx-up.sql.enc', 'application/octet-stream', 'sealed.sql.enc'), 'passphrase' => 'upload passphrase 1']);
+    check('and is opened with it', body_has($r, 'Added sealed.sql') && hash_file('sha256', "$BK/db/sealed.sql") === hash_file('sha256', $mini), $said($r));
+    @unlink($mini);
+    $r = $b->post("$APP/admin/backups/upload", ['_csrf' => Browser::csrf($r['body']), 'backup' => new CURLFile("$BK/db/lx_not_ours.sql", 'application/sql', 'cats.sql')]);
+    check("a .sql that isn't a LaunchX backup is refused", body_has($r, "doesn't look like a database backup") && !is_file("$BK/db/cats.sql"));
+    $r = $b->post("$APP/admin/backups/upload", ['_csrf' => Browser::csrf($r['body']), 'backup' => new CURLFile(ROOT_PATH . '/config.example.php', 'text/plain', 'config.php')]);
+    check('and so is any other kind of file', body_has($r, 'Upload a database backup') && !glob("$BK/db/config*"));
+    @unlink(sys_get_temp_dir() . '/lx-up.sql.enc');
+
+    section('backups: offsite copies on S3-compatible storage');
+    idp('/_control/s3', ['key' => 'AKIDLXTEST', 'secret' => 'lx/test+secret', 'region' => 'eu-test-1', 'bucket' => 'lx-backups', 'page' => 2]);
+    set_setting('webhooks_enabled', '1');
+    set_setting('webhook_url', "$IDP/hooks");
+    set_setting('webhook_events', 'backup.failed');
+    set_setting('backup_encrypt_password', '');
+    $s3form = ['backup_offsite' => 's3', 'backup_s3_endpoint' => "$IDP/s3", 'backup_s3_region' => 'eu-test-1', 'backup_s3_bucket' => 'lx-backups', 'backup_s3_folder' => 'site one',
+        'backup_s3_access_key' => 'AKIDLXTEST', 'backup_s3_secret' => 'lx/test+secret', 'backup_offsite_db_keep' => '30', 'backup_offsite_files_keep' => '8', 'then' => 'test'];
+    $offsite = function (array $fields) use ($b, $APP) {
+        $page = $b->get("$APP/admin/backups");
+        return $b->post("$APP/admin/backups/offsite", ['_csrf' => Browser::csrf($page['body'])] + $fields);
+    };
+    $r = $offsite($s3form);
+    $reqs = idp('/_control/s3')['requests'] ?? [];
+    check('"Save and test" sends a file, lists it, reads it back and deletes it', body_has($r, 'Saved, and it works: a test file was sent to the bucket lx-backups on 127.0.0.1')
+        && implode(',', array_column($reqs, 'method')) === 'PUT,GET,GET,DELETE' && !(idp('/_control/s3')['objects'] ?? [1]));
+    check('every request was signed, and the folder is in the key', str_starts_with($reqs[0]['key'] ?? '', 'site one/db/launchx-check-'));
+    check('the secret is saved but never shown again, nor logged', setting_fresh('backup_s3_secret') === 'lx/test+secret' && !body_has($b->get("$APP/admin/backups"), 'lx/test+secret')
+        && !str_contains((string) (row("SELECT detail FROM admin_log WHERE target_label = 'offsite copies' ORDER BY id DESC LIMIT 1")['detail'] ?? 'lx/test+secret'), 'lx/test+secret'));
+    $r = $offsite(['backup_s3_secret' => 'not the secret'] + $s3form);
+    check('a wrong secret is told plainly', body_has($r, "Saved, but the test failed. Sending a test file failed: The secret access key isn't the one for that access key ID."));
+    $r = $offsite(['backup_s3_region' => 'us-east-1'] + $s3form);
+    check('so is a wrong region', body_has($r, 'The region is wrong for this bucket'));
+    $r = $offsite(['backup_s3_bucket' => 'someone-elses'] + $s3form);
+    check('and a bucket that is not there', body_has($r, "There's no bucket with that name there."));
+    $r = $offsite(['backup_s3_endpoint' => 'http://storage.example.com'] + $s3form);
+    check('an endpoint without https is refused and not saved', body_has($r, 'The endpoint must be an https:// address') && setting_fresh('backup_s3_endpoint') === "$IDP/s3");
+    $r = $offsite(['backup_encrypt_password' => 'too short'] + $s3form);
+    check('so is a passphrase shorter than 12 characters', body_has($r, 'at least 12 characters') && setting_fresh('backup_encrypt_password') === '');
+    $r = $offsite(['then' => 'save'] + $s3form);
+    $r = $runDb($b);
+    $F2 = $newest();
+    $objs = idp('/_control/s3')['objects'] ?? [];
+    check('each backup now sends a copy, and says so', body_has($r, 'Database backup completed successfully. A copy was sent to the bucket lx-backups on 127.0.0.1.')
+        && isset($objs["site one/db/$F2"]) && $objs["site one/db/$F2"]['size'] === filesize("$BK/db/$F2"));
+    check('the page shows the last copy', body_has($b->get("$APP/admin/backups"), 'copy sent'));
+    $r = $offsite(['then' => 'save'] + ['backup_encrypt_password' => 'seal these copies please'] + $s3form);
+    $r = $runDb($b);
+    $F3 = $newest();
+    $sealedCopy = sys_get_temp_dir() . "/lx-fake-s3/lx-backups/site one/db/$F3.enc";
+    check('with a passphrase, the copy is sealed before it leaves', is_file($sealedCopy) && Backups::isSealed($sealedCopy) && !isset((idp('/_control/s3')['objects'] ?? [])["site one/db/$F3"]));
+    Backups::open($sealedCopy, sys_get_temp_dir() . '/lx-check.sql', 'seal these copies please');
+    check('and opens to the same backup', hash_file('sha256', sys_get_temp_dir() . '/lx-check.sql') === hash_file('sha256', "$BK/db/$F3"));
+    @unlink(sys_get_temp_dir() . '/lx-check.sql');
+    $r = $offsite(['then' => 'save'] + ['backup_offsite_db_keep' => '2'] + $s3form);
+    $runDb($b);
+    $dbObjs = array_filter(array_keys(idp('/_control/s3')['objects'] ?? []), fn($k) => str_starts_with($k, 'site one/db/'));
+    $lists = array_filter(idp('/_control/s3')['requests'] ?? [], fn($q) => $q['method'] === 'GET' && in_array('continuation-token', $q['query'], true));
+    check('only the newest copies are kept there (over pages of the list)', count($dbObjs) === 2 && !in_array("site one/db/$F2", $dbObjs, true) && $lists);
+    $page = $b->get("$APP/admin/backups?remote=1");
+    check('"See the copies there" lists them, sealed ones marked', body_has($page, 'Copies on the bucket lx-backups') && body_has($page, "$F3.enc") && body_has($page, 'sealed') && body_has($page, 'On this server'));
+    unlink("$BK/db/$F3");
+    $page = $b->get("$APP/admin/backups?remote=1");
+    $r = $b->post("$APP/admin/backups/fetch", ['_csrf' => Browser::csrf($page['body']), 'type' => 'db', 'name' => "$F3.enc"]);
+    check('a copy can be brought back, opened with the saved passphrase', body_has($r, "Brought back $F3 from the bucket lx-backups") && is_file("$BK/db/$F3")
+        && Backups::looksLikeOurs("$BK/db/$F3") && body_has($r, 'admin/backups/restore?file=' . urlencode($F3)));
+    unlink("$BK/db/$F3");
+    $r = $offsite(['then' => 'save'] + ['forget_backup_encrypt_password' => '1'] + $s3form);
+    $page = $b->get("$APP/admin/backups?remote=1");
+    check('without it saved, the page asks for it', setting_fresh('backup_encrypt_password') === '' && body_has($page, 'name="passphrase"'));
+    $r = $b->post("$APP/admin/backups/fetch", ['_csrf' => Browser::csrf($page['body']), 'type' => 'db', 'name' => "$F3.enc", 'passphrase' => 'a wrong passphrase']);
+    check('a wrong one brings nothing back', body_has($r, "The passphrase doesn't open this copy.") && !is_file("$BK/db/$F3"));
+    $r = $b->post("$APP/admin/backups/fetch", ['_csrf' => Browser::csrf($r['body']), 'type' => 'db', 'name' => "$F3.enc", 'passphrase' => 'seal these copies please']);
+    check('the right one does', body_has($r, "Brought back $F3") && is_file("$BK/db/$F3"));
+    $r = $b->post("$APP/admin/backups/fetch", ['_csrf' => Browser::csrf($r['body']), 'type' => 'db', 'name' => '../../config.php']);
+    check("a name that isn't a backup's is refused", body_has($r, "That isn't a backup's name."));
+    idp('/_control/s3/set', ['fail' => ['PUT']]);
+    q("DELETE FROM webhook_deliveries WHERE event = 'backup.failed'");
+    $r = $runDb($b);
+    check('when the storage fails, the backup is kept and the page says what failed', body_has($r, 'Database backup completed, but its copy to the bucket lx-backups on 127.0.0.1 failed: The storage answered 500 InternalError')
+        && body_has($b->get("$APP/admin/backups"), 'the last copy failed'));
+    $hook = row("SELECT payload FROM webhook_deliveries WHERE event = 'backup.failed' ORDER BY id DESC LIMIT 1");
+    $hd = json_decode((string) ($hook['payload'] ?? ''), true)['data'] ?? [];
+    check('and the backup.failed webhook tells your server', ($hd['kind'] ?? '') === 'db' && ($hd['step'] ?? '') === 'Offsite copy' && str_contains((string) ($hd['error'] ?? ''), 'InternalError'));
+    idp('/_control/s3/set', ['fail' => []]);
+
+    // Big files go in parts (made small here to try it)
+    $forget();
+    Offsite::$multipartOver = 1000;
+    Offsite::$partSize = 400;
+    $big = "$BK/db/lx_multipart_check.sql";
+    file_put_contents($big, random_bytes(2500));
+    idp('/_control/s3', ['key' => 'AKIDLXTEST', 'secret' => 'lx/test+secret', 'region' => 'eu-test-1', 'bucket' => 'lx-backups', 'page' => 2]);
+    Offsite::send($big, 'db');
+    $reqs = idp('/_control/s3')['requests'] ?? [];
+    $parts = array_filter($reqs, fn($q) => $q['method'] === 'PUT' && in_array('partNumber', $q['query'], true));
+    check('a big file goes in parts, put back together exactly', count($parts) === 7 && hash_file('sha256', sys_get_temp_dir() . '/lx-fake-s3/lx-backups/site one/db/lx_multipart_check.sql') === hash_file('sha256', $big));
+    idp('/_control/s3/set', ['fail' => ['PUT']]);
+    try {
+        Offsite::send($big, 'db');
+        $threw = false;
+    } catch (Throwable $ex) {
+        $threw = true;
+    }
+    $last = array_slice(idp('/_control/s3')['requests'] ?? [], -1)[0] ?? [];
+    check('and when a part fails, the upload is thrown away', $threw && $last['method'] === 'DELETE' && in_array('uploadId', $last['query'], true) && !glob(sys_get_temp_dir() . '/lx-fake-s3/.uploads/*', GLOB_ONLYDIR));
+    idp('/_control/s3/set', ['fail' => []]);
+    Offsite::$multipartOver = 67108864;
+    Offsite::$partSize = 16777216;
+    unlink($big);
+
+    $page = $b->get("$APP/admin/backups");
+    $r = $b->post("$APP/admin/backups/run", ['_csrf' => Browser::csrf($page['body']), 'type' => 'files']);
+    $zips = glob("$BK/files/*.zip") ?: [];
+    usort($zips, fn($a, $b2) => filemtime($b2) <=> filemtime($a));
+    $Z = $zips ? basename($zips[0]) : 'none';
+    $zo = idp('/_control/s3')['objects'] ?? [];
+    check('file backups send a copy too', body_has($r, 'Files backup completed successfully. A copy was sent to') && isset($zo["site one/files/$Z"]) && $zo["site one/files/$Z"]['size'] === filesize("$BK/files/$Z"));
+    $za = new ZipArchive();
+    $za->open("$BK/files/$Z");
+    $hasBackups = false;
+    for ($i = 0; $i < $za->numFiles; $i++) {
+        $hasBackups = $hasBackups || str_starts_with((string) $za->getNameIndex($i), 'backups/');
+    }
+    check('and the backups folder is never inside one', !$hasBackups && $za->locateName('index.php') === false && $za->locateName('public/index.php') !== false);
+    $za->close();
+    @unlink("$BK/files/$Z");
+
+    $lxSftp = getenv('LX_SFTP');
+    if ($lxSftp) {
+        section('backups: offsite copies on an SFTP server');
+        [$sh, $sp] = explode(':', $lxSftp);
+        $home = '/home/' . getenv('LX_SFTP_USER');
+        exec('rm -rf ' . escapeshellarg("$home/lx-test"));
+        $sfForm = ['backup_offsite' => 'sftp', 'backup_sftp_host' => $sh, 'backup_sftp_port' => $sp, 'backup_sftp_user' => getenv('LX_SFTP_USER'),
+            'backup_sftp_password' => getenv('LX_SFTP_PASS'), 'backup_sftp_folder' => 'lx-test/site backups', 'backup_sftp_fingerprint' => getenv('LX_SFTP_FP'),
+            'backup_offsite_db_keep' => '2', 'then' => 'test'];
+        $r = $offsite($sfForm);
+        check('"Save and test" works over SFTP with a password and the host key checked (a folder with a space in it)', body_has($r, 'Saved, and it works: a test file was sent to ' . getenv('LX_SFTP_USER') . '@' . $sh), $said($r));
+        $r = $offsite(['backup_sftp_fingerprint' => 'SHA256:' . rtrim(base64_encode(hash('sha256', 'another server', true)), '=')] + $sfForm);
+        check('a server whose host key is not the one pinned gets nothing', body_has($r, "doesn't match the fingerprint") && !glob("$home/lx-test/site backups/db/*"));
+        $r = $offsite(['backup_sftp_password' => 'wrong password'] + $sfForm);
+        check('a wrong password is told plainly', body_has($r, "The server didn't accept the user name with that password or key."));
+        $r = $offsite(['backup_sftp_private_key' => '-----BEGIN OPENSSH PRIVATE KEY-----' . "\n" . 'b3BlbnNzaC1rZXktdjEAAAAACmFlczI1Ni1jdHIAAAAGYmNyeXB0ENCRYPTED' . "\n-----END OPENSSH PRIVATE KEY-----"] + $sfForm);
+        check('a key with a passphrase is refused when saving', body_has($r, 'That key has a passphrase'));
+        $sfKey = $sfForm;
+        unset($sfKey['backup_sftp_password']);
+        $r = $offsite(['forget_backup_sftp_password' => '1', 'backup_sftp_private_key' => (string) file_get_contents(getenv('LX_SFTP_KEY'))] + $sfKey);
+        check('a private key works instead of the password', body_has($r, 'Saved, and it works') && setting_fresh('backup_sftp_password') === '' && setting_fresh('backup_sftp_private_key') !== '', $said($r));
+        $offsite(['then' => 'save'] + ['backup_encrypt_password' => 'seal these copies please'] + $sfKey);
+        $runDb($b);
+        $G1 = $newest();
+        $r = $runDb($b);
+        $G2 = $newest();
+        $remoteFiles = array_map('basename', glob("$home/lx-test/site backups/db/*") ?: []);
+        sort($remoteFiles);
+        check('each backup sends a sealed copy, completed before it is listed', body_has($r, 'A copy was sent to ' . getenv('LX_SFTP_USER') . '@' . $sh) && in_array("$G2.enc", $remoteFiles, true)
+            && Backups::isSealed("$home/lx-test/site backups/db/$G2.enc") && !preg_grep('/\.part$/', $remoteFiles), $said($r) . ' / ' . implode(',', $remoteFiles));
+        $runDb($b);
+        $G3 = $newest();
+        $remoteFiles = array_map('basename', glob("$home/lx-test/site backups/db/*") ?: []);
+        check('only the newest are kept there', count($remoteFiles) === 2 && !in_array("$G1.enc", $remoteFiles, true) && in_array("$G3.enc", $remoteFiles, true), implode(',', $remoteFiles));
+        $page = $b->get("$APP/admin/backups?remote=1");
+        check('the copies there are listed', body_has($page, 'Copies on ' . getenv('LX_SFTP_USER') . '@' . $sh) && body_has($page, "$G3.enc"), $said($page));
+        unlink("$BK/db/$G3");
+        $r = $b->post("$APP/admin/backups/fetch", ['_csrf' => Browser::csrf($page['body']), 'type' => 'db', 'name' => "$G3.enc"]);
+        check('and brought back', body_has($r, "Brought back $G3") && Backups::looksLikeOurs("$BK/db/$G3"), $said($r));
+        exec('rm -rf ' . escapeshellarg("$home/lx-test"));
+    } else {
+        echo "  (SFTP checks skipped: set LX_SFTP=host:port, LX_SFTP_USER, LX_SFTP_PASS, LX_SFTP_KEY and LX_SFTP_FP to run them)\n";
+    }
+
+    // Put it all back
+    foreach ($bkWas as $k => $v) {
+        if ($v === null) {
+            q("DELETE FROM settings WHERE `key` = ?", [$k]);
+        } else {
+            set_setting($k, $v);
+        }
+    }
+    foreach (glob("$BK/db/*.sql") ?: [] as $f) {
+        if (!in_array(basename($f), $bkLocalBefore, true)) {
+            unlink($f);
+        }
+    }
+    @unlink("$BK/.offsite.json");
+    q("DELETE FROM users WHERE email LIKE 'bk-%@example.test'");
+    q("DELETE FROM webhook_deliveries WHERE event = 'backup.failed'");
+    idp('/_control/s3', ['key' => '', 'bucket' => '']);
 }
 
 function setting_fresh($k)

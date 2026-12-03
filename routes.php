@@ -664,6 +664,61 @@ post(
     ]
 );
 
+post(
+    'admin/backups/offsite',
+    [BackupController::class, 'saveOffsite'],
+    [
+        'authMiddleware',
+        function () {
+            roleMiddleware('Admin');
+        }
+    ]
+);
+
+post(
+    'admin/backups/fetch',
+    [BackupController::class, 'fetch'],
+    [
+        'authMiddleware',
+        function () {
+            roleMiddleware('Admin');
+        }
+    ]
+);
+
+post(
+    'admin/backups/upload',
+    [BackupController::class, 'upload'],
+    [
+        'authMiddleware',
+        function () {
+            roleMiddleware('Admin');
+        }
+    ]
+);
+
+get(
+    'admin/backups/restore',
+    [BackupController::class, 'restoreForm'],
+    [
+        'authMiddleware',
+        function () {
+            roleMiddleware('Admin');
+        }
+    ]
+);
+
+post(
+    'admin/backups/restore',
+    [BackupController::class, 'restore'],
+    [
+        'authMiddleware',
+        function () {
+            roleMiddleware('Admin');
+        }
+    ]
+);
+
 get(
     'admin/file-manager',
     [FileManagerController::class, 'index'],

@@ -24,6 +24,7 @@ final class Webhooks
         'ticket.created' => 'A support ticket was opened',
         'team.member_joined' => "Someone joined a team with an invite, and now shares the owner's plan",
         'team.member_left' => 'Someone left a team, or its owner removed them',
+        'backup.failed' => 'A backup could not be made, or its copy could not be sent offsite',
         'usage.limit_reached' => 'A member used all of a limit on their plan (once a month for a monthly limit)',
     ];
     private const RETRY_AFTER = [60, 300, 1800, 7200, 43200];   // seconds, after each failed try

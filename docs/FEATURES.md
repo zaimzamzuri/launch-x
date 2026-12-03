@@ -20,7 +20,7 @@
 - **Browser extension**: a starter Chrome side-panel extension (Manifest V3) that signs in with the site's accounts (bearer tokens), checks for an active plan and a minimum version, then shows an empty screen to build on; each download carries the site's branding.
 - **Email, notifications and PWA**: an SMTP sender with no dependencies, email templates in the database, broadcasts to the members you pick (inbox, push and email, with one-click unsubscribe), Firebase web push, an in-app inbox, and an installable PWA with an offline page.
 - **Support tickets**: threaded tickets for members and one queue for admins.
-- **Admin tools**: an activity log of who changed what, CSV downloads, scheduled database and file backups, statistics and traffic, error and cron logs, and, when switched on in `config.php`, a file manager with trash and a SQLite explorer.
+- **Admin tools**: an activity log of who changed what, CSV downloads, scheduled database and file backups with offsite copies (S3 or SFTP, sealed with a passphrase if you like) and a restore button, statistics and traffic, error and cron logs, and, when switched on in `config.php`, a file manager with trash and a SQLite explorer.
 - **Marketing**: SEO and sharing tags, Meta and TikTok pixels for three audiences plus server-side purchase events, cookie consent, announcement and promo banners, sales campaigns.
 - **Explore**: a page of cards that point members to your other products.
 - **Languages**: member pages, sign-in, the store and emails in each member's language, picked on the profile or from a menu and saved on the account; guests get their browser's language or a `?lang=` link; the admin sets the default and the languages offered. English and Bahasa Melayu ship with it, and a new language is one file in `lang/`.
@@ -949,13 +949,27 @@ The site's **Language**, the languages members can pick and whether guests get t
 - **Download and delete** — `GET /admin/backups/download` streams a chosen file and `POST /admin/backups/delete` removes it (both guarded against path tricks); delete asks first.
 
 ### How backups are made
-- **mysqldump when it's there** — Runs `mysqldump --single-transaction --routines --no-tablespaces`, adding common MySQL install folders, `/usr/bin` and `/usr/local/bin` to `PATH`.
-- **PHP fallback** — When `mysqldump` is missing or fails, `php_pdo_dump()` writes the structure and data as `.sql` over PDO, streamed to disk.
-- **Dumps that load on MariaDB** — `portable_sql()` rewrites MySQL 8 collations (`utf8mb4_0900_*`), so a dump from MySQL 8 also loads on MariaDB 10.4 or newer.
-- **No restore button** — To restore, import the `.sql` file with a MySQL tool, or unzip a files backup by hand.
+- **mysqldump when it's there** — `Backups::dumpDatabase()` runs `mysqldump --single-transaction --routines --no-tablespaces`, adding common MySQL install folders, `/usr/bin` and `/usr/local/bin` to `PATH`.
+- **PHP fallback** — When `mysqldump` is missing or fails, `Backups::phpDump()` writes the structure and data as `.sql` over PDO, streamed to disk.
+- **Dumps that load on MariaDB** — `Backups::portable()` rewrites MySQL 8 collations (`utf8mb4_0900_*`), so a dump from MySQL 8 also loads on MariaDB 10.4 or newer.
 - **Checks** — Passes the database login through a private temporary file (never on the command line), and refuses to record success for a dump under 32 bytes, deleting it and logging the error.
-- **Error log** — Database backup failures go to `backups/db/error.log`; a files backup that can't open its zip logs to `backups/error.log`.
-- **ZIP archives** — Recursively zips the project, normalizes separators, and sets Unix file (0644)/dir (0755) attributes.
+- **Error log** — A failed backup, or a failed offsite copy, is written to `backups/db/error.log` or `backups/files/error.log` and to the error log, and sends the `backup.failed` webhook (`kind`, `step`, `file`, `error`).
+- **ZIP archives** — Recursively zips the project, normalizes separators, and sets Unix file (0644)/dir (0755) attributes. The `backups` folder is always left out, and so are links that lead outside the project.
+
+### Offsite copies (S3 and SFTP)
+- **A copy of every backup, somewhere else** — Admin › System › Backups › Offsite copies (`POST /admin/backups/offsite`). After each backup, scheduled or by hand, `services/Offsite.php` sends a copy to `{folder}/db/` or `{folder}/files/`. A failed copy never loses the backup: it stays on the server, the page says what failed, and `backup.failed` is sent.
+- **S3-compatible storage** — Amazon S3, Cloudflare R2, Backblaze B2, Wasabi, DigitalOcean Spaces, MinIO and others, signed with AWS Signature Version 4 in plain PHP (checked against AWS's published examples). Virtual-hosted addresses on Amazon, path-style elsewhere, an endpoint that may carry a path, and `http://` only for this machine. Files over 64 MB go up in 16 MB parts, and a part that fails throws the upload away.
+- **SFTP** — Through PHP's curl: a password or a private key (without a passphrase), and the server's SHA256 host key fingerprint pinned, so copies go to that server only. Each copy is written as `.part` and renamed when complete.
+- **Sealed copies** — With a passphrase (12 characters or more), `Backups::seal()` encrypts each copy before it leaves: AES-256-GCM in 1 MB chunks, a key from PBKDF2-SHA256 with a random salt, and each chunk's number and "last" flag authenticated, so a copy that was changed, cut short, reordered or added to won't open. Sealed copies end in `.enc`.
+- **Save and test** — Sends a small file, lists it, reads it back, compares it and deletes it, and names the step and the reason when one fails: a wrong access key or secret, region, bucket, user, password, key or fingerprint, or a server that can't be reached.
+- **Keeps the newest there** — `backup_offsite_db_keep` (30) and `backup_offsite_files_keep` (8); older backup files in its `db/` and `files/` folders are deleted after each copy.
+- **Secrets stay hidden** — The secret, password, private key and passphrase are never shown again; an empty box keeps the saved one, and a tick next to each clears it. The activity log records that they changed, never what to.
+- **The last copy, on the page** — Each kind shows where its last copy went and when, or why it failed (`backups/.offsite.json`).
+
+### Restore, bring back and upload
+- **Restore button** — Each database backup has one (`GET /admin/backups/restore?file=…` asks first). It needs the admin's password (when the account has one) and RESTORE typed, five tries in 15 minutes. It saves the database as it is (`{AppName}_before-restore_{date}.sql`), drops the tables, reads the backup in with a streaming SQL reader (quotes, comments, `/*! */` and `DELIMITER` handled), applies the migrations the backup is missing (`migrations_up()`), and clears the settings cache. If the backup fails half-way, the copy saved first is read back in, so nothing changes. Logged as `backup.restored`.
+- **Bring back** — "See the copies there" (`GET /admin/backups?remote=1`) lists the offsite copies, newest first, marking sealed ones and ones already on this server; "Bring back" (`POST /admin/backups/fetch`) downloads one into the server's backups, opened with the saved passphrase or one typed for it. That's how a site moves to a new server.
+- **Upload** — `POST /admin/backups/upload` adds a `.sql` backup, or a sealed `.sql.enc` with its passphrase, under a safe name that never writes over another; a file that isn't a LaunchX database backup (no `users` and `settings` tables) is refused.
 
 ### Hosts that disable `exec` or `popen`
 - **exec()/popen() detection** — `php_function_enabled()` checks both `function_exists()` and php.ini `disable_functions`; `canSpawn()` picks `popen` on Windows vs `exec` elsewhere.

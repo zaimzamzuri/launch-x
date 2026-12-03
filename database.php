@@ -54,3 +54,37 @@ function db()
 
     return $pdo;
 }
+
+// Runs the migrations a database hasn't had yet, in order (migrate.php, and after a restore).
+// Returns how many ran; $say gets a line for each.
+function migrations_up(PDO $pdo, ?callable $say = null): int
+{
+    $pdo->exec("CREATE TABLE IF NOT EXISTS migrations (
+        id INT AUTO_INCREMENT PRIMARY KEY,
+        migration VARCHAR(255) NOT NULL,
+        batch INT NOT NULL,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+    $applied = $pdo->query("SELECT migration FROM migrations")->fetchAll(PDO::FETCH_COLUMN);
+    $files = glob(__DIR__ . '/database/migrations/*.php') ?: [];
+    sort($files);
+    $batch = ((int) $pdo->query("SELECT MAX(batch) FROM migrations")->fetchColumn()) + 1;
+    $ran = 0;
+    foreach ($files as $file) {
+        $name = basename($file, '.php');
+        if (in_array($name, $applied, true)) {
+            continue;
+        }
+        $migration = require $file;
+        if ($say) {
+            $say("Migrating: $name...");
+        }
+        $migration->up($pdo);
+        $pdo->prepare("INSERT INTO migrations (migration, batch) VALUES (?, ?)")->execute([$name, $batch]);
+        if ($say) {
+            $say("  \u{2713} Migrated $name");
+        }
+        $ran++;
+    }
+    return $ran;
+}

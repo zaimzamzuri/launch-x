@@ -346,6 +346,7 @@ LaunchX POSTs an event to your address when something happens. Set it up in **Ad
 | `ticket.created` | A support ticket is opened | The ticket, with `email` and `name` |
 | `team.member_joined` | Someone joins a team with an invite, and now shares the owner's plan | `team` (`id`, `name`), `owner` and `member` (users) |
 | `team.member_left` | Someone leaves a team (`by`: `member`), or its owner removes them (`owner`) | `team`, `owner`, `member`, `by` |
+| `backup.failed` | A database or files backup couldn't be made (`step`: `Backup`), or its copy couldn't be sent offsite (`Offsite copy`; the backup itself is kept) | `kind` (`db` or `files`), `step`, `file` (`null` when no file was made), `error` |
 | `usage.limit_reached` | A member reaches one of their plan's limits, once per period (again if it went back under) | `user`, `limit` (`key`, `name`, `kind`, `value`), `used`, `period`, `resets_at` (`null` for a limit in all) |
 
 **Send a test event** on the Developer page sends a `ping`.

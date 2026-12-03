@@ -2854,11 +2854,93 @@ usage_set('projects', $projectCount);</pre>
                     </div>
                 </div>
 
-                <div class="info-box" style="background: color-mix(in srgb, var(--primary) 5%, transparent);">
+                <div class="info-box" style="background: color-mix(in srgb, var(--primary) 5%, transparent); margin-bottom: 30px;">
                     <strong><i class="fas fa-download"></i> Download and delete:</strong>
                     <p style="margin-top: 5px;">The Backups page lists every backup. Download one to your computer, or
-                        delete old ones to free space. There is no restore button: to restore, import the
-                        <code>.sql</code> file into your database, or unzip the files.</p>
+                        delete old ones to free space.</p>
+                </div>
+
+                <h3>Copies somewhere else (offsite)</h3>
+                <p>A backup on the same server is lost with the server. Under <strong>Offsite copies</strong>, choose
+                    where each new backup also goes, and LaunchX sends a copy there as soon as it's made, scheduled
+                    or by hand:</p>
+                <div class="step-list">
+                    <div class="step-item">
+                        <h4>S3-compatible storage</h4>
+                        <p>Amazon S3, Cloudflare R2, Backblaze B2, Wasabi, DigitalOcean Spaces, MinIO or any other
+                            storage that speaks S3. Fill in the bucket, the access key ID and secret, the region
+                            (<code>auto</code> for R2) and, for anything other than Amazon, the endpoint, such as
+                            <code>https://&lt;account&gt;.r2.cloudflarestorage.com</code>. Big backups go up in parts,
+                            so there's no 5 GB limit to worry about. Give the key access to that one bucket only.</p>
+                    </div>
+                    <div class="step-item">
+                        <h4>Another server, over SFTP</h4>
+                        <p>Any server you can reach with SSH: a second VPS, a storage box, a NAS at home. Fill in the
+                            host, port and user, then a password or a private key without a passphrase (make one just
+                            for this). Paste the server's <strong>fingerprint</strong> too
+                            (<code>ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub</code> on that server shows it):
+                            LaunchX then refuses to send anything to a server that isn't that one. Copies are written
+                            under a temporary name and renamed when complete, so a copy cut short is never mistaken
+                            for a good one.</p>
+                    </div>
+                    <div class="step-item">
+                        <h4>Sealed with a passphrase</h4>
+                        <p>Set a passphrase and every copy is encrypted on your server before it leaves (AES-256-GCM,
+                            ending in <code>.enc</code>), so the storage company only ever holds unreadable files. A
+                            sealed copy that was changed, cut short or put together in another order won't open.
+                            <strong>Keep the passphrase somewhere safe, away from this server:</strong> without it, no
+                            one can open the copies, us included.</p>
+                    </div>
+                    <div class="step-item">
+                        <h4>Test it, and how many to keep there</h4>
+                        <p><strong>Save and test</strong> sends a small file, lists it, reads it back and deletes it,
+                            and says in plain words what went wrong if any step fails (a wrong secret, region, bucket,
+                            password or fingerprint). Offsite, LaunchX keeps the newest 30 database and 8 file copies
+                            by default and deletes older backup files in its <code>db/</code> and <code>files/</code>
+                            folders there, so give it a folder of its own. Saved secrets are never shown again: leave
+                            a box empty to keep the one saved.</p>
+                    </div>
+                </div>
+
+                <h3>Restore</h3>
+                <div class="step-list">
+                    <div class="step-item">
+                        <h4>Put a database backup back</h4>
+                        <p>Each database backup has a <strong>Restore</strong> button. LaunchX asks first, then needs
+                            your password and the word RESTORE. It saves a copy of the database as it is now
+                            (<code>…_before-restore_….sql</code>), puts the backup back, and applies any database
+                            changes made since that backup, so an older backup works with this version of LaunchX. If
+                            the backup can't be read in, the database is put back as it was and nothing changes. To
+                            undo a restore, restore the <code>before-restore</code> copy.</p>
+                    </div>
+                    <div class="step-item">
+                        <h4>Bring back an offsite copy</h4>
+                        <p><strong>See the copies there</strong> lists what's in the bucket or on the other server,
+                            marking the sealed ones and the ones already on this server. <strong>Bring back</strong>
+                            downloads one (and opens it with the saved passphrase, or the one you type), ready to
+                            restore. This is how you start again on a new server: install LaunchX, set up the same
+                            offsite copies, bring back the newest backup and restore it.</p>
+                    </div>
+                    <div class="step-item">
+                        <h4>Upload one from your computer</h4>
+                        <p><strong>Upload</strong> on the Database backups card takes a <code>.sql</code> backup, or a
+                            sealed <code>.sql.enc</code> copy with its passphrase, and adds it to the list. Files that
+                            aren't a LaunchX database backup are refused.</p>
+                    </div>
+                    <div class="step-item">
+                        <h4>Files backups</h4>
+                        <p>A files backup is a zip of the project: download it (or bring it back) and unzip what you
+                            need. The <code>backups</code> folder is never inside it.</p>
+                    </div>
+                </div>
+
+                <div class="info-box" style="background: color-mix(in srgb, var(--primary) 5%, transparent);">
+                    <strong><i class="fas fa-bell"></i> When a backup fails:</strong>
+                    <p style="margin-top: 5px;">The Backups page shows it, the reason goes to the error log and to
+                        <code>backups/db/error.log</code> or <code>backups/files/error.log</code>, and the
+                        <code>backup.failed</code> webhook tells your own server (with the kind, the step that failed,
+                        the file and the error), so you can be alerted. A backup whose offsite copy failed is still
+                        kept on this server.</p>
                 </div>
             </section>
 

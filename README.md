@@ -51,7 +51,7 @@ No framework, no Composer or npm packages, no build step. A request runs the cod
 | **0** | third-party packages to update, audit or lose |
 | **0** | scripts, fonts or trackers from other servers, out of the box |
 | **~1 MB** | to download, all of it code you can read |
-| **891** | end-to-end tests, run before every release |
+| **959** | end-to-end tests, run before every release |
 
 <details>
 <summary>Every page we measured</summary>
@@ -133,7 +133,8 @@ PHP 8.4 with OPcache on a desktop processor, database on the same machine, media
 - Users, sign in as a user, transactions, affiliate payouts
 - An activity log of who changed what, and CSV downloads
 - Statistics and traffic charts, drawn without a chart library
-- Database and file backups, a file manager with a trash, an error log
+- Database and file backups, with a copy sent to S3 or another server (sealed with a passphrase if you like) and a restore button
+- A file manager with a trash, an error log
 - Branding, email templates, legal pages, maintenance mode
 
 </td>
@@ -237,7 +238,7 @@ views/                  plain PHP templates
 payments/               add a payment provider: one file
 database/migrations/    numbered, applied by php migrate.php
 helpers.php             auth(), setting(), url(), format_currency()…
-tests/run.php           891 end-to-end tests
+tests/run.php           959 end-to-end tests
 AGENTS.md               the house rules, for people and coding agents
 ```
 
@@ -302,7 +303,7 @@ No. Out of the box no page loads anything from another server and nothing is rep
 <details>
 <summary><b>Is it ready for real customers?</b></summary>
 
-It runs end to end, and 891 automated tests drive it like a browser before every release. It hasn't had an outside security review yet: read the code that handles money, try your payment setup in sandbox mode first, and report anything you find privately (see [SECURITY.md](SECURITY.md)).
+It runs end to end, and 959 automated tests drive it like a browser before every release. It hasn't had an outside security review yet: read the code that handles money, try your payment setup in sandbox mode first, and report anything you find privately (see [SECURITY.md](SECURITY.md)).
 </details>
 
 ## Docs

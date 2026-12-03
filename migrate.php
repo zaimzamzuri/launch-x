@@ -64,37 +64,8 @@ if ($action === 'rollback') {
 
 } else {
     // Run migrations
-    $stmt = $pdo->query("SELECT migration FROM migrations");
-    $appliedMigrations = $stmt->fetchAll(PDO::FETCH_COLUMN);
-
-    $files = glob($migrationsDir . '/*.php');
-    sort($files);
-
-    $stmtBatch = $pdo->query("SELECT MAX(batch) as max_batch FROM migrations");
-    $nextBatch = ((int)$stmtBatch->fetchColumn()) + 1;
-
-    $migratedAny = false;
-
-    foreach ($files as $file) {
-        $migrationName = basename($file, '.php');
-
-        if (!in_array($migrationName, $appliedMigrations)) {
-            $migrationClass = require $file;
-            
-            echo "Migrating: {$migrationName}...\n";
-            $migrationClass->up($pdo);
-            
-            $insertStmt = $pdo->prepare("INSERT INTO migrations (migration, batch) VALUES (?, ?)");
-            $insertStmt->execute([$migrationName, $nextBatch]);
-            
-            echo "  ✓ Migrated {$migrationName}\n";
-            $migratedAny = true;
-        }
-    }
-
-    if (!$migratedAny) {
-        echo "Nothing to migrate.\n";
-    } else {
-        echo "Migration completed successfully.\n";
-    }
+    $ran = migrations_up($pdo, function ($line) {
+        echo $line, "\n";
+    });
+    echo $ran ? "Migration completed successfully.\n" : "Nothing to migrate.\n";
 }

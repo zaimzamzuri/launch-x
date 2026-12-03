@@ -2,6 +2,30 @@
 
 Every release of LaunchX, newest first. After updating, always run `php migrate.php`.
 
+## 1.10.0 (2026-12-03)
+
+No database changes in this release: the new settings make themselves.
+
+### New
+
+- **A copy of every backup, somewhere else.** Under Admin › System › Backups › Offsite copies, choose where each new backup also goes, and LaunchX sends a copy as soon as it's made, scheduled or by hand. If this server is lost, the backups aren't.
+  - **S3-compatible storage**: Amazon S3, Cloudflare R2, Backblaze B2, Wasabi, DigitalOcean Spaces, MinIO and others. No SDK: the requests are signed in plain PHP, checked against AWS's own examples. Big backups go up in parts.
+  - **Another server over SFTP**: a second VPS, a storage box or a NAS, with a password or a private key. Paste the server's fingerprint and copies only ever go to that server. Each copy is renamed into place once complete, so a copy cut short never looks like a good one.
+  - **Sealed with a passphrase**: copies are encrypted on your server before they leave (AES-256-GCM), so the storage company only holds files it can't read. A sealed copy that was changed, cut short or reordered won't open.
+  - **Save and test** sends a small file, reads it back and deletes it, and says plainly what's wrong: the secret, the region, the bucket, the password, the fingerprint.
+  - The newest 30 database and 8 file copies are kept there (both can be changed), and the page shows where the last copy of each went, or why it failed.
+- **A restore button.** Each database backup can be put back from the Backups page. LaunchX asks first, needs your password and RESTORE typed, and saves the database as it is before it starts, so a restore can be undone. A backup made with an older version gets the database changes made since. If a backup can't be read in, the database is put back as it was.
+- **Bring back a copy.** See the copies in the bucket or on the other server, and bring one back to this server, opened with the passphrase, ready to restore. Moving to a new server is: install LaunchX, connect the same storage, bring back the newest copy, restore.
+- **Upload a backup** from your computer, plain or sealed.
+- The `backup.failed` webhook, sent when a backup can't be made or its copy can't be sent offsite, so your own monitoring hears about it.
+
+### Changed
+
+- A failed backup is now written to `backups/db/error.log` or `backups/files/error.log` and to the error log, whatever step failed.
+- File backups never include the `backups` folder (even if it's taken out of the list of folders to leave out), and skip links that lead outside the project.
+- Backup and download names that start with a dot are refused.
+- 959 end-to-end tests, with a new `backups` group (68). Its S3 checks run against a stand-in that checks every request's signature; its SFTP checks run against a real SFTP server when one is named.
+
 ## 1.9.0 (2026-12-03)
 
 Run `php migrate.php` after updating: it adds the credit for unused days to payments.

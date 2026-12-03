@@ -2,7 +2,7 @@
 
 // The LaunchX release this copy is: raise it with each release (CHANGELOG.md)
 if (!defined('LAUNCHX_VERSION')) {
-    define('LAUNCHX_VERSION', '1.9.0');
+    define('LAUNCHX_VERSION', '1.10.0');
 }
 
 function logSystemError($level, $message, $file = null, $line = null, $trace = null)
@@ -1209,6 +1209,10 @@ function admin_log_label($action)
         'backup.run' => 'ran a backup of the',
         'backup.downloaded' => 'downloaded the backup',
         'backup.deleted' => 'deleted the backup',
+        'backup.restored' => 'restored the database from the backup',
+        'backup.fetched' => 'brought back the offsite copy',
+        'backup.uploaded' => 'uploaded the backup',
+        'backup.offsite_tested' => 'tested the offsite copies to',
         'email_template.updated' => 'edited the email',
         'explore.created' => 'added the Explore card',
         'explore.updated' => 'edited the Explore card',
