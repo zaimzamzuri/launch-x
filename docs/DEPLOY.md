@@ -9,7 +9,7 @@ LaunchX needs PHP 8.1 or newer and MySQL 8 or MariaDB 10.4 or newer. It has no C
 
 ## On your computer, with OWN DevKit
 
-[OWN DevKit](https://zaimzamzuri.my/own-devkit/) is a free, portable local web development environment for Windows.
+[OWN DevKit](https://zaimzamzuri.my/own-devkit/) is a free, portable local web development environment for Windows and Mac.
 
 1. Install it (PowerShell):
 

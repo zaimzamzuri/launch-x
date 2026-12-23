@@ -323,11 +323,11 @@ LaunchX is one of three free, open-source projects that fit together, from your 
 <p>
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset=".github/readme/stack-dark.svg">
-  <img src=".github/readme/stack-light.svg" width="830" alt="The free stack. 1, build: OWN DevKit, on your PC, a portable local web development environment for Windows. 2, start: LaunchX, a finished foundation with accounts, billing, a store, an admin panel and an API. 3, run: Project OWN (Open Web Node), on a server you own, with sites, databases, HTTPS, backups and Git deploys.">
+  <img src=".github/readme/stack-light.svg" width="830" alt="The free stack. 1, build: OWN DevKit, on your computer, a portable local web development environment for Windows and Mac. 2, start: LaunchX, a finished foundation with accounts, billing, a store, an admin panel and an API. 3, run: Project OWN (Open Web Node), on a server you own, with sites, databases, HTTPS, backups and Git deploys.">
 </picture>
 </p>
 
-1. **[OWN DevKit](https://zaimzamzuri.my/own-devkit/)**: build on your PC, with a portable local web development environment for Windows.
+1. **[OWN DevKit](https://zaimzamzuri.my/own-devkit/)**: build on your own computer, with a portable local web development environment for Windows and Mac.
 2. **LaunchX**: start from a finished foundation: accounts, billing, a store, an admin panel and an API.
 3. **[Project OWN (Open Web Node)](https://zaimzamzuri.my/project-own/)**: run it on a server you own, with sites, databases, HTTPS, backups and Git deploys.
 
