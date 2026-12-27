@@ -6,7 +6,7 @@
 
 **LaunchX is a complete SaaS starter in plain PHP. No framework, nothing to install, free.**<br>Sign-in, payments, invoices, a store, an admin panel and an API are done, so your time goes into your product.
 
-[![Release](https://img.shields.io/github/v/release/zaimzamzuri/launch-x?label=release&color=f97316)](https://github.com/zaimzamzuri/launch-x/releases) [![License: MIT](https://img.shields.io/badge/license-MIT-2563eb)](LICENSE) ![PHP 8.1+](https://img.shields.io/badge/PHP-8.1%2B-4f5b93) ![Dependencies: 0](https://img.shields.io/badge/dependencies-0-16a34a)
+[![Release](https://raw.githubusercontent.com/zaimzamzuri/zaimzamzuri/badges/launch-x.svg)](https://github.com/zaimzamzuri/launch-x/releases) [![License: MIT](https://img.shields.io/badge/license-MIT-2563eb)](LICENSE) ![PHP 8.1+](https://img.shields.io/badge/PHP-8.1%2B-4f5b93) ![Dependencies: 0](https://img.shields.io/badge/dependencies-0-16a34a)
 
 **[Website](https://zaimzamzuri.my/launch-x/)** · [Quick start](#quick-start) · [What's inside](#whats-already-built) · [API](docs/API.md) · [Deploy](docs/DEPLOY.md) · [Changelog](CHANGELOG.md)
 
