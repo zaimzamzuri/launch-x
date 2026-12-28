@@ -12,6 +12,10 @@
 
 </div>
 
+<!-- why: made by readme-art/usp/readme.py -->
+<p align="center"><a href="https://zaimzamzuri.my/launch-x/#speed"><picture><source media="(prefers-color-scheme: dark)" srcset=".github/readme/why-1-dark.svg"><img src=".github/readme/why-1-light.svg" width="268" alt="No framework. Nothing to install. Plain PHP without packages or a build step. About 1 MB of code you can read."></picture></a> <a href="https://zaimzamzuri.my/launch-x/#earn"><picture><source media="(prefers-color-scheme: dark)" srcset=".github/readme/why-2-dark.svg"><img src=".github/readme/why-2-light.svg" width="268" alt="One payment starts everything. Access, invoice, commission and webhook, however the buyer paid."></picture></a> <a href="https://zaimzamzuri.my/launch-x/#agents"><picture><source media="(prefers-color-scheme: dark)" srcset=".github/readme/why-3-dark.svg"><img src=".github/readme/why-3-light.svg" width="268" alt="Your coding agent gets it. AGENTS.md shows it around, and the tests check what it changed."></picture></a></p>
+<!-- /why -->
+
 ```sh
 git clone https://github.com/zaimzamzuri/launch-x.git && cd launch-x
 ```
